@@ -189,7 +189,7 @@ class AttestationGuard:
 
             verified = True
             errors: list = []
-            guards_passed = [g.guard_name for g in derived.guards]
+            signed_guards = [g.guard_name for g in derived.guards]
 
             # Hash of the verified snapshot links the attestation without storing PII
             checkout_hash = _checkout_hash(canonical)
@@ -208,7 +208,7 @@ class AttestationGuard:
                 "previous_attestation_id": previous_attestation_id,
                 "verified": verified,
                 "status": TrustStatus.VERIFIED.name,
-                "guards_passed": guards_passed,
+                "guards_passed": signed_guards,
                 "errors": errors,
                 "engine": "QWED-Deterministic-v1",
                 "verification_mode": "deterministic"
