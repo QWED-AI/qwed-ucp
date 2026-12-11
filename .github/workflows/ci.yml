@@ -80,16 +80,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          # The Dockerfile copies the whole checkout (COPY . /app), .git
+          # included; a persisted token would be copied into the image.
+          persist-credentials: false
 
       - name: Build the image
         run: docker build --pull --tag qwed-ucp:ci .
 
-      - name: Run the image's HEALTHCHECK command
-        # The same command as the Dockerfile's HEALTHCHECK: the locked
-        # environment must import the package.
-        run: >-
-          docker run --rm --entrypoint /app/.venv/bin/python qwed-ucp:ci
-          -c "import sys, qwed_ucp; print(sys.version)"
+      - name: Run the image's HEALTHCHECK
+        # Reads the HEALTHCHECK the built image declares and runs that exact
+        # command, so a changed or broken healthcheck fails here. An image
+        # with no healthcheck, or with a form this step does not run, fails.
+        run: |
+          set -euo pipefail
+          health=$(docker inspect --format '{{json .Config.Healthcheck.Test}}' qwed-ucp:ci)
+          echo "HEALTHCHECK: $health"
+          if [ "$(jq -r '.[0] // empty' <<<"$health")" != "CMD" ]; then
+            echo "::error::the image declares no exec-form (CMD) HEALTHCHECK"
+            exit 1
+          fi
+          mapfile -t cmd < <(jq -r '.[1:][]' <<<"$health")
+          docker run --rm --entrypoint "${cmd[0]}" qwed-ucp:ci "${cmd[@]:1}"
+          docker run --rm --entrypoint /app/.venv/bin/python qwed-ucp:ci -c "import sys; print(sys.version)"
 
       - name: Run the tests on the image's Python
         # Adds the locked dev extra inside a throwaway container (the image
