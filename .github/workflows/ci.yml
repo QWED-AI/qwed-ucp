@@ -80,10 +80,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
-        with:
-          # The Dockerfile copies the whole checkout (COPY . /app), .git
-          # included; a persisted token would be copied into the image.
-          persist-credentials: false
+
+      - name: Remove the checkout token before the build
+        # The Dockerfile copies the whole checkout (COPY . /app), .git
+        # included, so a persisted token would be copied into the image.
+        # (persist-credentials: false cannot be used here: checkout then runs
+        # `git submodule foreach`, which fails on the ucp-samples gitlink that
+        # has no .gitmodules entry.) Fails if any credential is left.
+        run: |
+          set -euo pipefail
+          git config --local --unset-all 'http.https://github.com/.extraheader' || true
+          if grep -qiE 'extraheader|authorization' .git/config; then
+            echo "::error::a credential is still in .git/config"
+            exit 1
+          fi
 
       - name: Build the image
         run: docker build --pull --tag qwed-ucp:ci .
