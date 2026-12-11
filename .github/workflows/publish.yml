@@ -3,14 +3,43 @@ name: Publish to PyPI
 on:
   release:
     types: [published]
+  # Publishes an existing release tag again, built from that tag: a release
+  # event runs the workflow as it was at the tag, so a fixed workflow can only
+  # publish an earlier tag this way.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.4.0)"
+        required: true
+        type: string
 
 jobs:
   build:
+    # A dispatch runs only with the workflow as it is on main. A branch can
+    # still carry its own copy of this file, so the PyPI identity is also
+    # bound to the pypi environment below (deployment rules: main, v* tags).
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     permissions:
       contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      - name: Check the tag names the version being built
+        # The tag (release or dispatch input) must be v<version> of the
+        # checked-out pyproject.toml, so no other ref is ever published.
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag '$TAG' does not match pyproject.toml version '$version'"
+            exit 1
+          fi
+          echo "Publishing $TAG (version $version) from $(git rev-parse HEAD)"
       
       - name: Set up Python
         uses: actions/setup-python@39cd14951b08e74b54015e9e001cdefcf80e669f # v5.1.1
@@ -38,7 +67,11 @@ jobs:
 
   publish:
     needs: build
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/qwed-ucp/
     permissions:
       id-token: write  # Required for trusted publishing
     
@@ -50,4 +83,6 @@ jobs:
           path: dist/
       
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e # unstable/v1
+        # v1.14.3: its twine accepts Metadata-Version 2.5, which the Hatchling
+        # pinned in uv.lock (1.32.4) writes; the earlier pin refused it.
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
