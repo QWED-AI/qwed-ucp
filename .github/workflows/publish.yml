@@ -15,6 +15,10 @@ on:
 
 jobs:
   build:
+    # A dispatch runs only with the workflow as it is on main. A branch can
+    # still carry its own copy of this file, so the PyPI identity is also
+    # bound to the pypi environment below (deployment rules: main, v* tags).
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -63,7 +67,11 @@ jobs:
 
   publish:
     needs: build
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/qwed-ucp/
     permissions:
       id-token: write  # Required for trusted publishing
     
