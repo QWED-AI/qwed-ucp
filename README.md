@@ -334,7 +334,7 @@ jobs:
 For environments that need cryptographic proof of verification:
 
 ```python
-from qwed_ucp import AttestationGuard, UCPVerifier
+from qwed_ucp import AttestationGuard
 import uuid
 
 attester = AttestationGuard(
@@ -342,19 +342,59 @@ attester = AttestationGuard(
     allow_insecure=True     # Set False in production
 )
 
-verifier = UCPVerifier()
-result = verifier.verify_checkout(checkout)
+# A checkout UCPVerifier verifies (tax and line items carry their basis)
+checkout = {
+    "currency": "USD",
+    "status": "incomplete",
+    "tax_rate": 0.0825,
+    "line_items": [{"id": "bouquet_roses", "quantity": 1, "price": 100.00}],
+    "totals": [
+        {"type": "subtotal", "amount": 100.00},
+        {"type": "tax", "amount": 8.25},
+        {"type": "total", "amount": 108.25},
+    ],
+}
+attempt_id, nonce = str(uuid.uuid4()), str(uuid.uuid4())
 
 attestation = attester.sign_checkout(
     checkout=checkout,
-    verification_result=result,      # Accepts UCPVerificationResult directly
-    transaction_attempt_id=str(uuid.uuid4()),
-    request_nonce=str(uuid.uuid4()),
+    verification_result=None,        # optional; it can stop signing, never allow it
+    transaction_attempt_id=attempt_id,
+    request_nonce=nonce,
     session_id="sess_abc123"
 )
 
-# attestation.token is a signed JWT
+if not attestation.verified:
+    # The checkout did not verify: no token was issued.
+    raise RuntimeError(attestation.error)
+
+# attestation.token is a signed JWT for this verified checkout.
+# The receiving service checks it with the same attempt and nonce,
+# and against the checkout it is about to act on:
+check = attester.verify_attestation(
+    attestation.token,
+    expected_transaction_attempt_id=attempt_id,
+    expected_request_nonce=nonce,
+    expected_checkout=checkout,
+)
+if not check.verified:
+    raise RuntimeError(check.error)  # bad signature, wrong context or checkout, replay, or not a verified checkout
 ```
+
+- `sign_checkout` verifies the checkout itself (with `UCPVerifier`, or the
+  verifier passed as `AttestationGuard(verifier=...)`, which it trusts
+  completely) and signs only a checkout that verifies. The checkout must be
+  plain JSON values (no subclasses, tuples, NaN or infinity). A
+  `verification_result` passed in never makes a checkout verify; one not
+  marked verified stops the signing. `guards_passed` is ignored: the token
+  lists the verifier's guards.
+- `verify_attestation` returns `verified=True` only for a token from this
+  key and issuer, unexpired, with `verified: true` and `status: "VERIFIED"`.
+  Tokens issued before 0.4.0 have no `status` and are refused. Pass
+  `expected_checkout`: without it, a token shows that *a* checkout verified
+  for this attempt and nonce, not which one.
+- `create_receipt` records the same verdict: `verified` is true only for a
+  checkout the verifier verifies.
 
 `transaction_attempt_id` and `request_nonce` are **required** for context
 binding and in-memory replay protection (not shared across replicas or
