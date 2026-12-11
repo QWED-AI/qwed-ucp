@@ -441,7 +441,14 @@ containing PII, PCI-DSS compliant environments.
 
 ## 🗺️ Roadmap
 
-### v0.3.0 (Current)
+### v0.4.0 (Current)
+- [x] AttestationGuard signs only a checkout it verifies itself, and a token
+      verifies only when it attests a verified checkout (GHSA-qfqr-mpqv-rhrv, #41)
+- [x] `verify_attestation(expected_checkout=...)` binds a token to the checkout acted on
+- [x] CI builds the Docker image and runs the tests on its Python (3.15)
+- [x] certifi 2026.11.20 (drops the compromised emSign roots)
+
+### v0.3.0
 - [x] UCPVerifier with 3 core guards (Money, State, Structure)
 - [x] All 10 guards shipped and tested
 - [x] TrustStatus enum on every result
