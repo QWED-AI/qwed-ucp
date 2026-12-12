@@ -27,7 +27,7 @@ requires-python = ">=3.10"
 dependencies = [
     "jsonschema>=4.0.0",
     "PyJWT>=2.15.0",
-    "starlette>=0.27.0",
+    "starlette>=1.0.1",
 ]
 
 [project.optional-dependencies]
@@ -35,7 +35,7 @@ dev = [
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",
     "pytest-timeout>=2.0.0",
-    "starlette>=0.27.0",
+    "starlette>=1.0.1",
     "httpx>=0.24.0",
     # Build backend pinned in uv.lock so `python -m build --no-isolation`
     # (CI + release) uses exactly this version instead of resolving an
