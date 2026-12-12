@@ -256,8 +256,8 @@ app.add_middleware(QWEDUCPMiddleware,
 ```
 
 `block_on_failure=False` lets a checkout that fails verification reach your
-handler, with only an `X-QWED-Verified: false` response header and a warning
-in the `qwed_ucp.middleware` log. It must be asked for in so many words:
+handler. All that marks it is the `X-QWED-Verified: false` and `X-QWED-Error`
+response headers and a warning in the `qwed_ucp.middleware` log. It must be asked for in so many words:
 
 ```python
 app.add_middleware(QWEDUCPMiddleware, block_on_failure=False, acknowledge_fail_open=True)

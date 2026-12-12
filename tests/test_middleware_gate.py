@@ -166,6 +166,28 @@ class TestGateSeesTheRoutedPath:
                  "raw_path": raw_path, "headers": [], "query_string": b""}
         assert mw._should_verify(Request(scope)) is True
 
+    def test_unreadable_path_is_verified_and_logged(self, caplog):
+        """If the URL cannot be rebuilt, the gate verifies rather than skips."""
+
+        class Unreadable(Request):
+            @property
+            def url(self):
+                raise ValueError("bad Host header")
+
+        mw = QWEDUCPMiddleware(app=handler)
+        scope = {"type": "http", "method": "POST", "path": "/health", "headers": [], "query_string": b""}
+        with caplog.at_level(logging.WARNING, logger="qwed_ucp.middleware"):
+            assert mw._should_verify(Unreadable(scope)) is True
+        assert any("could not be read" in r.getMessage() for r in caplog.records)
+        # The method check still comes first.
+        get_scope = dict(scope, method="GET")
+        assert mw._should_verify(Unreadable(get_scope)) is False
+
+    def test_fail_open_response_carries_the_error_header(self):
+        resp = post(client(block_on_failure=False, acknowledge_fail_open=True), "/checkout")
+        assert resp.headers["X-QWED-Verified"] == "false"
+        assert resp.headers["X-QWED-Error"]
+
     def test_get_is_not_verified_by_default(self):
         resp = client().get("/checkout")
         assert resp.status_code == 200

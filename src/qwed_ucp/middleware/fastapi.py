@@ -44,7 +44,8 @@ def _request_paths(request: Request) -> set[str]:
     rebuilt from it and from the Host header, and loses everything after a
     decoded ``#`` or ``?``. The raw path, the path under ``root_path`` and
     the rebuilt URL path are checked as well: a match on any one of them
-    verifies the request, so the gate never sees less than before.
+    verifies the request, so the gate never sees less than before. Raises
+    when the URL cannot be rebuilt; the caller then verifies the request.
     """
     scope = request.scope
     path = scope.get("path") or ""
@@ -53,10 +54,7 @@ def _request_paths(request: Request) -> set[str]:
     if isinstance(raw_path, bytes | bytearray):
         raw = bytes(raw_path).decode("latin-1")
         candidates.update((raw, unquote(raw)))
-    try:
-        candidates.add(request.url.path)
-    except Exception:
-        pass
+    candidates.add(request.url.path)
     return {_fold(c) for c in candidates if isinstance(c, str)}
 
 
@@ -218,7 +216,12 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         """Check if request should be verified."""
         if str(request.method).upper() not in self._methods:
             return False
-        paths = _request_paths(request)
+        try:
+            paths = _request_paths(request)
+        except Exception as e:
+            # A path the gate cannot read is verified, never waved through.
+            logger.warning("Request path could not be read (%s: %s); verifying the request", type(e).__name__, e)
+            return True
         return any(vp in path for vp in self._folded_paths for path in paths)
     
     def _verify_checkout(self, checkout_data: dict) -> dict:
