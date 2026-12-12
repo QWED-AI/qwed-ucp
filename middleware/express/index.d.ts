@@ -17,12 +17,21 @@ export interface GuardResult {
 }
 
 export interface MiddlewareOptions {
-    /** Paths to verify (default: ['/checkout', '/checkout-sessions', '/payment', '/cart']) */
-    verifyPaths?: string[];
-    /** HTTP methods to verify (default: ['POST', 'PUT', 'PATCH']) */
-    verifyMethods?: string[];
-    /** Block request on verification failure (default: true) */
+    /**
+     * Path fragments to verify (default: ['/checkout', '/checkout-sessions', '/payment', '/cart']).
+     * A request is verified when one occurs anywhere in its full path (req.originalUrl),
+     * compared without case. An array or Set; empty means the defaults; a bare string is refused.
+     */
+    verifyPaths?: readonly string[] | ReadonlySet<string>;
+    /** HTTP methods to verify, without case (default: ['POST', 'PUT', 'PATCH']) */
+    verifyMethods?: readonly string[] | ReadonlySet<string>;
+    /**
+     * Block request on verification failure (default: true). false lets failed
+     * checkouts reach the handler and requires acknowledgeFailOpen: true.
+     */
     blockOnFailure?: boolean;
+    /** Required, exactly true, with blockOnFailure: false */
+    acknowledgeFailOpen?: boolean;
     /** Callback when verification succeeds */
     onVerified?: (result: VerificationResult, req: any) => void;
     /** Callback when verification fails */

@@ -48,3 +48,6 @@ build/
 # Misc
 .DS_Store
 Thumbs.db
+
+# Express middleware dev install
+middleware/express/node_modules/

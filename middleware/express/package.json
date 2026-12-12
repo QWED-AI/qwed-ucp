@@ -40,5 +40,8 @@
         "README.md",
         "LICENSE",
         "NOTICE"
-    ]
+    ],
+    "devDependencies": {
+        "express": "4.22.3"
+    }
 }

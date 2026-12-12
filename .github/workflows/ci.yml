@@ -7,6 +7,35 @@ on:
     branches: [main]
 
 jobs:
+  express:
+    # The Express middleware (middleware/express) against Express 4 and 5:
+    # their routers differ, and the gate must see what each routes.
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        express: ["4.22.3", "5.3.0"]
+    defaults:
+      run:
+        working-directory: middleware/express
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+
+      - name: Install (locked, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Use Express ${{ matrix.express }}
+        if: matrix.express != '4.22.3'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund "express@${{ matrix.express }}"
+
+      - name: Test
+        run: npm test
+
   test:
     permissions:
       contents: read

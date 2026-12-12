@@ -525,6 +525,10 @@ containing PII, PCI-DSS compliant environments.
 - [x] `block_on_failure=False` needs `acknowledge_fail_open=True` and logs each
       failed checkout it lets through (#40)
 - [x] Starlette 1.0.1 or later (CVE-2026-48710) (#43)
+- [x] Express middleware gate reads the full path (`req.originalUrl`) and
+      matches without case: mounting under a prefix or `/CHECKOUT` no longer
+      skip verification; `blockOnFailure: false` needs `acknowledgeFailOpen: true`;
+      tests run on Express 4 and 5 in CI (#45)
 - [x] Consume-once registry for attestations: shareable across workers
       (`consumed_registry`), ids dropped after their token expires, bounded
       and refusing when full (#41)

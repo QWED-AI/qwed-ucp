@@ -5,35 +5,60 @@
  * This is a reference implementation that can be used with the QWED-UCP Python API.
  * 
  * Usage:
- *   const { qwedUCPMiddleware } = require('./qwed-ucp-middleware');
- *   app.use('/checkout', qwedUCPMiddleware({ apiUrl: 'http://localhost:8000' }));
+ *   const { createQWEDUCPMiddleware } = require('qwed-ucp');
+ *   app.use(express.json());
+ *   app.use(createQWEDUCPMiddleware());
  */
 
-const https = require('https');
-const http = require('http');
+const DEFAULT_VERIFY_PATHS = ['/checkout', '/checkout-sessions', '/payment', '/cart'];
+const DEFAULT_VERIFY_METHODS = ['POST', 'PUT', 'PATCH'];
 
 /**
  * Create QWED-UCP verification middleware for Express.js
  * 
+ * A request is verified when one of `verifyPaths` occurs anywhere in its
+ * full path (`req.originalUrl`, so mounting under a prefix changes nothing),
+ * compared without case, compatibility forms or format characters.
+ *
  * @param {Object} options - Configuration options
- * @param {string} options.apiUrl - QWED-UCP API URL (default: http://localhost:8000)
- * @param {string[]} options.verifyPaths - Paths to verify (default: ['/checkout', '/payment'])
+ * @param {string[]} options.verifyPaths - Path fragments to verify
+ *   (default: ['/checkout', '/checkout-sessions', '/payment', '/cart'])
  * @param {string[]} options.verifyMethods - Methods to verify (default: ['POST', 'PUT', 'PATCH'])
- * @param {boolean} options.blockOnFailure - Block request on verification failure (default: true)
+ * @param {boolean} options.blockOnFailure - Block request on verification failure (default: true).
+ *   false lets failed checkouts reach the handler and needs acknowledgeFailOpen: true.
+ * @param {boolean} options.acknowledgeFailOpen - Required (exactly true) with blockOnFailure: false
  * @param {Function} options.onVerified - Callback when verified successfully
  * @param {Function} options.onFailed - Callback when verification fails
  */
 function createQWEDUCPMiddleware(options = {}) {
     const {
-        verifyPaths = ['/checkout', '/checkout-sessions', '/payment', '/cart'],
-        verifyMethods = ['POST', 'PUT', 'PATCH'],
         blockOnFailure = true,
+        acknowledgeFailOpen = false,
         onVerified = null,
         onFailed = null,
     } = options;
+    const verifyPaths = listOption(options.verifyPaths, 'verifyPaths', DEFAULT_VERIFY_PATHS);
+    const verifyMethods = listOption(options.verifyMethods, 'verifyMethods', DEFAULT_VERIFY_METHODS);
+
+    if (typeof blockOnFailure !== 'boolean') {
+        throw new TypeError('blockOnFailure must be a boolean');
+    }
+    if (!blockOnFailure) {
+        if (acknowledgeFailOpen !== true) {
+            throw new Error(
+                'blockOnFailure: false passes checkouts that fail verification to the handler; ' +
+                'pass acknowledgeFailOpen: true to run that way'
+            );
+        }
+        console.warn('QWED-UCP middleware runs fail-open (blockOnFailure: false): ' +
+            'checkouts that fail verification reach the handler');
+    }
+
+    const pathForms = new Set(verifyPaths.flatMap(forms));
+    const methods = new Set(verifyMethods.map(m => m.toUpperCase()));
 
     return async function qwedUCPMiddleware(req, res, next) {
-        if (!shouldVerifyRequest(req, verifyMethods, verifyPaths)) {
+        if (!shouldVerifyRequest(req, methods, pathForms)) {
             return next();
         }
 
@@ -61,6 +86,7 @@ function createQWEDUCPMiddleware(options = {}) {
                 });
             }
 
+            console.warn(passedOnMessage(req.method, safeOriginalUrl(req), result.error));
             return next();
         } catch (error) {
             console.error('QWED-UCP Middleware Error:', error);
@@ -76,9 +102,107 @@ function createQWEDUCPMiddleware(options = {}) {
     };
 }
 
+function listOption(value, name, fallback) {
+    if (value === undefined || value === null) return fallback;
+    // A bare string would be read one character at a time.
+    if (!Array.isArray(value) && !(value instanceof Set)) {
+        throw new TypeError(`${name} must be an array of strings`);
+    }
+    const list = [...value];
+    if (!list.every(item => typeof item === 'string')) {
+        throw new TypeError(`${name} must contain only strings`);
+    }
+    return list.length ? list : fallback;
+}
+
+/**
+ * The spellings of `text` the gate compares: as given, and folded (format
+ * characters removed, NFKD, case removed). NFKD rather than NFKC: composition
+ * would join a combining mark to the letter before it and hide "/checkout"
+ * in "/checkout\u0307". A match in any form verifies the request.
+ */
+function forms(text) {
+    const stripped = text.replace(/\p{Cf}/gu, '').normalize('NFKD');
+    return [text, stripped.toLowerCase(), stripped.toUpperCase().toLowerCase()];
+}
+
+function decodeSequence(seq) {
+    try {
+        return decodeURIComponent(seq);
+    } catch (error) {
+        return seq;
+    }
+}
+
+function decoded(text) {
+    try {
+        return decodeURIComponent(text);
+    } catch (error) {
+        // Malformed escapes: decode the valid UTF-8 sequences one by one.
+        return text.replace(/(?:%[0-9a-fA-F]{2})+/g, decodeSequence);
+    }
+}
+
+function safeOriginalUrl(req) {
+    try {
+        return String(req.originalUrl);
+    } catch (error) {
+        return '<unreadable>';
+    }
+}
+
+/** The fail-open log line; values are JSON-escaped so none can start a new line. */
+function passedOnMessage(method, url, error) {
+    return 'QWED-UCP: checkout did not verify and was passed on (blockOnFailure: false): ' +
+        JSON.stringify([method, url, error]);
+}
+
+/**
+ * The path of a request target: the query removed, and for an absolute-form
+ * target (http://host/path) the scheme and host too, so a host name such as
+ * checkout.example is never read as a path.
+ */
+function pathOf(url) {
+    return String(url).split('?')[0].replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '');
+}
+
+/**
+ * Every spelling of the request path the gate checks. Express rewrites
+ * `req.url` and `req.path` relative to the prefix a middleware is mounted at
+ * (under app.use('/checkout', ...) req.path is '/'), so the full
+ * `req.originalUrl` is checked, with `baseUrl + path` and the relative path
+ * as well: the gate never sees less than it did. Each is checked raw and
+ * percent-decoded. Throws when the request cannot be read.
+ */
+function requestPaths(req) {
+    const candidates = [pathOf(req.originalUrl), pathOf(req.url), `${req.baseUrl || ''}${req.path || ''}`, req.path || ''];
+    const all = new Set();
+    for (const candidate of candidates) {
+        for (const spelling of [candidate, decoded(candidate)]) {
+            for (const form of forms(spelling)) all.add(form);
+        }
+    }
+    return all;
+}
+
 function shouldVerifyRequest(req, methods, paths) {
-    if (!methods.includes(req.method)) return false;
-    return paths.some(path => req.path.includes(path));
+    const methodSet = methods instanceof Set ? methods : new Set([...methods].map(m => String(m).toUpperCase()));
+    const pathForms = paths instanceof Set ? paths : new Set([...paths].flatMap(p => forms(String(p))));
+    if (!methodSet.has(String(req.method).toUpperCase())) return false;
+    let requested;
+    try {
+        requested = requestPaths(req);
+    } catch (error) {
+        // A path the gate cannot read is verified, never waved through.
+        console.warn('QWED-UCP: request path could not be read; verifying the request:', JSON.stringify(String(error)));
+        return true;
+    }
+    for (const path of requested) {
+        for (const fragment of pathForms) {
+            if (path.includes(fragment)) return true;
+        }
+    }
+    return false;
 }
 
 function rejectUnparseableBody(req, res) {
@@ -274,6 +398,8 @@ function verifyLineItems(checkout) {
 // Export for use in Express.js
 module.exports = {
     createQWEDUCPMiddleware,
+    shouldVerifyRequest,
+    passedOnMessage,
     verifyCheckoutLocally,
     verifyCurrency,
     verifyTotalsMath,
