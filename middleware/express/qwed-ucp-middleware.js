@@ -86,8 +86,7 @@ function createQWEDUCPMiddleware(options = {}) {
                 });
             }
 
-            console.warn('QWED-UCP: checkout did not verify and was passed on (blockOnFailure: false):',
-                JSON.stringify([req.method, safeOriginalUrl(req), result.error]));
+            console.warn(passedOnMessage(req.method, safeOriginalUrl(req), result.error));
             return next();
         } catch (error) {
             console.error('QWED-UCP Middleware Error:', error);
@@ -127,23 +126,44 @@ function forms(text) {
     return [text, stripped.toLowerCase(), stripped.toUpperCase().toLowerCase()];
 }
 
+function decodeSequence(seq) {
+    try {
+        return decodeURIComponent(seq);
+    } catch (error) {
+        return seq;
+    }
+}
+
 function decoded(text) {
     try {
         return decodeURIComponent(text);
-    } catch (e) {
+    } catch (error) {
         // Malformed escapes: decode the valid UTF-8 sequences one by one.
-        return text.replace(/(?:%[0-9a-fA-F]{2})+/g, seq => {
-            try { return decodeURIComponent(seq); } catch (e2) { return seq; }
-        });
+        return text.replace(/(?:%[0-9a-fA-F]{2})+/g, decodeSequence);
     }
 }
 
 function safeOriginalUrl(req) {
     try {
         return String(req.originalUrl);
-    } catch (e) {
+    } catch (error) {
         return '<unreadable>';
     }
+}
+
+/** The fail-open log line; values are JSON-escaped so none can start a new line. */
+function passedOnMessage(method, url, error) {
+    return 'QWED-UCP: checkout did not verify and was passed on (blockOnFailure: false): ' +
+        JSON.stringify([method, url, error]);
+}
+
+/**
+ * The path of a request target: the query removed, and for an absolute-form
+ * target (http://host/path) the scheme and host too, so a host name such as
+ * checkout.example is never read as a path.
+ */
+function pathOf(url) {
+    return String(url).split('?')[0].replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '');
 }
 
 /**
@@ -155,7 +175,6 @@ function safeOriginalUrl(req) {
  * percent-decoded. Throws when the request cannot be read.
  */
 function requestPaths(req) {
-    const pathOf = url => String(url).split('?')[0];
     const candidates = [pathOf(req.originalUrl), pathOf(req.url), `${req.baseUrl || ''}${req.path || ''}`, req.path || ''];
     const all = new Set();
     for (const candidate of candidates) {
@@ -173,9 +192,9 @@ function shouldVerifyRequest(req, methods, paths) {
     let requested;
     try {
         requested = requestPaths(req);
-    } catch (e) {
+    } catch (error) {
         // A path the gate cannot read is verified, never waved through.
-        console.warn('QWED-UCP: request path could not be read; verifying the request:', JSON.stringify(String(e)));
+        console.warn('QWED-UCP: request path could not be read; verifying the request:', JSON.stringify(String(error)));
         return true;
     }
     for (const path of requested) {
@@ -380,6 +399,7 @@ function verifyLineItems(checkout) {
 module.exports = {
     createQWEDUCPMiddleware,
     shouldVerifyRequest,
+    passedOnMessage,
     verifyCheckoutLocally,
     verifyCurrency,
     verifyTotalsMath,

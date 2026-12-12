@@ -20,11 +20,11 @@ export interface MiddlewareOptions {
     /**
      * Path fragments to verify (default: ['/checkout', '/checkout-sessions', '/payment', '/cart']).
      * A request is verified when one occurs anywhere in its full path (req.originalUrl),
-     * compared without case. An empty array means the defaults; a bare string is refused.
+     * compared without case. An array or Set; empty means the defaults; a bare string is refused.
      */
-    verifyPaths?: string[];
+    verifyPaths?: readonly string[] | ReadonlySet<string>;
     /** HTTP methods to verify, without case (default: ['POST', 'PUT', 'PATCH']) */
-    verifyMethods?: string[];
+    verifyMethods?: readonly string[] | ReadonlySet<string>;
     /**
      * Block request on verification failure (default: true). false lets failed
      * checkouts reach the handler and requires acknowledgeFailOpen: true.

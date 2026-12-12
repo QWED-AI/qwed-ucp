@@ -72,13 +72,28 @@ async function mountedApp(prefix, routePath, options) {
     return listen(app);
 }
 
+/** Run `check` on every case at once (the cases are independent). */
+function eachCase(cases, check) {
+    return Promise.all(cases.map(check));
+}
+
+/** Start an app per options, run `check` on it, and close it. */
+async function withApp(makeApp, check) {
+    const server = await makeApp();
+    try {
+        await check(server);
+    } finally {
+        server.close();
+    }
+}
+
 function assertBlocked(resp, path) {
     assert.equal(resp.status, 422, `${path}: expected 422, got ${resp.status} ${resp.body}`);
     assert.equal(resp.headers['x-qwed-verified'], 'false', path);
     assert.ok(!resp.body.includes('handler_ran'), `${path}: handler ran`);
 }
 
-test('mounted at a prefix, checkout requests are verified', async t => {
+test('mounted at a prefix, checkout requests are verified', async () => {
     const cases = [
         ['/checkout', '/checkout', '/checkout'],
         ['/checkout', '/checkout', '/CHECKOUT'],
@@ -89,14 +104,10 @@ test('mounted at a prefix, checkout requests are verified', async t => {
         ['/payment', '/payment', '/payment/'],
         ['/cart', '/cart', '/cart?x=1'],
     ];
-    for (const [prefix, route, path] of cases) {
-        const server = await mountedApp(prefix, route);
-        try {
-            assertBlocked(await request(server, 'POST', path), `${prefix} mount, ${path}`);
-        } finally {
-            server.close();
-        }
-    }
+    await eachCase(cases, ([prefix, route, path]) => withApp(
+        () => mountedApp(prefix, route),
+        async server => assertBlocked(await request(server, 'POST', path), `${prefix} mount, ${path}`),
+    ));
 });
 
 test('global mount: case and spelling variants are verified', async () => {
@@ -129,9 +140,7 @@ test('global mount: case and spelling variants are verified', async () => {
             '/caf%C3%A9/cart',
             'http://127.0.0.1/checkout', // absolute-form request target
         ];
-        for (const path of paths) {
-            assertBlocked(await request(server, 'POST', path), path);
-        }
+        await eachCase(paths, async path => assertBlocked(await request(server, 'POST', path), path));
     } finally {
         server.close();
     }
@@ -140,10 +149,20 @@ test('global mount: case and spelling variants are verified', async () => {
 test('global mount: other paths, queries and GET pass through', async () => {
     const server = await globalApp();
     try {
-        for (const path of ['/health', '/', '/products/42', '/check-out', '/c/art', '/x?next=/checkout']) {
+        const paths = [
+            '/health',
+            '/',
+            '/products/42',
+            '/check-out',
+            '/c/art',
+            '/x?next=/checkout',
+            'http://checkout.example/health', // a host name is not a path
+            'http://cart.example/health',
+        ];
+        await eachCase(paths, async path => {
             const resp = await request(server, 'POST', path);
             assert.equal(resp.status, 200, `${path}: ${resp.body}`);
-        }
+        });
         const get = await request(server, 'GET', '/checkout', { body: '' });
         assert.equal(get.status, 200);
     } finally {
@@ -152,19 +171,18 @@ test('global mount: other paths, queries and GET pass through', async () => {
 });
 
 test('configured paths and methods are compared without case', async () => {
-    for (const options of [
+    const configs = [
         { verifyPaths: ['/Checkout'] },
         { verifyPaths: ['/CHECKOUT'] },
+        { verifyPaths: new Set(['/checkout']) },
         { verifyMethods: ['post'] },
         { verifyMethods: ['Post'] },
-    ]) {
-        const server = await globalApp(options);
-        try {
-            assertBlocked(await request(server, 'POST', '/checkout'), JSON.stringify(options));
-        } finally {
-            server.close();
-        }
-    }
+        { verifyMethods: new Set(['POST']) },
+    ];
+    await eachCase(configs, options => withApp(
+        () => globalApp(options),
+        async server => assertBlocked(await request(server, 'POST', '/checkout'), JSON.stringify(options)),
+    ));
 });
 
 test('letters whose case folds to two letters still match (ß is ss)', async () => {
@@ -211,52 +229,55 @@ test('acknowledged fail-open passes the request, marks it and logs it', async ()
     const warnings = [];
     const original = console.warn;
     console.warn = (...args) => warnings.push(args.join(' '));
-    const server = await globalApp({ blockOnFailure: false, acknowledgeFailOpen: true });
     try {
-        const resp = await request(server, 'POST', '/checkout%0AINFO%20forged');
-        assert.equal(resp.status, 200);
-        assert.equal(resp.headers['x-qwed-verified'], 'false');
+        await withApp(
+            () => globalApp({ blockOnFailure: false, acknowledgeFailOpen: true }),
+            async server => {
+                const resp = await request(server, 'POST', '/checkout');
+                assert.equal(resp.status, 200);
+                assert.equal(resp.headers['x-qwed-verified'], 'false');
+                assert.ok(resp.headers['x-qwed-error']);
+            },
+        );
         const passed = warnings.filter(w => w.includes('passed on'));
-        assert.ok(passed.length > 0, warnings.join('\n'));
-        assert.ok(passed.every(w => !w.includes('\n')), 'a logged path forged a log line');
+        assert.equal(passed.length, 1, warnings.join('|'));
+        assert.ok(passed[0].includes('/checkout'));
     } finally {
         console.warn = original;
-        server.close();
     }
 });
 
-test('a newline in a logged error cannot forge a log line', async () => {
-    // The currency guard puts the request's currency into its error; a newline
-    // there must stay escaped in the fail-open log.
-    const warnings = [];
-    const original = console.warn;
-    console.warn = (...args) => warnings.push(args.join(' '));
-    try {
-        const mw = createQWEDUCPMiddleware({ blockOnFailure: false, acknowledgeFailOpen: true });
-        const req = {
-            method: 'POST', originalUrl: '/checkout', url: '/checkout', baseUrl: '', path: '/checkout',
-            body: { currency: 'US\nINFO forged' }, is: () => true,
-        };
-        const res = { set() { return this; }, status() { return this; }, json() { return this; } };
-        let nextCalled = false;
-        await mw(req, res, () => { nextCalled = true; });
-        assert.ok(nextCalled);
-        const passed = warnings.filter(w => w.includes('passed on'));
-        assert.ok(passed.length > 0, warnings.join('|'));
-        assert.ok(passed.every(w => !w.includes('\n')), 'a logged error forged a log line');
-    } finally {
-        console.warn = original;
-    }
+test('fail-open: an error a header cannot carry is refused (500), not passed on', async () => {
+    // The currency guard puts the request's currency into X-QWED-Error; Node
+    // rejects a newline in a header, so the request fails closed.
+    const body = JSON.stringify({ currency: 'US\nINFO forged' });
+    await withApp(
+        () => globalApp({ blockOnFailure: false, acknowledgeFailOpen: true }),
+        async server => {
+            const resp = await request(server, 'POST', '/checkout', { body });
+            assert.equal(resp.status, 500);
+            assert.equal(resp.headers['x-qwed-verified'], 'false');
+            assert.ok(!resp.body.includes('handler_ran'));
+        },
+    );
+});
+
+test('the fail-open log line keeps every value on one line', () => {
+    const { passedOnMessage } = require('./qwed-ucp-middleware');
+    const line = passedOnMessage('POST', '/checkout\nINFO forged', 'bad\r\nINFO forged\u2028x');
+    assert.ok(!/[\n\r]/.test(line), line);
+    assert.ok(line.includes('\\n'));
 });
 
 test('a body a guard cannot read is refused, not passed', async () => {
     const server = await globalApp();
     try {
-        for (const body of ['{"line_items":[1]}', '{"line_items":[null]}', '{"totals":[null]}', '{"totals":"x"}']) {
+        const bodies = ['{"line_items":[1]}', '{"line_items":[null]}', '{"totals":[null]}', '{"totals":"x"}'];
+        await eachCase(bodies, async body => {
             const resp = await request(server, 'POST', '/CHECKOUT', { body });
             assert.ok(resp.status >= 400, `${body}: ${resp.status}`);
             assert.equal(resp.headers['x-qwed-verified'], 'false', body);
-        }
+        });
     } finally {
         server.close();
     }
