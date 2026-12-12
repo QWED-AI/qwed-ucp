@@ -29,16 +29,22 @@ from qwed_ucp.guards.line_items import LineItemsGuard
 logger = logging.getLogger("qwed_ucp.middleware")
 
 
-def _fold(text: str) -> str:
-    """Compatibility forms, format characters (zero-width, soft hyphen, BOM)
-    and case removed, so that only spelling decides a match."""
-    text = unicodedata.normalize("NFKC", text)
-    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
-    return text.casefold()
+def _forms(text: str) -> set[str]:
+    """The spellings of ``text`` the gate compares: as given, and folded.
+
+    Folded is: format characters (zero-width, soft hyphen, BOM) removed,
+    compatibility forms decomposed (NFKD), case removed. NFKD, not NFKC:
+    composition would join a combining mark to the letter before it
+    (``t`` + U+0307 is ``ṫ``) and hide ``/checkout`` in ``/checkout\u0307``.
+    The text as given is kept too, so every match the plain comparison makes
+    is still made. A match in either form verifies the request.
+    """
+    stripped = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return {text, unicodedata.normalize("NFKD", stripped).casefold()}
 
 
 def _request_paths(request: Request) -> set[str]:
-    """Every spelling of the request path the gate checks, folded.
+    """Every spelling of the request path the gate checks, in every form.
 
     The router dispatches on ``scope["path"]``; ``request.url.path`` is
     rebuilt from it and from the Host header, and loses everything after a
@@ -55,7 +61,7 @@ def _request_paths(request: Request) -> set[str]:
         raw = bytes(raw_path).decode("latin-1")
         candidates.update((raw, unquote(raw)))
     candidates.add(request.url.path)
-    return {_fold(c) for c in candidates if isinstance(c, str)}
+    return {form for c in candidates if isinstance(c, str) for form in _forms(c)}
 
 
 class QWEDUCPMiddleware(BaseHTTPMiddleware):
@@ -132,7 +138,7 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
             raise TypeError("verify_paths must be strings")
         if not all(isinstance(m, str) for m in self.verify_methods):
             raise TypeError("verify_methods must be strings")
-        self._folded_paths = [_fold(p) for p in self.verify_paths]
+        self._path_forms = {form for p in self.verify_paths for form in _forms(p)}
         self._methods = {m.upper() for m in self.verify_methods}
         self.block_on_failure = block_on_failure
         self.include_details = include_details
@@ -186,7 +192,18 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         
         # Run verification — MUST reject before call_next so the handler
         # never executes with an invalid checkout (fail-closed ordering).
-        verification_result = self._verify_checkout(checkout_data)
+        try:
+            verification_result = self._verify_checkout(checkout_data)
+        except Exception as e:
+            # A guard that cannot read the checkout has not verified it.
+            logger.warning("Verification raised %s: %s", type(e).__name__, e)
+            verification_result = {
+                "verified": False,
+                "error": f"Verification could not run on this checkout ({type(e).__name__})",
+                "guards_passed": 0,
+                "guards_failed": 0,
+                "details": [],
+            }
         
         if not verification_result["verified"]:
             if self.block_on_failure:
@@ -222,7 +239,7 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
             # A path the gate cannot read is verified, never waved through.
             logger.warning("Request path could not be read (%s: %s); verifying the request", type(e).__name__, e)
             return True
-        return any(vp in path for vp in self._folded_paths for path in paths)
+        return any(vp in path for vp in self._path_forms for path in paths)
     
     def _verify_checkout(self, checkout_data: dict) -> dict:
         """Run all verification guards."""

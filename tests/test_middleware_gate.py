@@ -85,6 +85,34 @@ class TestGateSeesTheRoutedPath:
     def test_checkout_path_variant_is_verified(self, path):
         assert_verified_and_blocked(post(client(), path))
 
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/checkou%74%CC%87",
+            "/checkout%CC%87",
+            "/carts%CC%81",
+            "/pay%E2%80%8Bment%CC%87",
+            "/CHECKOU%54%CC%87",
+            "/checkou%E1%B9%AB",  # precomposed t with dot above
+            "/caf%C3%A9/cart",
+        ],
+        ids=["encoded-t-combining", "combining", "acute", "zw-and-combining", "upper-combining", "precomposed", "accented"],
+    )
+    def test_combining_mark_after_the_fragment_is_verified(self, path):
+        """NFKC alone would compose t + U+0307 into one letter and hide /checkout."""
+        app = Starlette(
+            routes=[Route("/{rest:path}", handler, methods=["POST"])],
+            middleware=[Middleware(QWEDUCPMiddleware)],
+        )
+        assert_verified_and_blocked(post(TestClient(app), path))
+
+    def test_combining_mark_route_from_the_review(self):
+        app = Starlette(
+            routes=[Route("/checkout{suffix:path}", handler, methods=["POST"])],
+            middleware=[Middleware(QWEDUCPMiddleware)],
+        )
+        assert_verified_and_blocked(post(TestClient(app), "/checkou%74%CC%87"))
+
     @pytest.mark.parametrize("path", ["/health", "/", "/products/42", "/check-out", "/c/art"])
     def test_other_paths_pass_through(self, path):
         resp = post(client(), path)
@@ -111,7 +139,7 @@ class TestGateSeesTheRoutedPath:
         resp = c.request(method.upper(), "/checkout", content=BAD_CHECKOUT)
         assert_verified_and_blocked(resp)
 
-    @pytest.mark.parametrize("configured", ["/Checkout", "/CHECKOUT", "/ｃｈｅｃｋｏｕｔ"])
+    @pytest.mark.parametrize("configured", ["/Checkout", "/CHECKOUT", "/ｃｈｅｃｋｏｕｔ", "/check\u200bout"])
     def test_configured_paths_are_folded_too(self, configured):
         assert_verified_and_blocked(post(client(verify_paths=[configured]), "/checkout"))
 
@@ -191,6 +219,31 @@ class TestGateSeesTheRoutedPath:
     def test_get_is_not_verified_by_default(self):
         resp = client().get("/checkout")
         assert resp.status_code == 200
+
+
+class TestGuardErrorsFailClosed:
+    @pytest.mark.parametrize(
+        "body",
+        ['{"line_items": [1]}', '{"line_items": "x"}', '{"discounts": [null]}', '{"totals": [1, 2]}'],
+    )
+    def test_body_a_guard_cannot_read_is_refused(self, body):
+        c = TestClient(Starlette(
+            routes=[Route("/{rest:path}", handler, methods=["POST"])],
+            middleware=[Middleware(QWEDUCPMiddleware)],
+        ), raise_server_exceptions=False)
+        resp = c.post("/CHECKOUT", content=body)
+        assert resp.status_code == 422, resp.text
+        assert resp.headers["X-QWED-Verified"] == "false"
+
+    def test_guard_error_is_not_passed_on_silently_when_fail_open(self, caplog):
+        c = TestClient(Starlette(
+            routes=[Route("/{rest:path}", handler, methods=["POST"])],
+            middleware=[Middleware(QWEDUCPMiddleware, block_on_failure=False, acknowledge_fail_open=True)],
+        ), raise_server_exceptions=False)
+        with caplog.at_level(logging.WARNING, logger="qwed_ucp.middleware"):
+            resp = c.post("/checkout", content='{"line_items": [1]}')
+        assert resp.headers["X-QWED-Verified"] == "false"
+        assert any("raised" in r.getMessage() for r in caplog.records)
 
 
 class TestFailOpenNeedsAcknowledgment:
