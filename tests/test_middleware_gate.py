@@ -216,6 +216,26 @@ class TestGateSeesTheRoutedPath:
         assert resp.headers["X-QWED-Verified"] == "false"
         assert resp.headers["X-QWED-Error"]
 
+    @pytest.mark.parametrize(
+        ("option", "value"),
+        [("verify_methods", "POST"), ("verify_methods", b"POST"), ("verify_paths", "/checkout"), ("verify_paths", b"/cart")],
+    )
+    def test_a_single_string_is_refused(self, option, value):
+        """A bare string is not a list: "POST" would be read as {"P", "O", "S", "T"}."""
+        with pytest.raises(TypeError, match="not a single string"):
+            QWEDUCPMiddleware(app=handler, **{option: value})
+
+    @pytest.mark.parametrize("value", [("POST",), {"POST"}, ["POST"]], ids=["tuple", "set", "list"])
+    def test_any_collection_of_methods_works(self, value):
+        assert_verified_and_blocked(post(client(verify_methods=value), "/checkout"))
+
+    def test_logged_path_cannot_forge_a_log_line(self, caplog):
+        c = client(block_on_failure=False, acknowledge_fail_open=True)
+        with caplog.at_level(logging.WARNING, logger="qwed_ucp.middleware"):
+            post(c, "/checkout%0AINFO%20forged%20line")
+        messages = [r.getMessage() for r in caplog.records if "passed on" in r.getMessage()]
+        assert messages and all("\n" not in m for m in messages)
+
     def test_get_is_not_verified_by_default(self):
         resp = client().get("/checkout")
         assert resp.status_code == 200

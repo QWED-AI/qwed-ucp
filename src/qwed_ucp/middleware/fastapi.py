@@ -132,6 +132,12 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
                 "QWEDUCPMiddleware runs fail-open (block_on_failure=False): "
                 "checkouts that fail verification reach the handler"
             )
+        # A bare string would be read one character at a time: "POST" as
+        # {"P", "O", "S", "T"}, which turns verification off.
+        if isinstance(verify_paths, str | bytes):
+            raise TypeError("verify_paths must be a list of strings, not a single string")
+        if isinstance(verify_methods, str | bytes):
+            raise TypeError("verify_methods must be a list of strings, not a single string")
         self.verify_paths = verify_paths or self.DEFAULT_VERIFY_PATHS
         self.verify_methods = verify_methods or self.DEFAULT_VERIFY_METHODS
         if not all(isinstance(p, str) for p in self.verify_paths):
@@ -196,7 +202,7 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
             verification_result = self._verify_checkout(checkout_data)
         except Exception as e:
             # A guard that cannot read the checkout has not verified it.
-            logger.warning("Verification raised %s: %s", type(e).__name__, e)
+            logger.warning("Verification raised %s: %r", type(e).__name__, str(e))
             verification_result = {
                 "verified": False,
                 "error": f"Verification could not run on this checkout ({type(e).__name__})",
@@ -209,7 +215,7 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
             if self.block_on_failure:
                 return self._create_error_response(verification_result)
             logger.warning(
-                "Checkout did not verify and was passed on (block_on_failure=False): %s %s: %s",
+                "Checkout did not verify and was passed on (block_on_failure=False): %r %r: %r",
                 request.method,
                 request.scope.get("path"),
                 verification_result.get("error", "Unknown"),
@@ -237,7 +243,7 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
             paths = _request_paths(request)
         except Exception as e:
             # A path the gate cannot read is verified, never waved through.
-            logger.warning("Request path could not be read (%s: %s); verifying the request", type(e).__name__, e)
+            logger.warning("Request path could not be read (%s: %r); verifying the request", type(e).__name__, str(e))
             return True
         return any(vp in path for vp in self._path_forms for path in paths)
     
