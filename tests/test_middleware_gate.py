@@ -234,7 +234,8 @@ class TestGateSeesTheRoutedPath:
         with caplog.at_level(logging.WARNING, logger="qwed_ucp.middleware"):
             post(c, "/checkout%0AINFO%20forged%20line")
         messages = [r.getMessage() for r in caplog.records if "passed on" in r.getMessage()]
-        assert messages and all("\n" not in m for m in messages)
+        assert messages
+        assert all("\n" not in m for m in messages)
 
     def test_get_is_not_verified_by_default(self):
         resp = client().get("/checkout")
