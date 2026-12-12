@@ -389,8 +389,8 @@ if not check.verified:
   marked verified stops the signing. `guards_passed` is ignored: the token
   lists the verifier's guards.
 - `verify_attestation` returns `verified=True` only for a token from this
-  key and issuer, unexpired, with `verified: true` and `status: "VERIFIED"`.
-  Tokens issued before 0.4.0 have no `status` and are refused. Pass
+  key and issuer, unexpired, not consumed before, with `verified: true` and
+  `status: "VERIFIED"`. Tokens issued before 0.4.0 have no `status` and are refused. Pass
   `expected_checkout`: without it, a token shows that *a* checkout verified
   for this attempt and nonce, not which one.
 - `create_receipt` records the same verdict: `verified` is true only for a
@@ -416,6 +416,8 @@ checks that it is unconsumed), and records its id in a consume-once registry:
   must share one registry.** With a registry each, a token consumed on one
   worker verifies again on another. Restarting the process empties the
   default registry.
+- **Create the guard once and reuse it.** A guard made per request gets a new,
+  empty default registry, so no token is ever seen as consumed.
 
 Pass a shared registry as `consumed_registry`. Any object with these two
 methods works; it must consume atomically, and refuse a token whose

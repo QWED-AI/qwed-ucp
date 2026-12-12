@@ -388,6 +388,10 @@ class AttestationGuard:
         and ``status`` is ``"VERIFIED"``). Tokens issued before 0.4.0 carry no
         ``status`` and are refused.
 
+        "Consumed" is as this guard's ``consumed_registry`` records it: only
+        guards given the same registry see each other's tokens, and a guard
+        made per request starts with an empty one.
+
         Args:
             token: JWT token to verify
             expected_transaction_attempt_id: Expected attempt binding
@@ -398,7 +402,9 @@ class AttestationGuard:
                 When given, the token must hash exactly this checkout. Pass
                 it: without it the token proves that *a* checkout verified
                 for this attempt and nonce, not which one.
-            consume: Mark the attestation as consumed after successful verification
+            consume: Record the token as consumed when it verifies (default).
+                ``False`` only checks that it is unconsumed, leaving its one
+                use for a later call.
 
         Returns:
             AttestationResult with decoded payload
