@@ -42,11 +42,25 @@ app.listen(8182);
 | **State** | Valid checkout state transitions |
 | **Line Items** | `price × quantity = line_total` |
 
+## Which requests are verified
+
+`POST`, `PUT` and `PATCH` requests whose path contains `/checkout`,
+`/checkout-sessions`, `/payment` or `/cart` anywhere. The middleware reads the
+full path (`req.originalUrl`), so it works the same mounted globally or under a
+prefix (`app.use('/checkout', createQWEDUCPMiddleware())`), and compares without
+case (Express routes `/CHECKOUT` to `/checkout`), percent-encoding,
+compatibility forms or zero-width characters.
+
+A fragment anywhere in the path matches, so a path that is not a checkout
+(`/api/payment-reconciliation`) may be verified too, and blocked if its body is
+not a verifying checkout. Name narrower fragments in `verifyPaths` if that is
+too wide.
+
 ## Configuration
 
 ```javascript
 app.use(createQWEDUCPMiddleware({
-  verifyPaths: ['/checkout-sessions', '/checkout'],
+  verifyPaths: ['/checkout-sessions', '/checkout'],   // an array; [] means the defaults
   verifyMethods: ['POST', 'PUT', 'PATCH'],
   blockOnFailure: true,
   onVerified: (result, req) => {
@@ -56,6 +70,14 @@ app.use(createQWEDUCPMiddleware({
     console.log('❌ Failed:', result.error);
   }
 }));
+```
+
+`blockOnFailure: false` lets a checkout that fails verification reach your
+handler, marked only by the `X-QWED-Verified: false` and `X-QWED-Error`
+headers and a `console.warn` line. It must be asked for in so many words:
+
+```javascript
+app.use(createQWEDUCPMiddleware({ blockOnFailure: false, acknowledgeFailOpen: true }));
 ```
 
 ## Response Headers
