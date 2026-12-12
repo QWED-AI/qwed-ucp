@@ -110,10 +110,12 @@ class ConsumedAttestationRegistry(Protocol):
     def consume(self, attestation_id: str, expires_at: int) -> bool:
         """Record ``attestation_id`` as consumed, atomically.
 
-        Return ``True`` only when it was not consumed before. Keep the record
-        at least until ``expires_at`` (Unix seconds, the token's ``exp``):
-        once the token has expired it can no longer verify, so the record
-        may go. Raise to refuse; the token is then refused.
+        Return ``True`` only when it was not consumed before and
+        ``expires_at`` (Unix seconds, the token's ``exp``) is still ahead:
+        refuse an expired token inside the same atomic step, since a record
+        inserted after expiry may already be due to go. Keep the record at
+        least until ``expires_at``, and longer if the clock can step back.
+        Raise to refuse; the token is then refused.
         """
         ...
 
@@ -126,6 +128,8 @@ class ConsumedAttestationRegistryFull(RuntimeError):
     """The registry holds as many unexpired ids as it may; no token is consumed."""
 
 
+# How long sign_checkout's tokens live.
+_TOKEN_LIFETIME_SECONDS = 3600
 # Kept past a token's exp, so that a clock stepping back cannot revive one.
 _EXPIRY_GRACE_SECONDS = 60
 
@@ -133,8 +137,11 @@ _EXPIRY_GRACE_SECONDS = 60
 class InMemoryConsumedAttestationRegistry:
     """Consumed attestation ids of one process, each kept until its token expires.
 
-    Ids are dropped once their token has expired (plus a short grace), so the
-    registry holds at most the tokens of the last hour. It holds at most
+    An id is kept for the time its token had left, and at least a token's
+    lifetime (one hour), plus 60 seconds, measured on the monotonic clock: a
+    wall clock that jumps forward does not drop it early, and one stepped back
+    by up to an hour does not revive its token. A token already expired by the
+    wall clock is refused, not recorded. The registry holds at most
     ``max_entries`` unexpired ids: when full it refuses new ones, and the
     tokens they belong to are refused, rather than forgetting an id whose
     token could still be replayed.
@@ -144,45 +151,55 @@ class InMemoryConsumedAttestationRegistry:
 
     DEFAULT_MAX_ENTRIES = 100_000
 
-    def __init__(self, max_entries: int = DEFAULT_MAX_ENTRIES, clock: Callable[[], float] = time.time):
+    def __init__(
+        self,
+        max_entries: int = DEFAULT_MAX_ENTRIES,
+        clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
+    ):
         if type(max_entries) is not int or max_entries < 1:
             raise ValueError("max_entries must be a positive int")
         self._max_entries = max_entries
         self._clock = clock
-        self._expires_at: dict[str, int] = {}
-        self._by_expiry: list[tuple[int, str]] = []
+        self._monotonic = monotonic
+        self._keep_until: dict[str, float] = {}
+        self._by_deadline: list[tuple[float, str]] = []
         self._lock = threading.Lock()
 
     def __len__(self) -> int:
         with self._lock:
             self._drop_expired()
-            return len(self._expires_at)
+            return len(self._keep_until)
 
     def consume(self, attestation_id: str, expires_at: int) -> bool:
         _check_registry_args(attestation_id, expires_at)
         with self._lock:
             self._drop_expired()
-            if attestation_id in self._expires_at:
+            if attestation_id in self._keep_until:
                 return False
-            if len(self._expires_at) >= self._max_entries:
+            left = expires_at - self._clock()
+            if left <= 0:
+                return False
+            if len(self._keep_until) >= self._max_entries:
                 raise ConsumedAttestationRegistryFull(
                     f"{self._max_entries} unexpired attestation ids are already held"
                 )
-            self._expires_at[attestation_id] = expires_at
-            heapq.heappush(self._by_expiry, (expires_at, attestation_id))
+            keep_until = self._monotonic() + max(left, _TOKEN_LIFETIME_SECONDS) + _EXPIRY_GRACE_SECONDS
+            self._keep_until[attestation_id] = keep_until
+            heapq.heappush(self._by_deadline, (keep_until, attestation_id))
             return True
 
     def is_consumed(self, attestation_id: str) -> bool:
         _check_registry_args(attestation_id)
         with self._lock:
             self._drop_expired()
-            return attestation_id in self._expires_at
+            return attestation_id in self._keep_until
 
     def _drop_expired(self) -> None:
-        cutoff = self._clock() - _EXPIRY_GRACE_SECONDS
-        while self._by_expiry and self._by_expiry[0][0] < cutoff:
-            _, attestation_id = heapq.heappop(self._by_expiry)
-            del self._expires_at[attestation_id]
+        now = self._monotonic()
+        while self._by_deadline and self._by_deadline[0][0] < now:
+            _, attestation_id = heapq.heappop(self._by_deadline)
+            del self._keep_until[attestation_id]
 
 
 def _check_registry_args(attestation_id: Any, expires_at: Any = 0) -> None:
@@ -313,7 +330,7 @@ class AttestationGuard:
                 "iss": _ATTESTATION_ISSUER,
                 "jti": attestation_id,
                 "iat": int(time.time()),
-                "exp": int(time.time()) + 3600,  # 1 hour expiry
+                "exp": int(time.time()) + _TOKEN_LIFETIME_SECONDS,
                 "checkout_hash": checkout_hash,
                 "transaction_attempt_id": transaction_attempt_id,
                 "request_nonce": request_nonce,
@@ -527,7 +544,7 @@ class AttestationGuard:
         except Exception as e:
             return f"Attestation not consumed: the consume-once registry failed ({type(e).__name__}: {e})"
         if not fresh:
-            return "Invalid attestation: Attestation token has already been consumed"
+            return "Invalid attestation: Attestation token has already been consumed or has expired"
         return None
 
     def _verify_snapshot(self, checkout: Any) -> tuple[str, Any, bool]:

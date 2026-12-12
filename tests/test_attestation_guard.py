@@ -680,6 +680,17 @@ class FakeClock:
         return self.now
 
 
+def fake_registry(**kwargs):
+    """A registry on a fake wall clock and a fake monotonic clock, started together."""
+    wall, mono = FakeClock(), FakeClock(5.0)
+    return InMemoryConsumedAttestationRegistry(clock=wall, monotonic=mono, **kwargs), wall, mono
+
+
+def advance(seconds, *clocks):
+    for clock in clocks:
+        clock.now += seconds
+
+
 def run_together(count, action):
     """Run action() in count threads released at once; return their results."""
     barrier = threading.Barrier(count)
@@ -721,42 +732,81 @@ class TestInMemoryConsumedAttestationRegistry:
         assert registry.consume("a", 2_000_000_000) is False
 
     def test_id_is_kept_until_its_token_has_expired(self):
-        clock = FakeClock()
-        registry = InMemoryConsumedAttestationRegistry(clock=clock)
-        exp = int(clock.now) + 3600
+        registry, wall, mono = fake_registry()
+        exp = int(wall.now) + 3600
         registry.consume("a", exp)
-        for now in (clock.now + 3599, exp, exp + 59, exp + 60):
-            clock.now = now
-            assert registry.is_consumed("a") is True, now
-            assert registry.consume("a", exp) is False, now
-        clock.now = exp + 61
+        start = wall.now
+        for elapsed in (3599, 3600, 3659, 3660):
+            advance(start + elapsed - wall.now, wall, mono)
+            assert registry.is_consumed("a") is True, elapsed
+            assert registry.consume("a", exp) is False, elapsed
+        advance(1, wall, mono)  # exp + 61
         assert registry.is_consumed("a") is False
         assert len(registry) == 0
 
+    def test_id_of_a_longer_token_is_kept_until_it_expires(self):
+        registry, wall, mono = fake_registry()
+        exp = int(wall.now) + 7200
+        registry.consume("a", exp)
+        advance(7260, wall, mono)
+        assert registry.is_consumed("a") is True
+        advance(1, wall, mono)
+        assert registry.is_consumed("a") is False
+
+    def test_id_is_kept_at_least_a_token_lifetime(self):
+        """Even a token close to expiry keeps its id an hour: a wall clock
+        stepped back by up to an hour cannot revive it."""
+        registry, wall, mono = fake_registry()
+        registry.consume("a", int(wall.now) + 10)
+        advance(3660, mono)
+        assert registry.is_consumed("a") is True
+        advance(1, mono)
+        assert registry.is_consumed("a") is False
+
+    @pytest.mark.parametrize("left", [0, -1, -3600], ids=["at-exp", "just-after", "long-after"])
+    def test_expired_token_is_refused_not_recorded(self, left):
+        """A consume that runs after exp (a stall after decoding) is refused:
+        its record could already be due to go, and a second one would pass."""
+        registry, wall, _ = fake_registry()
+        assert registry.consume("a", int(wall.now) + left) is False
+        assert registry.is_consumed("a") is False
+        assert len(registry) == 0
+
+    def test_token_one_second_before_expiry_is_consumed(self):
+        registry, wall, _ = fake_registry()
+        assert registry.consume("a", int(wall.now) + 1) is True
+
+    def test_wall_clock_jumping_forward_does_not_drop_ids(self):
+        registry, wall, mono = fake_registry()
+        exp = int(wall.now) + 3600
+        registry.consume("a", exp)
+        advance(10 * 3600, wall)  # wall clock jumps; monotonic time barely moves
+        assert registry.is_consumed("a") is True
+        advance(-10 * 3600, wall)  # and comes back: the token verifies again, the id is still there
+        assert registry.consume("a", exp) is False
+
     def test_expired_ids_are_dropped_so_it_stays_bounded(self):
-        clock = FakeClock()
-        registry = InMemoryConsumedAttestationRegistry(clock=clock)
+        registry, wall, mono = fake_registry()
         for i in range(1000):
-            registry.consume(f"old-{i}", int(clock.now) + 10)
-        registry.consume("new", int(clock.now) + 3600)
+            registry.consume(f"old-{i}", int(wall.now) + 10)
+        registry.consume("new", int(wall.now) + 7200)
         assert len(registry) == 1001
-        clock.now += 71
+        advance(3661, wall, mono)
         assert len(registry) == 1
         assert registry.is_consumed("new") is True
 
     def test_full_registry_refuses_rather_than_forgets(self):
-        clock = FakeClock()
-        registry = InMemoryConsumedAttestationRegistry(max_entries=3, clock=clock)
-        registry.consume("a", int(clock.now) + 10)
-        registry.consume("b", int(clock.now) + 3600)
-        assert registry.consume("c", int(clock.now) + 3600) is True  # exactly at the bound
+        registry, wall, mono = fake_registry(max_entries=3)
+        registry.consume("a", int(wall.now) + 10)
+        registry.consume("b", int(wall.now) + 7200)
+        assert registry.consume("c", int(wall.now) + 7200) is True  # exactly at the bound
         with pytest.raises(ConsumedAttestationRegistryFull):
-            registry.consume("d", int(clock.now) + 3600)  # one over
+            registry.consume("d", int(wall.now) + 7200)  # one over
         assert all(registry.is_consumed(i) for i in "abc")
         assert registry.is_consumed("d") is False
-        clock.now += 71  # "a" has expired and goes; there is room again
-        assert registry.consume("d", int(clock.now) + 3600) is True
-        assert registry.consume("b", int(clock.now) + 3600) is False
+        advance(3661, wall, mono)  # "a" goes; there is room again
+        assert registry.consume("d", int(wall.now) + 3600) is True
+        assert registry.consume("b", int(wall.now) + 3600) is False
 
     def test_an_id_already_held_is_refused_as_consumed_even_when_full(self):
         registry = InMemoryConsumedAttestationRegistry(max_entries=1)
@@ -856,13 +906,26 @@ class TestConsumeOnceAcrossGuards:
 
     def test_consumed_id_outlives_the_token(self):
         """The record stays while the token can still verify."""
-        clock = FakeClock(time.time() + 3599)
+        mono = FakeClock()
         guard = AttestationGuard(
-            secret_key=SECRET, consumed_registry=InMemoryConsumedAttestationRegistry(clock=clock),
+            secret_key=SECRET, consumed_registry=InMemoryConsumedAttestationRegistry(monotonic=mono),
         )
         token = self.sign(guard)
         assert self.check(guard, token).verified is True
+        mono.now += 3659
         assert self.check(guard, token).verified is False
+
+    def test_consume_after_a_stall_past_expiry_is_refused(self):
+        """The token decodes before exp, but consume runs after it: refused."""
+        late = FakeClock(time.time() + 3600 + 61)
+        guard = AttestationGuard(
+            secret_key=SECRET, consumed_registry=InMemoryConsumedAttestationRegistry(clock=late),
+        )
+        token = self.sign(guard)
+        for _ in range(2):
+            result = self.check(guard, token)
+            assert result.verified is False
+            assert "consumed or has expired" in result.error
 
     def test_full_registry_refuses_the_token(self):
         registry = InMemoryConsumedAttestationRegistry(max_entries=1)

@@ -406,8 +406,10 @@ binding. Set `QWED_ATTESTATION_SECRET` env var instead of passing
 checks that it is unconsumed), and records its id in a consume-once registry:
 
 - The default, `InMemoryConsumedAttestationRegistry`, belongs to one guard in
-  one process. It keeps an id until its token has expired (plus 60 seconds),
-  so it holds at most the last hour's tokens. It holds at most `max_entries`
+  one process. It keeps an id for the time its token had left, and at least
+  an hour, plus 60 seconds, on the monotonic clock (a wall clock that jumps
+  does not drop it early), so it holds about the last hour's tokens. A token
+  that has expired by the time it is consumed is refused. It holds at most `max_entries`
   ids (100,000 by default); when full it refuses new tokens rather than
   forget an id whose token could still be replayed.
 - **Several workers, processes or hosts that verify tokens of the same key
@@ -416,9 +418,12 @@ checks that it is unconsumed), and records its id in a consume-once registry:
   default registry.
 
 Pass a shared registry as `consumed_registry`. Any object with these two
-methods works; it must consume atomically:
+methods works; it must consume atomically, and refuse a token whose
+`expires_at` has passed:
 
 ```python
+import time
+
 import redis
 from qwed_ucp import AttestationGuard
 
@@ -429,8 +434,11 @@ class RedisConsumedAttestations:
         self.client, self.prefix = client, prefix
 
     def consume(self, attestation_id: str, expires_at: int) -> bool:
-        # SET NX: only the first caller sets the key. It expires a minute after the token.
-        return self.client.set(self.prefix + attestation_id, 1, nx=True, exat=expires_at + 60) is True
+        left = expires_at - int(time.time())
+        if left <= 0:
+            return False  # expired: refused, not recorded
+        # SET NX: only the first caller sets the key. Kept at least an hour and a minute.
+        return self.client.set(self.prefix + attestation_id, 1, nx=True, ex=max(left, 3600) + 60) is True
 
     def is_consumed(self, attestation_id: str) -> bool:
         return self.client.exists(self.prefix + attestation_id) == 1
