@@ -38,7 +38,7 @@ jobs:
           name: Run tests
           command: |
             mkdir -p test-results
-            PYTHONPATH=src pytest tests/ -v --cov=src/qwed_ucp --cov-report=xml --cov-report=html --junitxml=test-results/results.xml
+            PYTHONPATH=src python -m pytest tests/ -v --cov=src/qwed_ucp --cov-report=xml --cov-report=html --junitxml=test-results/results.xml
       - store_test_results:
           path: test-results
       - store_artifacts:

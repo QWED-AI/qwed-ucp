@@ -389,17 +389,72 @@ if not check.verified:
   marked verified stops the signing. `guards_passed` is ignored: the token
   lists the verifier's guards.
 - `verify_attestation` returns `verified=True` only for a token from this
-  key and issuer, unexpired, with `verified: true` and `status: "VERIFIED"`.
-  Tokens issued before 0.4.0 have no `status` and are refused. Pass
+  key and issuer, unexpired, not consumed before, with `verified: true` and
+  `status: "VERIFIED"`. Tokens issued before 0.4.0 have no `status` and are refused. Pass
   `expected_checkout`: without it, a token shows that *a* checkout verified
   for this attempt and nonce, not which one.
 - `create_receipt` records the same verdict: `verified` is true only for a
   checkout the verifier verifies.
 
 `transaction_attempt_id` and `request_nonce` are **required** for context
-binding and in-memory replay protection (not shared across replicas or
-restarts — use an external store for multi-instance deployment).
-Set `QWED_ATTESTATION_SECRET` env var instead of passing `secret_key` in code.
+binding. Set `QWED_ATTESTATION_SECRET` env var instead of passing
+`secret_key` in code.
+
+### Each token verifies once
+
+`verify_attestation` consumes a token (unless `consume=False`, which only
+checks that it is unconsumed), and records its id in a consume-once registry:
+
+- The default, `InMemoryConsumedAttestationRegistry`, belongs to one guard in
+  one process. It keeps an id for the time its token had left, and at least
+  an hour, plus 60 seconds, on the monotonic clock (a wall clock that jumps
+  does not drop it early), so it holds about the last hour's tokens. A token
+  that has expired by the time it is consumed is refused. It holds at most `max_entries`
+  ids (100,000 by default); when full it refuses new tokens rather than
+  forget an id whose token could still be replayed.
+- **Several workers, processes or hosts that verify tokens of the same key
+  must share one registry.** With a registry each, a token consumed on one
+  worker verifies again on another. Restarting the process empties the
+  default registry.
+- **Create the guard once and reuse it.** A guard made per request gets a new,
+  empty default registry, so no token is ever seen as consumed.
+
+Pass a shared registry as `consumed_registry`. Any object with these two
+methods works; it must consume atomically, and refuse a token whose
+`expires_at` has passed:
+
+```python
+import redis
+from qwed_ucp import AttestationGuard
+
+# Expiry check and SET NX in one atomic step, on Redis's own clock.
+_CONSUME = """
+local left = tonumber(ARGV[1]) - tonumber(redis.call('TIME')[1])
+if left <= 0 then return 0 end
+if redis.call('SET', KEYS[1], 1, 'NX', 'EX', math.max(left, 3600) + 60) then return 1 end
+return 0
+"""
+
+class RedisConsumedAttestations:
+    """Consume-once ids in Redis, shared by every worker."""
+
+    def __init__(self, client, prefix="qwed-ucp:attestation:"):
+        self.client, self.prefix = client, prefix
+        self._consume = client.register_script(_CONSUME)
+
+    def consume(self, attestation_id: str, expires_at: int) -> bool:
+        # 1 only for the first caller, while the token is unexpired. Kept at least an hour and a minute.
+        return self._consume(keys=[self.prefix + attestation_id], args=[expires_at]) == 1
+
+    def is_consumed(self, attestation_id: str) -> bool:
+        return self.client.exists(self.prefix + attestation_id) == 1
+
+attester = AttestationGuard(consumed_registry=RedisConsumedAttestations(redis.Redis()))
+```
+
+A token is refused when `consume` returns anything but `True`, when
+`is_consumed` returns anything but `False`, or when either raises (for
+example, the store is unreachable).
 
 ---
 
@@ -440,6 +495,11 @@ containing PII, PCI-DSS compliant environments.
 ---
 
 ## 🗺️ Roadmap
+
+### Unreleased
+- [x] Consume-once registry for attestations: shareable across workers
+      (`consumed_registry`), ids dropped after their token expires, bounded
+      and refusing when full (#41)
 
 ### v0.4.0 (Current)
 - [x] AttestationGuard signs only a checkout it verifies itself, and a token

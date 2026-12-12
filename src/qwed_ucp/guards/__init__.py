@@ -1,6 +1,11 @@
 """Guards for UCP transaction verification."""
 
-from .attestation import AttestationGuard
+from .attestation import (
+    AttestationGuard,
+    ConsumedAttestationRegistry,
+    ConsumedAttestationRegistryFull,
+    InMemoryConsumedAttestationRegistry,
+)
 from .currency import CurrencyGuard
 from .discount import DiscountGuard
 from .fee import FeeGuard
@@ -13,9 +18,12 @@ from .tip import TipGuard
 
 __all__ = [
     "AttestationGuard",
+    "ConsumedAttestationRegistry",
+    "ConsumedAttestationRegistryFull",
     "CurrencyGuard",
     "DiscountGuard",
     "FeeGuard",
+    "InMemoryConsumedAttestationRegistry",
     "LineItemsGuard",
     "MoneyGuard",
     "RefundGuard",

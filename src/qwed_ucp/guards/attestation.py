@@ -1,12 +1,14 @@
 import hashlib
+import heapq
 import json
 import os
 import secrets
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 import jwt
 
@@ -94,6 +96,119 @@ def _caller_marked_verified(verification_result) -> bool:
     return False
 
 
+@runtime_checkable
+class ConsumedAttestationRegistry(Protocol):
+    """Where consumed attestation ids are kept, so that each token verifies once.
+
+    Every ``AttestationGuard`` that verifies tokens signed with the same key
+    must use one shared registry: a token consumed through one registry is
+    still fresh in another. The default registry lives in one process; give
+    workers that run in several processes or hosts a shared one (see the
+    README for a Redis example).
+    """
+
+    def consume(self, attestation_id: str, expires_at: int) -> bool:
+        """Record ``attestation_id`` as consumed, atomically.
+
+        Return ``True`` only when it was not consumed before and
+        ``expires_at`` (Unix seconds, the token's ``exp``) is still ahead:
+        refuse an expired token inside the same atomic step, since a record
+        inserted after expiry may already be due to go. Keep the record at
+        least until ``expires_at``, and longer if the clock can step back.
+        Raise to refuse; the token is then refused.
+        """
+        ...
+
+    def is_consumed(self, attestation_id: str) -> bool:
+        """Return ``False`` only when ``attestation_id`` has not been consumed."""
+        ...
+
+
+class ConsumedAttestationRegistryFull(RuntimeError):
+    """The registry holds as many unexpired ids as it may; no token is consumed."""
+
+
+# How long sign_checkout's tokens live.
+_TOKEN_LIFETIME_SECONDS = 3600
+# Kept past a token's exp, so that a clock stepping back cannot revive one.
+_EXPIRY_GRACE_SECONDS = 60
+
+
+class InMemoryConsumedAttestationRegistry:
+    """Consumed attestation ids of one process, each kept until its token expires.
+
+    An id is kept for the time its token had left, and at least a token's
+    lifetime (one hour), plus 60 seconds, measured on the monotonic clock: a
+    wall clock that jumps forward does not drop it early, and one stepped back
+    by up to an hour does not revive its token. A token already expired by the
+    wall clock is refused, not recorded. The registry holds at most
+    ``max_entries`` unexpired ids: when full it refuses new ones, and the
+    tokens they belong to are refused, rather than forgetting an id whose
+    token could still be replayed.
+
+    It is shared only by guards in this process given the same instance.
+    """
+
+    DEFAULT_MAX_ENTRIES = 100_000
+
+    def __init__(
+        self,
+        max_entries: int = DEFAULT_MAX_ENTRIES,
+        clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
+    ):
+        if type(max_entries) is not int or max_entries < 1:
+            raise ValueError("max_entries must be a positive int")
+        self._max_entries = max_entries
+        self._clock = clock
+        self._monotonic = monotonic
+        self._keep_until: dict[str, float] = {}
+        self._by_deadline: list[tuple[float, str]] = []
+        self._lock = threading.Lock()
+
+    def __len__(self) -> int:
+        with self._lock:
+            self._drop_expired()
+            return len(self._keep_until)
+
+    def consume(self, attestation_id: str, expires_at: int) -> bool:
+        _check_registry_args(attestation_id, expires_at)
+        with self._lock:
+            self._drop_expired()
+            if attestation_id in self._keep_until:
+                return False
+            left = expires_at - self._clock()
+            if left <= 0:
+                return False
+            if len(self._keep_until) >= self._max_entries:
+                raise ConsumedAttestationRegistryFull(
+                    f"{self._max_entries} unexpired attestation ids are already held"
+                )
+            keep_until = self._monotonic() + max(left, _TOKEN_LIFETIME_SECONDS) + _EXPIRY_GRACE_SECONDS
+            self._keep_until[attestation_id] = keep_until
+            heapq.heappush(self._by_deadline, (keep_until, attestation_id))
+            return True
+
+    def is_consumed(self, attestation_id: str) -> bool:
+        _check_registry_args(attestation_id)
+        with self._lock:
+            self._drop_expired()
+            return attestation_id in self._keep_until
+
+    def _drop_expired(self) -> None:
+        now = self._monotonic()
+        while self._by_deadline and self._by_deadline[0][0] < now:
+            _, attestation_id = heapq.heappop(self._by_deadline)
+            del self._keep_until[attestation_id]
+
+
+def _check_registry_args(attestation_id: Any, expires_at: Any = 0) -> None:
+    if type(attestation_id) is not str or not attestation_id:
+        raise ValueError("attestation_id must be a non-empty str")
+    if type(expires_at) is not int:
+        raise ValueError("expires_at must be an int")
+
+
 class AttestationGuard:
     """
     Generates cryptographic proofs (JWTs) for UCP verification results.
@@ -104,7 +219,13 @@ class AttestationGuard:
     only for a token whose own ``verified`` claim is ``true``.
     """
 
-    def __init__(self, secret_key: str = None, allow_insecure: bool = False, verifier: Any = None):
+    def __init__(
+        self,
+        secret_key: str = None,
+        allow_insecure: bool = False,
+        verifier: Any = None,
+        consumed_registry: ConsumedAttestationRegistry | None = None,
+    ):
         """
         Initialize AttestationGuard.
 
@@ -114,11 +235,21 @@ class AttestationGuard:
             verifier: Verifier whose ``verify_checkout`` decides what is signed
                 (default: ``UCPVerifier()``). It is trusted completely: a
                 verifier that verifies everything gets everything signed.
+            consumed_registry: Where consumed token ids are kept (default: a
+                new ``InMemoryConsumedAttestationRegistry``, this guard's
+                alone). Guards that verify tokens of the same key must share
+                one, or a token consumed on one verifies again on another.
         """
+        if consumed_registry is None:
+            consumed_registry = InMemoryConsumedAttestationRegistry()
+        elif not (
+            callable(getattr(consumed_registry, "consume", None))
+            and callable(getattr(consumed_registry, "is_consumed", None))
+        ):
+            raise TypeError("consumed_registry must have consume() and is_consumed()")
+        self._consumed_registry = consumed_registry
         self._verifier = verifier
         self.secret = secret_key or os.environ.get("QWED_ATTESTATION_SECRET")
-        self._consumed_attestation_ids: set[str] = set()
-        self._consumed_attestation_ids_lock = threading.Lock()
         if not self.secret:
             if allow_insecure or os.environ.get("QWED_DEV_MODE") == "1":
                 # Generate random secret for dev mode - not hardcoded
@@ -199,7 +330,7 @@ class AttestationGuard:
                 "iss": _ATTESTATION_ISSUER,
                 "jti": attestation_id,
                 "iat": int(time.time()),
-                "exp": int(time.time()) + 3600,  # 1 hour expiry
+                "exp": int(time.time()) + _TOKEN_LIFETIME_SECONDS,
                 "checkout_hash": checkout_hash,
                 "transaction_attempt_id": transaction_attempt_id,
                 "request_nonce": request_nonce,
@@ -257,6 +388,10 @@ class AttestationGuard:
         and ``status`` is ``"VERIFIED"``). Tokens issued before 0.4.0 carry no
         ``status`` and are refused.
 
+        "Consumed" is as this guard's ``consumed_registry`` records it: only
+        guards given the same registry see each other's tokens, and a guard
+        made per request starts with an empty one.
+
         Args:
             token: JWT token to verify
             expected_transaction_attempt_id: Expected attempt binding
@@ -267,7 +402,9 @@ class AttestationGuard:
                 When given, the token must hash exactly this checkout. Pass
                 it: without it the token proves that *a* checkout verified
                 for this attempt and nonce, not which one.
-            consume: Mark the attestation as consumed after successful verification
+            consume: Record the token as consumed when it verifies (default).
+                ``False`` only checks that it is unconsumed, leaving its one
+                use for a later call.
 
         Returns:
             AttestationResult with decoded payload
@@ -290,8 +427,8 @@ class AttestationGuard:
             )
 
             attestation_id = payload.get("jti")
-            if not attestation_id:
-                raise jwt.InvalidTokenError("Attestation missing jti")
+            if type(attestation_id) is not str or not attestation_id:
+                raise jwt.InvalidTokenError("Attestation jti must be a non-empty string")
 
             # A valid signature only says who issued the token. The checkout
             # verified only if the token says so, exactly: the JSON value
@@ -312,11 +449,9 @@ class AttestationGuard:
                         details=payload,
                     )
 
-            with self._consumed_attestation_ids_lock:
-                if attestation_id in self._consumed_attestation_ids:
-                    raise jwt.InvalidTokenError("Attestation token has already been consumed")
-                if consume:
-                    self._consumed_attestation_ids.add(attestation_id)
+            refusal = self._consume_once(attestation_id, payload["exp"], consume)
+            if refusal is not None:
+                return AttestationResult(verified=False, error=refusal, details=payload)
 
             return AttestationResult(
                 token=token,
@@ -397,6 +532,26 @@ class AttestationGuard:
             "verification_mode": "deterministic",
             "errors": errors,
         }
+
+    def _consume_once(self, attestation_id: str, exp: Any, consume: bool) -> str | None:
+        """Consume the id (or, with ``consume=False``, check it is unconsumed).
+
+        Returns why the token is refused, or None. Anything but an exact
+        ``True`` from ``consume`` or ``False`` from ``is_consumed``, and any
+        error from the registry, refuses the token.
+        """
+        try:
+            if consume:
+                fresh = self._consumed_registry.consume(attestation_id, int(exp)) is True
+            else:
+                fresh = self._consumed_registry.is_consumed(attestation_id) is False
+        except ConsumedAttestationRegistryFull as e:
+            return f"Attestation not consumed: the consume-once registry is full ({e})"
+        except Exception as e:
+            return f"Attestation not consumed: the consume-once registry failed ({type(e).__name__}: {e})"
+        if not fresh:
+            return "Invalid attestation: Attestation token has already been consumed or has expired"
+        return None
 
     def _verify_snapshot(self, checkout: Any) -> tuple[str, Any, bool]:
         """Encode the checkout once, verify that snapshot, and say whether it verified.
