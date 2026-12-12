@@ -422,23 +422,27 @@ methods works; it must consume atomically, and refuse a token whose
 `expires_at` has passed:
 
 ```python
-import time
-
 import redis
 from qwed_ucp import AttestationGuard
+
+# Expiry check and SET NX in one atomic step, on Redis's own clock.
+_CONSUME = """
+local left = tonumber(ARGV[1]) - tonumber(redis.call('TIME')[1])
+if left <= 0 then return 0 end
+if redis.call('SET', KEYS[1], 1, 'NX', 'EX', math.max(left, 3600) + 60) then return 1 end
+return 0
+"""
 
 class RedisConsumedAttestations:
     """Consume-once ids in Redis, shared by every worker."""
 
     def __init__(self, client, prefix="qwed-ucp:attestation:"):
         self.client, self.prefix = client, prefix
+        self._consume = client.register_script(_CONSUME)
 
     def consume(self, attestation_id: str, expires_at: int) -> bool:
-        left = expires_at - int(time.time())
-        if left <= 0:
-            return False  # expired: refused, not recorded
-        # SET NX: only the first caller sets the key. Kept at least an hour and a minute.
-        return self.client.set(self.prefix + attestation_id, 1, nx=True, ex=max(left, 3600) + 60) is True
+        # 1 only for the first caller, while the token is unexpired. Kept at least an hour and a minute.
+        return self._consume(keys=[self.prefix + attestation_id], args=[expires_at]) == 1
 
     def is_consumed(self, attestation_id: str) -> bool:
         return self.client.exists(self.prefix + attestation_id) == 1
