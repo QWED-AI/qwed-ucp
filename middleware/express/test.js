@@ -266,7 +266,7 @@ test('the fail-open log line keeps every value on one line', () => {
     const { passedOnMessage } = require('./qwed-ucp-middleware');
     const line = passedOnMessage('POST', '/checkout\nINFO forged', 'bad\r\nINFO forged\u2028x');
     assert.ok(!/[\n\r]/.test(line), line);
-    assert.ok(line.includes('\\n'));
+    assert.ok(line.includes(String.raw`\n`));
 });
 
 test('a body a guard cannot read is refused, not passed', async () => {
