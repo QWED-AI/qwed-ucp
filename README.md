@@ -229,8 +229,16 @@ app.add_middleware(QWEDUCPMiddleware)
 ```
 
 The middleware:
-- Intercepts `POST`/`PUT`/`PATCH` to paths matching `/checkout`, `/cart`, `/payment`
-- Returns `422 Unprocessable Entity` on verification failure (configurable)
+- Intercepts `POST`/`PUT`/`PATCH` to any path containing `/checkout`, `/cart`
+  or `/payment` (so `/checkout-sessions/123` and `/{tenant}/checkout` too).
+  It reads the path the router dispatches on (`scope["path"]`), and compares
+  without case, compatibility forms or zero-width characters: `/CHECKOUT`,
+  `/tenantA%23/checkout` and a poisoned `Host` header are all verified. A
+  fragment anywhere in the path matches, so it may also verify a path that is
+  not a checkout (`/api/payment-reconciliation`); that request is checked, and
+  blocked if its body is not a verifying checkout. Name narrower fragments in
+  `verify_paths` if that is too wide.
+- Returns `422 Unprocessable Entity` on verification failure
 - Sets headers `X-QWED-Verified`, `X-QWED-Guards-Passed`, `X-QWED-Error`
 - Runs core guards (Money, State, Schema) plus optional advanced guards
 - **Always fail-closed** on empty body, malformed JSON, or non-dict payload
@@ -246,6 +254,20 @@ app.add_middleware(QWEDUCPMiddleware,
     verify_methods=["POST"],     # Override default method list
 )
 ```
+
+`block_on_failure=False` lets a checkout that fails verification reach your
+handler, with only an `X-QWED-Verified: false` response header and a warning
+in the `qwed_ucp.middleware` log. It must be asked for in so many words:
+
+```python
+app.add_middleware(QWEDUCPMiddleware, block_on_failure=False, acknowledge_fail_open=True)
+```
+
+Without `acknowledge_fail_open=True` the middleware refuses to start.
+
+Starlette 1.0.1 or later is required (CVE-2026-48710: a `Host` header that
+empties the rebuilt URL path). If you cannot upgrade yet, put
+`TrustedHostMiddleware` in front of the app.
 
 A helper dependency is also available for manual injection:
 
@@ -497,6 +519,12 @@ containing PII, PCI-DSS compliant environments.
 ## 🗺️ Roadmap
 
 ### Unreleased
+- [x] FastAPI middleware gate reads the routed path (`scope["path"]`) and
+      matches without case: `/CHECKOUT`, `/tenantA%23/checkout` and a poisoned
+      `Host` no longer skip verification (#40, #43)
+- [x] `block_on_failure=False` needs `acknowledge_fail_open=True` and logs each
+      failed checkout it lets through (#40)
+- [x] Starlette 1.0.1 or later (CVE-2026-48710) (#43)
 - [x] Consume-once registry for attestations: shareable across workers
       (`consumed_registry`), ids dropped after their token expires, bounded
       and refusing when full (#41)

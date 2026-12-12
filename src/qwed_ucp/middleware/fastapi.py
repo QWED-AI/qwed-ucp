@@ -13,7 +13,9 @@ Usage:
 
 import json
 import logging
+import unicodedata
 from collections.abc import Callable
+from urllib.parse import unquote
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -27,6 +29,37 @@ from qwed_ucp.guards.line_items import LineItemsGuard
 logger = logging.getLogger("qwed_ucp.middleware")
 
 
+def _fold(text: str) -> str:
+    """Compatibility forms, format characters (zero-width, soft hyphen, BOM)
+    and case removed, so that only spelling decides a match."""
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return text.casefold()
+
+
+def _request_paths(request: Request) -> set[str]:
+    """Every spelling of the request path the gate checks, folded.
+
+    The router dispatches on ``scope["path"]``; ``request.url.path`` is
+    rebuilt from it and from the Host header, and loses everything after a
+    decoded ``#`` or ``?``. The raw path, the path under ``root_path`` and
+    the rebuilt URL path are checked as well: a match on any one of them
+    verifies the request, so the gate never sees less than before.
+    """
+    scope = request.scope
+    path = scope.get("path") or ""
+    candidates = {path, (scope.get("root_path") or "") + path}
+    raw_path = scope.get("raw_path")
+    if isinstance(raw_path, bytes | bytearray):
+        raw = bytes(raw_path).decode("latin-1")
+        candidates.update((raw, unquote(raw)))
+    try:
+        candidates.add(request.url.path)
+    except Exception:
+        pass
+    return {_fold(c) for c in candidates if isinstance(c, str)}
+
+
 class QWEDUCPMiddleware(BaseHTTPMiddleware):
     """
     FastAPI/Starlette middleware for QWED-UCP verification.
@@ -35,9 +68,14 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
     before passing to the handler.
     
     Configuration:
-        - verify_paths: List of paths to verify (default: /checkout-sessions)
+        - verify_paths: Path fragments to verify (default: /checkout-sessions,
+          /checkout, /cart, /payment). A request is verified when any of them
+          occurs anywhere in its path, compared without case, compatibility
+          forms or zero-width characters, on the path the router dispatches.
         - verify_methods: HTTP methods to verify (default: POST, PUT, PATCH)
-        - block_on_failure: If True, return 422 on verification failure
+        - block_on_failure: If True (default), return 422 on verification
+          failure. False passes failed checkouts to the handler and needs
+          ``acknowledge_fail_open=True``.
         - include_details: If True, include verification details in response
     """
     
@@ -60,21 +98,44 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         block_on_failure: bool = True,
         include_details: bool = True,
         use_advanced_guards: bool = True,
+        acknowledge_fail_open: bool = False,
     ):
         """
         Initialize QWED-UCP middleware.
         
         Args:
             app: FastAPI/Starlette application
-            verify_paths: Paths to verify (partial match)
-            verify_methods: HTTP methods to verify
+            verify_paths: Path fragments to verify (matched anywhere in the
+                path, without case)
+            verify_methods: HTTP methods to verify (without case)
             block_on_failure: Block request if verification fails
             include_details: Include guard details in error response
             use_advanced_guards: Also run Line Items, Discount, Currency guards
+            acknowledge_fail_open: Required (exactly True) with
+                ``block_on_failure=False``, which lets checkouts that fail
+                verification reach the handler
         """
         super().__init__(app)
+        if type(block_on_failure) is not bool:
+            raise TypeError("block_on_failure must be a bool")
+        if not block_on_failure:
+            if acknowledge_fail_open is not True:
+                raise ValueError(
+                    "block_on_failure=False passes checkouts that fail verification to the handler; "
+                    "pass acknowledge_fail_open=True to run that way"
+                )
+            logger.warning(
+                "QWEDUCPMiddleware runs fail-open (block_on_failure=False): "
+                "checkouts that fail verification reach the handler"
+            )
         self.verify_paths = verify_paths or self.DEFAULT_VERIFY_PATHS
         self.verify_methods = verify_methods or self.DEFAULT_VERIFY_METHODS
+        if not all(isinstance(p, str) for p in self.verify_paths):
+            raise TypeError("verify_paths must be strings")
+        if not all(isinstance(m, str) for m in self.verify_methods):
+            raise TypeError("verify_methods must be strings")
+        self._folded_paths = [_fold(p) for p in self.verify_paths]
+        self._methods = {m.upper() for m in self.verify_methods}
         self.block_on_failure = block_on_failure
         self.include_details = include_details
         self.use_advanced_guards = use_advanced_guards
@@ -129,8 +190,15 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         # never executes with an invalid checkout (fail-closed ordering).
         verification_result = self._verify_checkout(checkout_data)
         
-        if not verification_result["verified"] and self.block_on_failure:
-            return self._create_error_response(verification_result)
+        if not verification_result["verified"]:
+            if self.block_on_failure:
+                return self._create_error_response(verification_result)
+            logger.warning(
+                "Checkout did not verify and was passed on (block_on_failure=False): %s %s: %s",
+                request.method,
+                request.scope.get("path"),
+                verification_result.get("error", "Unknown"),
+            )
         
         # Only reach the handler when verification passes
         response = await call_next(request)
@@ -148,13 +216,10 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
     
     def _should_verify(self, request: Request) -> bool:
         """Check if request should be verified."""
-        # Check method
-        if request.method not in self.verify_methods:
+        if str(request.method).upper() not in self._methods:
             return False
-        
-        # Check path
-        path = request.url.path
-        return any(vp in path for vp in self.verify_paths)
+        paths = _request_paths(request)
+        return any(vp in path for vp in self._folded_paths for path in paths)
     
     def _verify_checkout(self, checkout_data: dict) -> dict:
         """Run all verification guards."""
