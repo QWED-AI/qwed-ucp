@@ -2,6 +2,7 @@
 
 import copy
 import secrets
+import threading
 import time
 import uuid
 
@@ -9,7 +10,12 @@ import jwt
 import pytest
 
 from qwed_ucp.core import UCPVerificationResult, UCPVerifier
-from qwed_ucp.guards.attestation import AttestationGuard
+from qwed_ucp.guards.attestation import (
+    AttestationGuard,
+    ConsumedAttestationRegistry,
+    ConsumedAttestationRegistryFull,
+    InMemoryConsumedAttestationRegistry,
+)
 from qwed_ucp.types import TrustStatus
 
 # Made per test run: no key material is stored in the repository.
@@ -384,7 +390,7 @@ class TestVerifyAttestationReadsTheVerdict:
         payload = forged_payload(verified=False)
         token = jwt.encode(payload, SECRET, algorithm="HS256")
         self.check(token, consume=True)
-        assert payload["jti"] not in self.guard._consumed_attestation_ids
+        assert self.guard._consumed_registry.is_consumed(payload["jti"]) is False
 
     def test_advisory_poc_end_to_end(self):
         """The advisory's flow no longer yields verified=True anywhere."""
@@ -664,6 +670,281 @@ class TestReceiptVerdict:
         receipt = self.receipt(verified_checkout(), result)
         assert receipt["verified"] is True
         assert receipt["errors"] == []
+
+
+class FakeClock:
+    def __init__(self, now=1_000_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def run_together(count, action):
+    """Run action() in count threads released at once; return their results."""
+    barrier = threading.Barrier(count)
+    results = [None] * count
+
+    def worker(index):
+        barrier.wait()
+        results[index] = action()
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return results
+
+
+class TestInMemoryConsumedAttestationRegistry:
+    """#41: the default registry forgets an id only once its token has expired, and is bounded."""
+
+    def test_consumes_each_id_once(self):
+        registry = InMemoryConsumedAttestationRegistry()
+        assert registry.is_consumed("a") is False
+        assert registry.consume("a", 2_000_000_000) is True
+        assert registry.is_consumed("a") is True
+        assert registry.consume("a", 2_000_000_000) is False
+
+    @pytest.mark.parametrize(
+        "other",
+        ["A", "a ", " a", "a\n", "a\t", "a\u200b", "\u0430", "\uff41"],
+        ids=["upper", "trailing-space", "leading-space", "newline", "tab", "zero-width", "cyrillic", "fullwidth"],
+    )
+    def test_ids_are_compared_exactly(self, other):
+        """A jti is signed as it is: another string is another token's id,
+        and consuming it leaves the first one consumed."""
+        registry = InMemoryConsumedAttestationRegistry()
+        assert registry.consume("a", 2_000_000_000) is True
+        assert registry.consume(other, 2_000_000_000) is True
+        assert registry.consume("a", 2_000_000_000) is False
+
+    def test_id_is_kept_until_its_token_has_expired(self):
+        clock = FakeClock()
+        registry = InMemoryConsumedAttestationRegistry(clock=clock)
+        exp = int(clock.now) + 3600
+        registry.consume("a", exp)
+        for now in (clock.now + 3599, exp, exp + 59, exp + 60):
+            clock.now = now
+            assert registry.is_consumed("a") is True, now
+            assert registry.consume("a", exp) is False, now
+        clock.now = exp + 61
+        assert registry.is_consumed("a") is False
+        assert len(registry) == 0
+
+    def test_expired_ids_are_dropped_so_it_stays_bounded(self):
+        clock = FakeClock()
+        registry = InMemoryConsumedAttestationRegistry(clock=clock)
+        for i in range(1000):
+            registry.consume(f"old-{i}", int(clock.now) + 10)
+        registry.consume("new", int(clock.now) + 3600)
+        assert len(registry) == 1001
+        clock.now += 71
+        assert len(registry) == 1
+        assert registry.is_consumed("new") is True
+
+    def test_full_registry_refuses_rather_than_forgets(self):
+        clock = FakeClock()
+        registry = InMemoryConsumedAttestationRegistry(max_entries=3, clock=clock)
+        registry.consume("a", int(clock.now) + 10)
+        registry.consume("b", int(clock.now) + 3600)
+        assert registry.consume("c", int(clock.now) + 3600) is True  # exactly at the bound
+        with pytest.raises(ConsumedAttestationRegistryFull):
+            registry.consume("d", int(clock.now) + 3600)  # one over
+        assert all(registry.is_consumed(i) for i in "abc")
+        assert registry.is_consumed("d") is False
+        clock.now += 71  # "a" has expired and goes; there is room again
+        assert registry.consume("d", int(clock.now) + 3600) is True
+        assert registry.consume("b", int(clock.now) + 3600) is False
+
+    def test_an_id_already_held_is_refused_as_consumed_even_when_full(self):
+        registry = InMemoryConsumedAttestationRegistry(max_entries=1)
+        registry.consume("a", 2_000_000_000)
+        assert registry.consume("a", 2_000_000_000) is False
+
+    @pytest.mark.parametrize("max_entries", [0, -1, True, 1.5, "10", None])
+    def test_max_entries_must_be_a_positive_int(self, max_entries):
+        with pytest.raises(ValueError):
+            InMemoryConsumedAttestationRegistry(max_entries=max_entries)
+
+    @pytest.mark.parametrize("attestation_id", ["", None, 1, b"a", ["a"], type("S", (str,), {})("a")])
+    def test_id_must_be_a_non_empty_str(self, attestation_id):
+        registry = InMemoryConsumedAttestationRegistry()
+        with pytest.raises(ValueError):
+            registry.consume(attestation_id, 2_000_000_000)
+        with pytest.raises(ValueError):
+            registry.is_consumed(attestation_id)
+
+    @pytest.mark.parametrize("expires_at", ["2000000000", 2e9, True, None])
+    def test_expiry_must_be_an_int(self, expires_at):
+        with pytest.raises(ValueError):
+            InMemoryConsumedAttestationRegistry().consume("a", expires_at)
+
+    def test_concurrent_consumers_get_one_success(self):
+        registry = InMemoryConsumedAttestationRegistry()
+        results = run_together(32, lambda: registry.consume("a", 2_000_000_000))
+        assert results.count(True) == 1
+        assert results.count(False) == 31
+
+    def test_is_a_consumed_attestation_registry(self):
+        assert isinstance(InMemoryConsumedAttestationRegistry(), ConsumedAttestationRegistry)
+
+
+class TestConsumeOnceAcrossGuards:
+    """#41: a token consumed on one guard is refused on every guard sharing the registry."""
+
+    def sign(self, guard):
+        signed = guard.sign_checkout(
+            verified_checkout(), None, transaction_attempt_id="attempt-1", request_nonce="nonce-1",
+        )
+        assert signed.verified is True
+        return signed.token
+
+    @staticmethod
+    def check(guard, token, consume=True):
+        return guard.verify_attestation(
+            token,
+            expected_transaction_attempt_id="attempt-1",
+            expected_request_nonce="nonce-1",
+            expected_checkout=verified_checkout(),
+            consume=consume,
+        )
+
+    def test_token_consumed_on_one_guard_is_refused_on_another(self):
+        """The issue's case: workers A and B share a secret and a registry."""
+        registry = InMemoryConsumedAttestationRegistry()
+        worker_a = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        worker_b = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        token = self.sign(worker_a)
+        assert self.check(worker_a, token).verified is True
+        replay = self.check(worker_b, token)
+        assert replay.verified is False
+        assert "already been consumed" in replay.error
+        assert self.check(worker_b, token, consume=False).verified is False
+
+    def test_check_without_consuming_leaves_the_token_for_one_use(self):
+        registry = InMemoryConsumedAttestationRegistry()
+        worker_a = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        worker_b = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        token = self.sign(worker_a)
+        assert self.check(worker_a, token, consume=False).verified is True
+        assert self.check(worker_b, token).verified is True
+        assert self.check(worker_a, token).verified is False
+
+    def test_guards_without_a_shared_registry_do_not_see_each_other(self):
+        """Documented scope of the default: one registry per guard."""
+        worker_a = AttestationGuard(secret_key=SECRET)
+        worker_b = AttestationGuard(secret_key=SECRET)
+        token = self.sign(worker_a)
+        assert self.check(worker_a, token).verified is True
+        assert self.check(worker_b, token).verified is True
+
+    def test_registry_is_given_the_token_expiry(self):
+        seen = []
+
+        class Recording(InMemoryConsumedAttestationRegistry):
+            def consume(self, attestation_id, expires_at):
+                seen.append((attestation_id, expires_at))
+                return super().consume(attestation_id, expires_at)
+
+        guard = AttestationGuard(secret_key=SECRET, consumed_registry=Recording())
+        token = self.sign(guard)
+        payload = jwt.decode(token, SECRET, algorithms=["HS256"], issuer="qwed-ucp-attestation")
+        assert self.check(guard, token).verified is True
+        assert seen == [(payload["jti"], payload["exp"])]
+
+    def test_consumed_id_outlives_the_token(self):
+        """The record stays while the token can still verify."""
+        clock = FakeClock(time.time() + 3599)
+        guard = AttestationGuard(
+            secret_key=SECRET, consumed_registry=InMemoryConsumedAttestationRegistry(clock=clock),
+        )
+        token = self.sign(guard)
+        assert self.check(guard, token).verified is True
+        assert self.check(guard, token).verified is False
+
+    def test_full_registry_refuses_the_token(self):
+        registry = InMemoryConsumedAttestationRegistry(max_entries=1)
+        registry.consume("someone-else", int(time.time()) + 3600)
+        guard = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        token = self.sign(guard)
+        result = self.check(guard, token)
+        assert result.verified is False
+        assert "registry is full" in result.error
+        assert self.check(guard, token, consume=False).verified is True  # not consumed, not lost
+
+    def test_registry_error_refuses_the_token(self):
+        class Down:
+            def consume(self, attestation_id, expires_at):
+                raise ConnectionError("store unreachable")
+
+            def is_consumed(self, attestation_id):
+                raise ConnectionError("store unreachable")
+
+        guard = AttestationGuard(secret_key=SECRET, consumed_registry=Down())
+        token = self.sign(guard)
+        for consume in (True, False):
+            result = self.check(guard, token, consume=consume)
+            assert result.verified is False
+            assert "registry failed" in result.error
+
+    @pytest.mark.parametrize("answer", [1, "yes", None, [True], object()], ids=["1", "str", "None", "list", "object"])
+    def test_consume_answer_other_than_true_refuses(self, answer):
+        class Loose:
+            def consume(self, attestation_id, expires_at):
+                return answer
+
+            def is_consumed(self, attestation_id):
+                return False
+
+        guard = AttestationGuard(secret_key=SECRET, consumed_registry=Loose())
+        assert self.check(guard, self.sign(guard)).verified is False
+
+    @pytest.mark.parametrize("answer", [0, "", None, [], "no"], ids=["0", "empty", "None", "list", "str"])
+    def test_is_consumed_answer_other_than_false_refuses(self, answer):
+        class Loose:
+            def consume(self, attestation_id, expires_at):
+                return True
+
+            def is_consumed(self, attestation_id):
+                return answer
+
+        guard = AttestationGuard(secret_key=SECRET, consumed_registry=Loose())
+        assert self.check(guard, self.sign(guard), consume=False).verified is False
+
+    @pytest.mark.parametrize("registry", [object(), set(), "redis://", type("Half", (), {"consume": lambda *a: True})()])
+    def test_registry_without_the_two_methods_is_rejected(self, registry):
+        with pytest.raises(TypeError):
+            AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+
+    @pytest.mark.parametrize("jti", [5, ["a"], {"a": 1}, "", True], ids=["int", "list", "object", "empty", "bool"])
+    def test_token_with_a_non_string_jti_is_refused(self, jti):
+        guard = AttestationGuard(secret_key=SECRET)
+        token = jwt.encode(forged_payload(jti=jti), SECRET, algorithm="HS256")
+        result = guard.verify_attestation(
+            token, expected_transaction_attempt_id="attempt-1", expected_request_nonce="nonce-1",
+        )
+        assert result.verified is False
+
+    def test_concurrent_verifications_of_one_token_get_one_success(self):
+        registry = InMemoryConsumedAttestationRegistry()
+        guards = [AttestationGuard(secret_key=SECRET, consumed_registry=registry) for _ in range(4)]
+        token = self.sign(guards[0])
+        results = run_together(32, lambda: [self.check(g, token).verified for g in guards])
+        flat = [v for row in results for v in row]
+        assert flat.count(True) == 1
+
+    def test_refused_token_does_not_take_a_slot(self):
+        registry = InMemoryConsumedAttestationRegistry(max_entries=1)
+        guard = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        token = self.sign(guard)
+        wrong = guard.verify_attestation(
+            token, expected_transaction_attempt_id="attempt-other", expected_request_nonce="nonce-1",
+        )
+        assert wrong.verified is False
+        assert len(registry) == 0
+        assert self.check(guard, token).verified is True
 
 
 if __name__ == "__main__":

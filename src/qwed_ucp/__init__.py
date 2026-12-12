@@ -3,9 +3,12 @@
 from qwed_ucp.core import GuardResult, TrustStatus, UCPVerificationResult, UCPVerifier
 from qwed_ucp.guards import (
     AttestationGuard,
+    ConsumedAttestationRegistry,
+    ConsumedAttestationRegistryFull,
     CurrencyGuard,
     DiscountGuard,
     FeeGuard,
+    InMemoryConsumedAttestationRegistry,
     LineItemsGuard,
     MoneyGuard,
     RefundGuard,
@@ -16,10 +19,13 @@ from qwed_ucp.guards import (
 
 __all__ = [
     "AttestationGuard",
+    "ConsumedAttestationRegistry",
+    "ConsumedAttestationRegistryFull",
     "CurrencyGuard",
     "DiscountGuard",
     "FeeGuard",
     "GuardResult",
+    "InMemoryConsumedAttestationRegistry",
     "LineItemsGuard",
     "MoneyGuard",
     "RefundGuard",
