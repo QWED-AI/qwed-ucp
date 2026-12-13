@@ -136,30 +136,19 @@ let checkoutIdCounter = 1;
 
 // Create checkout
 app.post('/checkout-sessions', (req, res) => {
-    const { currency = 'USD', line_items = [], status = 'incomplete' } = req.body;
+    // The middleware has already checked the totals the agent sent: a body
+    // without a subtotal and a total, or whose total does not add up, never
+    // reaches this handler.
+    const { currency = 'USD', line_items = [], status = 'incomplete', totals } = req.body;
 
     const checkoutId = `checkout-${checkoutIdCounter++}`;
-
-    // Calculate totals
-    const subtotal = line_items.reduce((sum, item) => {
-        const price = item.price || (item.item && item.item.price) || 0;
-        const qty = item.quantity || 1;
-        return sum + (price * qty);
-    }, 0);
-
-    const tax = Math.round(subtotal * 0.0825 * 100) / 100;
-    const total = Math.round((subtotal + tax) * 100) / 100;
 
     const checkout = {
         id: checkoutId,
         currency,
         status,
         line_items,
-        totals: [
-            { type: 'subtotal', amount: subtotal },
-            { type: 'tax', amount: tax },
-            { type: 'total', amount: total }
-        ]
+        totals
     };
 
     checkouts.set(checkoutId, checkout);
@@ -186,28 +175,15 @@ app.put('/checkout-sessions/:id', (req, res) => {
         return res.status(404).json({ error: 'Checkout not found' });
     }
 
-    const { currency, line_items, status } = req.body;
-
-    // Recalculate totals
-    const subtotal = line_items.reduce((sum, item) => {
-        const price = item.price || (item.item && item.item.price) || 0;
-        const qty = item.quantity || 1;
-        return sum + (price * qty);
-    }, 0);
-
-    const tax = Math.round(subtotal * 0.0825 * 100) / 100;
-    const total = Math.round((subtotal + tax) * 100) / 100;
+    // As on create: the totals were checked by the middleware.
+    const { currency, line_items, status, totals } = req.body;
 
     const checkout = {
         id: checkoutId,
         currency,
         status,
         line_items,
-        totals: [
-            { type: 'subtotal', amount: subtotal },
-            { type: 'tax', amount: tax },
-            { type: 'total', amount: total }
-        ]
+        totals
     };
 
     checkouts.set(checkoutId, checkout);

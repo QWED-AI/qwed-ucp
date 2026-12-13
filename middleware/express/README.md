@@ -38,9 +38,24 @@ app.listen(8182);
 | Guard | Verification |
 |-------|-------------|
 | **Currency** | Valid ISO 4217 codes (USD, EUR, JPY, etc.) |
-| **Money** | `total = subtotal - discount + tax + shipping` |
+| **Money** | `total = subtotal - discount + fulfillment + tax + fee`, exactly |
 | **State** | Valid checkout state transitions |
 | **Line Items** | `price × quantity = line_total` |
+
+## What the Money guard refuses
+
+A checked request must carry its totals. The Money guard refuses:
+
+- a body with no `totals`, or without a `subtotal` or a `total` entry;
+- an amount that is not a finite number or plain decimal text (no spaces,
+  `_`, hex, digits from other scripts, `Infinity` or `NaN`), or an entry with
+  no amount;
+- a type other than `subtotal`, `discount`, `fulfillment`, `tax`, `fee` and
+  `total` (compared without case), and a type given twice.
+
+The total must equal the sum of its parts exactly; there is no tolerance.
+A route whose requests carry no totals (because the server works them out)
+must be left out of `verifyPaths`, or every request to it is refused.
 
 ## Which requests are verified
 

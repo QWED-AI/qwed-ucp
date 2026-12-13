@@ -301,3 +301,169 @@ test('a request whose path cannot be read is verified', () => {
         console.warn = warn;
     }
 });
+
+// ---------------------------------------------------------------------------
+// Money Guard: fails closed like the Python MoneyGuard.
+// ---------------------------------------------------------------------------
+
+const { verifyTotalsMath, verifyCheckoutLocally } = require('./qwed-ucp-middleware');
+
+const ITEMS = [{ id: 'a', quantity: 1, price: 500 }];
+const checkoutWith = totals => ({ currency: 'USD', status: 'ready_for_complete', line_items: ITEMS, totals });
+const sub500 = { type: 'subtotal', amount: '500' };
+const totalOf = amount => ({ type: 'total', amount });
+
+function assertMoneyRefused(totals, label) {
+    const c = checkoutWith(totals);
+    assert.equal(verifyTotalsMath(c).verified, false, `money guard passed: ${label}`);
+    assert.equal(verifyCheckoutLocally(c).verified, false, `checkout passed: ${label}`);
+}
+
+test('money: a consistent checkout passes, as text and as numbers', () => {
+    for (const totals of [
+        [sub500, totalOf('500')],
+        [sub500, totalOf('500.00')],
+        [{ type: 'subtotal', amount: 500 }, { type: 'total', amount: 500 }],
+        [sub500, { type: 'tax', amount: '41.25' }, { type: 'fulfillment', amount: '9.99' },
+            { type: 'discount', amount: '50' }, { type: 'fee', amount: '0.01' }, totalOf('501.25')],
+        [{ type: 'subtotal', amount: '0.1' }, { type: 'tax', amount: '0.2' }, totalOf('0.3')],
+        [sub500, totalOf('5e2')],
+        [sub500, totalOf('500.')],
+        [{ type: 'SUBTOTAL', amount: '500' }, { type: 'Total', amount: '500' }],
+    ]) {
+        assert.equal(verifyTotalsMath(checkoutWith(totals)).verified, true, JSON.stringify(totals));
+    }
+    // A free checkout whose parts add up to 0 is consistent.
+    assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '0' }, totalOf('0')] }).verified, true);
+});
+
+test('money: no totals, or no subtotal or total, is refused', () => {
+    for (const [label, totals] of [
+        ['empty array', []],
+        ['missing', undefined],
+        ['null', null],
+        ['a string', 'x'],
+        ['an object', { total: '500' }],
+        ['no total', [sub500]],
+        ['no subtotal', [totalOf('500')]],
+        ['total 0 against 500', [sub500, totalOf('0')]],
+        ['total "0" against 500', [sub500, totalOf('0')]],
+    ]) {
+        assertMoneyRefused(totals, label);
+    }
+    assert.equal(verifyTotalsMath(null).verified, false);
+    assert.equal(verifyTotalsMath({}).verified, false);
+});
+
+test('money: an amount that is not plain decimal text is refused', () => {
+    const bad = [
+        '', ' ', 'abc', '500abc', '500 ', ' 500', '5 00', '5\t00', '500\n', '\n500',
+        '1_000', '1,000', '0x1F4', '0b1', 'Infinity', '-Infinity', 'NaN', '1e', 'e5', '+', '-', '.', '..5',
+        '٥٠٠', '５００', '50​0', '​500', '500 ', '−500',
+        '1e65', '1e-65', '1' + '0'.repeat(64),
+        true, false, null, {}, [], ['500'], NaN, Infinity, -Infinity,
+    ];
+    for (const amount of bad) {
+        assertMoneyRefused([sub500, totalOf(amount)], `total ${JSON.stringify(String(amount))} (${typeof amount})`);
+        assertMoneyRefused([{ type: 'subtotal', amount }, totalOf('500')], `subtotal ${JSON.stringify(String(amount))}`);
+    }
+    // An entry without an amount is refused, not read as 0.
+    assertMoneyRefused([sub500, { type: 'total' }], 'total without amount');
+    assertMoneyRefused([sub500, { type: 'tax' }, totalOf('500')], 'tax without amount');
+});
+
+test('money: amounts at the length and exponent bounds', () => {
+    const at = '1' + '0'.repeat(63); // 64 characters: accepted
+    assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: at }, totalOf(at)] }).verified, true);
+    const over = at + '0'; // 65 characters: refused
+    assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: over }, totalOf(over)] }).verified, false);
+    assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e64' }, totalOf('1e64')] }).verified, true);
+    assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e65' }, totalOf('1e65')] }).verified, false);
+    assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e-64' }, totalOf('1e-64')] }).verified, true);
+    assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e-65' }, totalOf('1e-65')] }).verified, false);
+});
+
+test('money: an unknown, misspelt or look-alike type is refused, not ignored', () => {
+    for (const type of ['totals', 'Total ', ' total', 't_otal', 'to-tal', 'tot al', 'grand_total',
+        'tоtal', 'тotal', 'tota​l', 'ｔｏｔａｌ', 'shipping', '']) {
+        assertMoneyRefused([sub500, totalOf('500'), { type, amount: '0' }], `type ${JSON.stringify(type)}`);
+    }
+    for (const entry of [null, 'total', ['total', '500'], { amount: '500' }, { type: 5, amount: '500' }]) {
+        assertMoneyRefused([sub500, totalOf('500'), entry], `entry ${JSON.stringify(entry)}`);
+    }
+});
+
+test('money: a type given twice is refused, whatever its case', () => {
+    assertMoneyRefused([sub500, totalOf('500'), totalOf('0')], 'two totals');
+    assertMoneyRefused([sub500, totalOf('500'), { type: 'TOTAL', amount: '1' }], 'total and TOTAL');
+    assertMoneyRefused([sub500, { type: 'Subtotal', amount: '1' }, totalOf('500')], 'two subtotals');
+});
+
+test('money: totals are compared exactly, with no tolerance', () => {
+    // Each of these passed the old 0.01 tolerance.
+    for (const total of ['500.01', '499.99', '500.009', '500.0000001']) {
+        assertMoneyRefused([sub500, totalOf(total)], `total ${total}`);
+    }
+    assertMoneyRefused([{ type: 'subtotal', amount: 0.1 }, { type: 'tax', amount: 0.2 }, totalOf(0.31)], '0.1 + 0.2 vs 0.31');
+    const result = verifyTotalsMath(checkoutWith([sub500, { type: 'tax', amount: '0.5' }, totalOf('1')]));
+    assert.match(result.error, /calculated 500\.5, declared 1\.0/);
+});
+
+test('money: the middleware refuses a checkout with no total (422)', async () => {
+    const server = await globalApp();
+    try {
+        const bodies = [
+            { currency: 'USD', totals: [] },
+            { currency: 'USD' },
+            { currency: 'USD', totals: [{ type: 'subtotal', amount: '500' }] },
+            { currency: 'USD', totals: [{ type: 'subtotal', amount: '500' }, { type: 'total', amount: '0' }] },
+            { currency: 'USD', totals: [{ type: 'subtotal', amount: '500' }, { type: 'total', amount: 'abc' }] },
+            { currency: 'USD', totals: [{ type: 'subtotal', amount: '500' }, { type: 'TOTAL', amount: '1' }] },
+        ];
+        await eachCase(bodies, async body => {
+            const resp = await request(server, 'POST', '/checkout', { body: JSON.stringify(body) });
+            assertBlocked(resp, JSON.stringify(body));
+        });
+        const good = { currency: 'USD', totals: [{ type: 'subtotal', amount: '500' }, { type: 'total', amount: '500' }] };
+        const ok = await request(server, 'POST', '/checkout', { body: JSON.stringify(good) });
+        assert.equal(ok.status, 200, ok.body);
+    } finally {
+        server.close();
+    }
+});
+
+test('money: a look-alike or overlong type is refused with a sendable error header', async () => {
+    const types = ['tоtal', 'tota​l', 'x y', 'a\u007fb', 'café', 'a\r\nX-Evil: 1', 'x'.repeat(5000), '\ud800', '\u{1f4b0}'];
+    const bodyFor = type => JSON.stringify({
+        currency: 'USD',
+        totals: [{ type: 'subtotal', amount: '1' }, { type: 'total', amount: '1' }, { type, amount: '0' }],
+    });
+    const blocking = await globalApp();
+    try {
+        await eachCase(types, async type => {
+            const resp = await request(blocking, 'POST', '/checkout', { body: bodyFor(type) });
+            assertBlocked(resp, JSON.stringify(type));
+            const header = resp.headers['x-qwed-error'];
+            assert.match(header, /^Unsupported total type: "[\x20-\x7e]*"$/, JSON.stringify(header));
+            assert.ok(header.length < 120, `header ${header.length} long`);
+            assert.equal(resp.headers['x-evil'], undefined);
+        });
+    } finally {
+        blocking.close();
+    }
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+        await withApp(
+            () => globalApp({ blockOnFailure: false, acknowledgeFailOpen: true }),
+            async server => {
+                const resp = await request(server, 'POST', '/checkout', { body: bodyFor('tоtal') });
+                assert.equal(resp.status, 200);
+                assert.equal(resp.headers['x-qwed-verified'], 'false');
+                assert.equal(resp.headers['x-qwed-error'], 'Unsupported total type: "t\\u043etal"');
+            },
+        );
+    } finally {
+        console.warn = warn;
+    }
+});

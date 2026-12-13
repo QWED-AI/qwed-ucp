@@ -292,39 +292,125 @@ function verifyCurrency(checkout) {
     return { verified: true, error: null };
 }
 
-// Money Guard - Verify totals add up
+// The UCP total types, as the Python MoneyGuard reads them.
+const TOTAL_TYPES = new Set(['subtotal', 'discount', 'fulfillment', 'tax', 'fee', 'total']);
+
+// Plain ASCII decimal notation only, as the Python guard's to_amount: no
+// spaces, no "_", no hex, no digits from other scripts, no Infinity or NaN.
+const AMOUNT_TEXT = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
+
+// No real amount needs more: a longer text or a larger exponent is refused
+// rather than expanded into a huge integer.
+const MAX_AMOUNT_TEXT = 64;
+const MAX_EXPONENT = 64;
+
+/**
+ * Read an amount exactly, as { coef, exp } meaning coef * 10^exp (coef a
+ * BigInt), or null when it is not a finite plain decimal. A number goes
+ * through String(), so 0.1 is read as "0.1", as the Python guard does.
+ */
+function parseAmount(value) {
+    let text;
+    if (typeof value === 'number') {
+        if (!Number.isFinite(value)) return null;
+        text = String(value);
+    } else if (typeof value === 'string') {
+        text = value;
+    } else {
+        return null; // missing, boolean, null, object, array
+    }
+    if (text.length === 0 || text.length > MAX_AMOUNT_TEXT || !AMOUNT_TEXT.test(text)) {
+        return null;
+    }
+    const match = /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?$/.exec(text);
+    const [, sign, whole, fraction = '', exponentText = '0'] = match;
+    const exponent = Number(exponentText);
+    if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > MAX_EXPONENT) {
+        return null;
+    }
+    const digits = (whole + fraction) || '0';
+    const coef = BigInt(digits) * (sign === '-' ? -1n : 1n);
+    return { coef, exp: exponent - fraction.length };
+}
+
+// A guard's error goes into the X-QWED-Error header, so a caller's text in it
+// is cut short and written as printable ASCII: a look-alike or invisible
+// letter is shown escaped instead of making the header unsendable.
+const MAX_QUOTED = 40;
+
+function quoteForError(text) {
+    const cut = text.length > MAX_QUOTED ? `${text.slice(0, MAX_QUOTED)}...` : text;
+    return JSON.stringify(cut).replace(/[^\x20-\x7e]/g,
+        ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+/** Express amounts { coef, exp } at one common exponent, as BigInts. */
+function alignAmounts(amounts) {
+    const exp = Math.min(...amounts.map(a => a.exp));
+    return amounts.map(a => a.coef * 10n ** BigInt(a.exp - exp));
+}
+
+function formatAmount(value, exp) {
+    const negative = value < 0n;
+    let digits = (negative ? -value : value).toString();
+    if (exp < 0) {
+        digits = digits.padStart(-exp + 1, '0');
+        digits = `${digits.slice(0, exp)}.${digits.slice(exp)}`;
+    } else {
+        digits += '0'.repeat(exp);
+    }
+    return (negative ? '-' : '') + digits;
+}
+
+// Money Guard - Verify totals add up. Fails closed, as the Python MoneyGuard:
+// a checkout with no totals, without a subtotal or a total, with an amount
+// that is not plain decimal text, or with a type it does not know is refused.
 function verifyTotalsMath(checkout) {
-    const totals = checkout.totals || [];
+    const totals = checkout && checkout.totals;
 
-    if (totals.length === 0) {
-        return { verified: true, error: null }; // No totals to verify
+    if (!Array.isArray(totals) || totals.length === 0) {
+        return { verified: false, error: "Missing 'totals' array in checkout" };
     }
 
-    // Find required totals
-    const getTotal = (type) => {
-        const entry = totals.find(t => t.type === type);
-        return entry ? parseFloat(entry.amount) || 0 : 0;
-    };
-
-    const subtotal = getTotal('subtotal');
-    const discount = getTotal('discount');
-    const fulfillment = getTotal('fulfillment');
-    const tax = getTotal('tax');
-    const fee = getTotal('fee');
-    const total = getTotal('total');
-
-    if (total === 0) {
-        return { verified: true, error: null }; // No total to verify against
+    const amounts = new Map();
+    for (const entry of totals) {
+        if (entry === null || typeof entry !== 'object' || Array.isArray(entry) || typeof entry.type !== 'string') {
+            return { verified: false, error: 'Each total must be an object with a text type' };
+        }
+        const type = entry.type.toLowerCase();
+        if (!TOTAL_TYPES.has(type)) {
+            return { verified: false, error: `Unsupported total type: ${quoteForError(entry.type)}` };
+        }
+        if (amounts.has(type)) {
+            return { verified: false, error: `Total type ${JSON.stringify(type)} appears more than once` };
+        }
+        const amount = parseAmount(entry.amount);
+        if (amount === null) {
+            return { verified: false, error: `Invalid amount for ${JSON.stringify(type)}: not plain decimal text` };
+        }
+        amounts.set(type, amount);
     }
 
-    // Formula: Total = Subtotal - Discount + Fulfillment + Tax + Fee
+    if (!amounts.has('subtotal')) {
+        return { verified: false, error: "Missing 'subtotal' in totals array" };
+    }
+    if (!amounts.has('total')) {
+        return { verified: false, error: "Missing 'total' in totals array" };
+    }
+
+    // Formula: Total = Subtotal - Discount + Fulfillment + Tax + Fee, worked
+    // out exactly and compared exactly, with no tolerance.
+    const zero = { coef: 0n, exp: 0 };
+    const get = (type) => amounts.get(type) || zero;
+    const parts = ['subtotal', 'discount', 'fulfillment', 'tax', 'fee', 'total'].map(get);
+    const [subtotal, discount, fulfillment, tax, fee, total] = alignAmounts(parts);
+    const exp = Math.min(...parts.map(a => a.exp));
     const calculated = subtotal - discount + fulfillment + tax + fee;
-    const diff = Math.abs(calculated - total);
 
-    if (diff > 0.01) {
+    if (calculated !== total) {
         return {
             verified: false,
-            error: `Total mismatch: calculated ${calculated.toFixed(2)}, declared ${total.toFixed(2)}`
+            error: `Total mismatch: calculated ${formatAmount(calculated, exp)}, declared ${formatAmount(total, exp)}`
         };
     }
 
@@ -359,7 +445,8 @@ function verifyState(checkout) {
 // Line Items Guard - Verify line item calculations
 function verifyLineItems(checkout) {
     const lineItems = checkout.line_items || [];
-    const totals = checkout.totals || [];
+    // The Money Guard refuses totals that are not an array; read none here.
+    const totals = Array.isArray(checkout.totals) ? checkout.totals : [];
 
     if (lineItems.length === 0) {
         return { verified: true, error: null };
