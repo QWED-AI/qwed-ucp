@@ -11,10 +11,28 @@ UCP Total Formula (from total.json):
 """
 
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
+from qwed_ucp.guards._money import (
+    DEFAULT_MINOR_UNITS,
+    exact_mul,
+    exact_sub,
+    exact_sum,
+    fits_minor_units,
+    minor_units_for,
+    round_money,
+    to_amount,
+)
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
+
+
+class _InvalidAmount(ValueError):
+    """A string amount in totals that is not plain ASCII decimal text."""
+
+    def __init__(self, total_type: str):
+        super().__init__(total_type)
+        self.total_type = total_type
 
 
 @dataclass
@@ -38,9 +56,15 @@ class MoneyGuard:
         Total = Subtotal - Discount + Fulfillment + Tax + Fee
     
     Uses high-precision Decimal arithmetic to avoid floating-point errors.
+
+    Amounts are checked in the checkout currency's ISO 4217 minor units
+    (KWD 3, USD 2, JPY 0). Every amount in ``totals`` must fit them, and the
+    claimed total must equal the computed total exactly. A checkout with no
+    currency is checked at 2 decimal places; one with an unknown currency
+    cannot be verified.
     """
     
-    # Precision for currency calculations (2 decimal places)
+    # Precision used when the checkout names no currency (2 decimal places)
     CURRENCY_PRECISION = Decimal("0.01")
     
     # UCP total types
@@ -87,8 +111,15 @@ class MoneyGuard:
             )
 
         # Parse totals into a dict
-        totals_dict = self._parse_totals(totals)
-        
+        try:
+            totals_dict = self._parse_totals(totals)
+        except _InvalidAmount as invalid:
+            return MoneyGuardResult(
+                verified=False,
+                error=f"Invalid amount for {invalid.total_type!r}: not plain decimal text",
+                details={"invalid_type": invalid.total_type, "found_types": sorted(declared_types)}
+            )
+
         subtotal = totals_dict.get("subtotal")
         claimed_total = totals_dict.get("total")
 
@@ -106,6 +137,38 @@ class MoneyGuard:
                 details={"found_types": sorted(totals_dict.keys())}
             )
 
+        currency = checkout.get("currency")
+        if currency is None:
+            units = DEFAULT_MINOR_UNITS
+        else:
+            units = minor_units_for(currency)
+            if units is None:
+                return MoneyGuardResult(
+                    verified=False,
+                    status=TrustStatus.UNVERIFIABLE,
+                    error=f"Unknown currency code: {currency!r}",
+                    details={"currency": currency}
+                )
+
+        too_precise = sorted(
+            total_type
+            for total_type, amount in totals_dict.items()
+            if not fits_minor_units(amount, units)
+        )
+        if too_precise:
+            return MoneyGuardResult(
+                verified=False,
+                error=(
+                    f"Amounts have more decimal places than {currency or 'the default'} "
+                    f"allows ({units}): {', '.join(too_precise)}"
+                ),
+                details={
+                    "currency": currency,
+                    "minor_units": units,
+                    "too_precise": too_precise,
+                }
+            )
+        
         unproven_types = sorted(
             total_type
             for total_type in self.SEMANTIC_PROOF_REQUIRED_TYPES
@@ -129,14 +192,9 @@ class MoneyGuard:
         
         # Calculate expected total using UCP formula
         # Total = Subtotal - Discount + Fulfillment + Tax + Fee
-        expected_total = (subtotal - discount + fulfillment + tax + fee).quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
-        
-        # Compare with claimed total
-        claimed_total = claimed_total.quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
+        # Every part fits the minor units, so the sum is exact; it is not
+        # rounded, and neither is the claimed total.
+        expected_total = exact_sum(subtotal, exact_sub(fulfillment, discount), tax, fee)
         
         if expected_total == claimed_total:
             return MoneyGuardResult(
@@ -181,7 +239,10 @@ class MoneyGuard:
             if isinstance(amount, (int, float)):
                 result[total_type] = Decimal(str(amount))
             elif isinstance(amount, str):
-                result[total_type] = Decimal(amount)
+                parsed = to_amount(amount)
+                if parsed is None:
+                    raise _InvalidAmount(total_type)
+                result[total_type] = parsed
             elif isinstance(amount, Decimal):
                 result[total_type] = amount
         
@@ -222,13 +283,14 @@ class MoneyGuard:
         amount = totals_dict.get(total_type)
         if amount is None:
             return False
-        return amount.quantize(self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP) != Decimal("0.00")
+        return amount != 0
     
     def verify_tax_rate(
         self, 
         subtotal: Decimal, 
         tax_amount: Decimal, 
-        expected_rate: Decimal
+        expected_rate: Decimal,
+        currency: str | None = None,
     ) -> MoneyGuardResult:
         """
         Verify that tax was calculated at the correct rate.
@@ -237,13 +299,21 @@ class MoneyGuard:
             subtotal: Pre-tax subtotal
             tax_amount: Claimed tax amount
             expected_rate: Expected tax rate (e.g., 0.0825 for 8.25%)
+            currency: ISO 4217 code; the tax is rounded half up to its minor
+                units (2 decimal places when omitted)
             
         Returns:
             MoneyGuardResult with verification status
         """
-        expected_tax = (subtotal * expected_rate).quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
+        units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
+        if units is None:
+            return MoneyGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error=f"Unknown currency code: {currency!r}",
+                details={"currency": currency}
+            )
+        expected_tax = round_money(exact_mul(subtotal, expected_rate), units)
         
         if expected_tax == tax_amount:
             return MoneyGuardResult(

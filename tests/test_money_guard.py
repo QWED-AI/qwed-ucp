@@ -107,21 +107,22 @@ class TestMoneyGuardPrecision:
         result = guard.verify(checkout)
         assert result.verified is True
     
-    def test_rounding(self):
-        """Test proper rounding to 2 decimal places."""
+    def test_amount_finer_than_a_cent_is_refused(self):
+        """A claimed amount is not rounded: 33.333333 is not a payable amount (#50)."""
         guard = MoneyGuard()
         
         checkout = {
             "totals": [
-                {"type": "subtotal", "amount": 33.333333},  # Should round to 33.33
+                {"type": "subtotal", "amount": 33.333333},
                 {"type": "tax", "amount": 2.75},
-                {"type": "total", "amount": 36.08}  # 33.33 + 2.75 = 36.08
+                {"type": "total", "amount": 36.08}
             ],
             "tax_rate": 0.0825,
         }
         
         result = guard.verify(checkout)
-        assert result.verified is True
+        assert result.verified is False
+        assert result.details["too_precise"] == ["subtotal"]
 
 
 class TestMoneyGuardFullFormula:

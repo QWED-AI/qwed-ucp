@@ -105,7 +105,7 @@ available as standalone classes for manual or middleware use.
 |-------|--------|------------------|
 | **Line Item Guard** | Decimal | Item quantity × price = line total |
 | **Discount Guard** | Decimal | Percentage and fixed discount calculations |
-| **Currency Guard** | Decimal | Currency precision, $0.01 rounding, supported codes |
+| **Currency Guard** | Decimal | ISO 4217 codes and minor units (JPY 0, USD 2, KWD 3), conversions |
 | **Refund Guard** | Decimal | Full/partial refund amounts, tax reversals |
 | **Tip Guard** | Decimal | Pre/post-tax tip calculations, min/max bounds |
 | **Fee Guard** | Decimal | Service fees, delivery fees, platform fees |
@@ -532,6 +532,11 @@ containing PII, PCI-DSS compliant environments.
 - [x] Consume-once registry for attestations: shareable across workers
       (`consumed_registry`), ids dropped after their token expires, bounded
       and refusing when full (#41)
+- [x] Amounts use each currency's ISO 4217 minor units (KWD 3, USD 2, CLP 0)
+      on the core path and in every guard; an unknown code is unverifiable;
+      computed amounts round half up everywhere, and claimed amounts are never
+      rounded before they are compared, so a sub-cent subtotal no longer hides
+      a one-cent overcharge (#50)
 
 ### v0.4.0 (Current)
 - [x] AttestationGuard signs only a checkout it verifies itself, and a token
@@ -572,7 +577,24 @@ Yes! Apache 2.0 license. Use it in commercial products, modify it, distribute it
 <details>
 <summary><b>Does it handle floating-point precision issues?</b></summary>
 
-Yes! Uses Python's `Decimal` type with `ROUND_HALF_UP` to 2 decimal places. No `0.1 + 0.2 = 0.30000000000000004` issues.
+Yes. Amounts are Python `Decimal`s, so there are no `0.1 + 0.2 = 0.30000000000000004` issues.
+
+- Each currency has its ISO 4217 minor units: 2 decimal places for USD and
+  IDR, 3 for KWD, BHD and the other dinars, 0 for JPY, CLP and KRW. A checkout
+  with no currency is checked at 2 places. An unknown code (or a look-alike
+  such as Cyrillic `КWD`) cannot be verified.
+- Every computed amount (a percentage fee, a converted amount, a line total)
+  is rounded half up (`ROUND_HALF_UP`) to those minor units.
+- A claimed amount is never rounded. A subtotal of `10.005` USD is refused,
+  not read as `10.01`. A line total may be the exact product (`0.125`) or
+  its rounded value (`0.13`).
+- Arithmetic runs exactly in its own decimal context, so your program's
+  `decimal` precision or rounding settings never change a verdict.
+- An amount given as a string must be plain ASCII decimal text: `"1_000"`,
+  `" 10"` and digits from other scripts are refused, not read as numbers.
+- The standalone guards take the currency: `FeeGuard(currency="KWD")`,
+  `MoneyGuard().verify_tax_rate(..., currency="KWD")`. Without it they use
+  2 decimal places.
 </details>
 
 <details>
