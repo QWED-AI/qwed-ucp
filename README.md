@@ -588,6 +588,10 @@ Yes. Amounts are Python `Decimal`s, so there are no `0.1 + 0.2 = 0.3000000000000
 - A claimed amount is never rounded. A subtotal of `10.005` USD is refused,
   not read as `10.01`. A line total may be the exact product (`0.125`) or
   its rounded value (`0.13`).
+- Arithmetic runs exactly in its own decimal context, so your program's
+  `decimal` precision or rounding settings never change a verdict.
+- An amount given as a string must be plain ASCII decimal text: `"1_000"`,
+  `" 10"` and digits from other scripts are refused, not read as numbers.
 - The standalone guards take the currency: `FeeGuard(currency="KWD")`,
   `MoneyGuard().verify_tax_rate(..., currency="KWD")`. Without it they use
   2 decimal places.

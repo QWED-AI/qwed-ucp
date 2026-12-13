@@ -487,3 +487,24 @@ class TestReviewFollowUps:
         co = {"currency": "KWD", "totals": [{"type": "subtotal", "amount": 1}, {"type": "tip", "amount": "0.005"}]}
         assert TipGuard().verify(co).verified is True
         assert TipGuard().verify({"currency": "XYZ", "totals": []}).status == TrustStatus.UNVERIFIABLE
+
+
+class TestAmountText:
+    @pytest.mark.parametrize(
+        "text",
+        ["1_000", "\u0661\u0660", "\uff11\uff10", " 10", "10 ", "1\t0", "10\n", "1,000",
+         "1\u00a0000", "0x10", "", "+", ".", "1e", "\u200b10"],
+    )
+    def test_only_ascii_decimal_text_is_an_amount(self, text):
+        assert to_amount(text) is None
+        assert CurrencyGuard().verify(totals("USD", text)).verified is False
+        assert LineItemsGuard().verify(checkout("USD", text, 10, 10)).verified is False
+        result = MoneyGuard().verify(checkout("USD", 1, text, text))
+        assert result.verified is False
+        assert "Invalid amount" in result.error
+        assert UCPVerifier().verify_checkout(checkout("USD", 1, text, text)).verified is False
+
+    @pytest.mark.parametrize(("text", "value"), [("10", "10"), ("10.", "10"), (".5", "0.5"), ("+1", "1"),
+                                                 ("-1.25", "-1.25"), ("1e2", "100"), ("1E-2", "0.01")])
+    def test_plain_decimal_text_is_read(self, text, value):
+        assert to_amount(text) == D(value)

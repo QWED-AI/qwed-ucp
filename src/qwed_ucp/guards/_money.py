@@ -16,6 +16,7 @@ Rules:
   be made in it.
 """
 
+import re
 from collections.abc import Iterable, Mapping
 from decimal import ROUND_HALF_UP, Context, Decimal, DivisionByZero, Inexact, InvalidOperation, Overflow
 from types import MappingProxyType
@@ -60,6 +61,11 @@ NON_ISO_MINOR_UNITS: Mapping[str, int] = MappingProxyType({
 MINOR_UNITS: Mapping[str, int] = MappingProxyType(
     {**ISO_4217_MINOR_UNITS, **NON_ISO_MINOR_UNITS}
 )
+
+# A decimal amount written with ASCII digits only. Decimal() alone would also
+# read "1_000", " 10 ", Arabic-Indic or fullwidth digits, which a payment
+# system downstream may read differently or not at all.
+_AMOUNT_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 # Minor units used when a caller gives no currency at all.
 DEFAULT_MINOR_UNITS = 2
@@ -180,16 +186,20 @@ def minor_units_for(code: object, extra: Mapping[str, int] | None = None) -> int
 def to_amount(value: object) -> Decimal | None:
     """Parse an amount from an int, float, str or Decimal.
 
-    Returns None for anything else, for a bool, and for NaN or infinity.
-    A float goes through str(), so 0.1 is read as Decimal("0.1").
+    Returns None for anything else, for a bool, for NaN or infinity, and for
+    a string that is not plain ASCII decimal notation (no spaces, no "_", no
+    digits from other scripts). A float goes through str(), so 0.1 is read
+    as Decimal("0.1").
     """
     if isinstance(value, bool):
         return None
     if isinstance(value, Decimal):
         amount = value
+    elif isinstance(value, str) and _AMOUNT_TEXT.fullmatch(value) is None:
+        return None
     elif isinstance(value, (int, float, str)):
         try:
-            amount = Decimal(str(value).strip() if isinstance(value, str) else str(value))
+            amount = Decimal(str(value))
         except (InvalidOperation, ValueError):
             return None
     else:

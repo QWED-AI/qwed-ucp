@@ -22,6 +22,7 @@ from qwed_ucp.guards._money import (
     fits_minor_units,
     minor_units_for,
     round_money,
+    to_amount,
 )
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
@@ -102,7 +103,14 @@ class MoneyGuard:
             )
 
         # Parse totals into a dict
-        totals_dict = self._parse_totals(totals)
+        try:
+            totals_dict = self._parse_totals(totals)
+        except ValueError as error:
+            return MoneyGuardResult(
+                verified=False,
+                error=str(error),
+                details={"found_types": sorted(declared_types)}
+            )
 
         subtotal = totals_dict.get("subtotal")
         claimed_total = totals_dict.get("total")
@@ -223,7 +231,10 @@ class MoneyGuard:
             if isinstance(amount, (int, float)):
                 result[total_type] = Decimal(str(amount))
             elif isinstance(amount, str):
-                result[total_type] = Decimal(amount)
+                parsed = to_amount(amount)
+                if parsed is None:
+                    raise ValueError(f"Invalid amount for {total_type!r}: {amount!r}")
+                result[total_type] = parsed
             elif isinstance(amount, Decimal):
                 result[total_type] = amount
         

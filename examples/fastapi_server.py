@@ -74,7 +74,7 @@ async def create_checkout(request: CheckoutRequest):
     checkout_id = str(uuid.uuid4())
     
     # Calculate totals
-    subtotal = sum(item.price * item.quantity for item in request.line_items)
+    subtotal = round(sum(item.price * item.quantity for item in request.line_items), 2)
     tax = round(subtotal * 0.0825, 2)  # 8.25% tax
     total = round(subtotal + tax, 2)
     
@@ -113,7 +113,7 @@ async def update_checkout(checkout_id: str, request: CheckoutRequest):
         raise HTTPException(404, "Checkout not found")
     
     # Recalculate totals
-    subtotal = sum(item.price * item.quantity for item in request.line_items)
+    subtotal = round(sum(item.price * item.quantity for item in request.line_items), 2)
     tax = round(subtotal * 0.0825, 2)
     total = round(subtotal + tax, 2)
     
