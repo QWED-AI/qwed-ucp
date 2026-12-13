@@ -7,9 +7,10 @@ Validates that:
 """
 
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
+from qwed_ucp.guards._money import resolve_minor_units, round_money
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -35,6 +36,15 @@ class DiscountGuard:
     2. Fixed discounts: discount <= subtotal (can't go negative)
     3. Multiple discounts stack correctly
     """
+
+    def __init__(self, currency: str | None = None):
+        """
+        Args:
+            currency: ISO 4217 code whose minor units computed amounts are
+                rounded to (half up). Omit it for 2 decimal places.
+        """
+        self.currency = currency
+        self._units = resolve_minor_units(currency)
     
     def verify_percentage_discount(
         self,
@@ -53,11 +63,9 @@ class DiscountGuard:
         Returns:
             DiscountGuardResult
         """
-        expected = (subtotal * percentage / 100).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        expected = round_money(subtotal * percentage / 100, self._units)
         
-        actual = discount_amount.quantize(Decimal("0.01"))
+        actual = discount_amount
         
         if expected == actual:
             return DiscountGuardResult(

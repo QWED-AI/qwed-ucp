@@ -9,9 +9,10 @@ Part of QWED-UCP Deterministic Verification Engine.
 """
 
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
+from qwed_ucp.guards._money import fits_minor_units, resolve_minor_units, round_money
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -41,6 +42,15 @@ class RefundGuard:
     """
     
     CURRENCY_PRECISION = Decimal("0.01")
+
+    def __init__(self, currency: str | None = None):
+        """
+        Args:
+            currency: ISO 4217 code whose minor units computed amounts are
+                rounded to (half up). Omit it for 2 decimal places.
+        """
+        self.currency = currency
+        self._units = resolve_minor_units(currency)
     
     def verify_full_refund(
         self,
@@ -57,8 +67,15 @@ class RefundGuard:
         Returns:
             RefundGuardResult
         """
-        original = original_total.quantize(self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP)
-        refund = refund_amount.quantize(self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP)
+        original = original_total
+        refund = refund_amount
+        
+        if not fits_minor_units(refund, self._units):
+            return RefundGuardResult(
+                verified=False,
+                error=f"Refund {refund} has more decimal places than the currency allows ({self._units})",
+                details={"refund_amount": str(refund), "minor_units": self._units}
+            )
         
         if refund == original:
             return RefundGuardResult(
@@ -104,11 +121,9 @@ class RefundGuard:
                 details={"percentage": str(percentage)}
             )
         
-        expected_refund = (original_total * percentage / 100).quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
+        expected_refund = round_money(original_total * percentage / 100, self._units)
         
-        actual_refund = refund_amount.quantize(self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP)
+        actual_refund = refund_amount
         
         if expected_refund == actual_refund:
             return RefundGuardResult(
@@ -158,11 +173,9 @@ class RefundGuard:
                 details={"refund_percentage": str(refund_percentage)}
             )
         
-        expected_tax_refund = (original_tax * refund_percentage / 100).quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
+        expected_tax_refund = round_money(original_tax * refund_percentage / 100, self._units)
         
-        actual_tax_refund = refund_tax.quantize(self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP)
+        actual_tax_refund = refund_tax
         
         if expected_tax_refund == actual_tax_refund:
             return RefundGuardResult(

@@ -6,27 +6,25 @@ Validates that:
 - Currency conversions are accurate (if applicable)
 """
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from qwed_ucp.guards._money import (
+    MINOR_UNITS,
+    custom_minor_units,
+    fits_minor_units,
+    minor_units_for,
+    normalize_currency_code,
+    round_money,
+    to_amount,
+)
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
-# Common ISO 4217 currency codes
-VALID_CURRENCIES = {
-    # Major currencies
-    "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD",
-    # Asian currencies
-    "CNY", "HKD", "SGD", "KRW", "INR", "THB", "MYR", "PHP", "IDR", "VND",
-    # European currencies
-    "NOK", "SEK", "DKK", "PLN", "CZK", "HUF", "RUB", "TRY",
-    # Latin American
-    "MXN", "BRL", "ARS", "CLP", "COP", "PEN",
-    # Middle East / Africa
-    "AED", "SAR", "ZAR", "EGP", "ILS",
-    # Crypto (some merchants accept)
-    "BTC", "ETH", "USDT", "USDC",
-}
+# Every ISO 4217 List One payment currency, plus the non-ISO codes earlier
+# releases accepted (BTC, ETH, USDT, USDC).
+VALID_CURRENCIES = set(MINOR_UNITS)
 
 
 @dataclass
@@ -49,22 +47,28 @@ class CurrencyGuard:
     Checks:
     1. Currency code is valid 3-letter ISO 4217 code
     2. Currency is consistent throughout checkout
-    3. Amounts are appropriate for currency (e.g., JPY has no decimals)
+    3. Amounts have no more decimal places than the currency's ISO 4217
+       minor units (JPY 0, USD 2, KWD 3)
     """
     
-    # Currencies that don't use decimal places
-    ZERO_DECIMAL_CURRENCIES = {"JPY", "KRW", "VND", "IDR"}
+    # Currencies that don't use decimal places (ISO 4217 minor units 0)
+    ZERO_DECIMAL_CURRENCIES = frozenset(code for code, units in MINOR_UNITS.items() if units == 0)
     
-    def __init__(self, custom_currencies: set[str] = None):
+    def __init__(self, custom_currencies: Mapping[str, int] | Iterable[str] | None = None):
         """
         Initialize Currency Guard.
         
         Args:
-            custom_currencies: Additional valid currency codes
+            custom_currencies: Additional currency codes. A mapping gives each
+                code its minor units ({"XYZ": 3}); a set of codes gives each
+                one 2 minor units.
         """
-        self.valid_currencies = VALID_CURRENCIES.copy()
-        if custom_currencies:
-            self.valid_currencies.update(custom_currencies)
+        self._custom_units = custom_minor_units(custom_currencies)
+        self.valid_currencies = VALID_CURRENCIES | set(self._custom_units)
+
+    def minor_units(self, currency: object) -> int | None:
+        """Return the minor units of a currency code, or None if unknown."""
+        return minor_units_for(currency, self._custom_units)
     
     def verify(self, checkout: dict[str, Any]) -> CurrencyGuardResult:
         """
@@ -85,20 +89,22 @@ class CurrencyGuard:
                 details={}
             )
         
-        # Check format
-        if not isinstance(currency, str) or len(currency) != 3:
+        # Check format: exactly three ASCII letters
+        code = normalize_currency_code(currency)
+        if code is None or len(code) != 3:
             return CurrencyGuardResult(
                 verified=False,
-                error=f"Currency must be 3-letter code, got: {currency}",
+                error=f"Currency must be 3-letter code, got: {currency!r}",
                 details={"currency": currency}
             )
-        
-        currency = currency.upper()
+        currency = code
         
         # Check if valid
-        if currency not in self.valid_currencies:
+        units = self.minor_units(currency)
+        if units is None:
             return CurrencyGuardResult(
                 verified=False,
+                status=TrustStatus.UNVERIFIABLE,
                 error=f"Unknown currency code: {currency}",
                 details={
                     "currency": currency,
@@ -106,30 +112,54 @@ class CurrencyGuard:
                 }
             )
         
-        # Check decimal places for zero-decimal currencies
-        is_zero_decimal = currency in self.ZERO_DECIMAL_CURRENCIES
+        # Check every amount fits the currency's minor units
         totals = checkout.get("totals", [])
+        if not isinstance(totals, list):
+            return CurrencyGuardResult(
+                verified=False,
+                error="'totals' must be a list",
+                details={"currency": currency}
+            )
         
         for total in totals:
-            amount = total.get("amount")
-            if amount is not None and is_zero_decimal:
-                # Check if amount has decimals
-                if isinstance(amount, float) and amount != int(amount):
-                    return CurrencyGuardResult(
-                        verified=False,
-                        error=f"{currency} doesn't use decimal places, but got {amount}",
-                        details={
-                            "currency": currency,
-                            "amount": amount,
-                            "type": total.get("type")
-                        }
-                    )
+            if not isinstance(total, dict):
+                return CurrencyGuardResult(
+                    verified=False,
+                    error=f"Each total must be an object, got {total!r}",
+                    details={"currency": currency}
+                )
+            raw = total.get("amount")
+            if raw is None:
+                continue
+            amount = to_amount(raw)
+            if amount is None:
+                return CurrencyGuardResult(
+                    verified=False,
+                    error=f"Amount is not a finite number: {raw!r}",
+                    details={"currency": currency, "amount": raw, "type": total.get("type")}
+                )
+            if not fits_minor_units(amount, units):
+                return CurrencyGuardResult(
+                    verified=False,
+                    error=(
+                        f"{currency} doesn't use decimal places, but got {raw}"
+                        if units == 0
+                        else f"{currency} allows {units} decimal places, but got {raw}"
+                    ),
+                    details={
+                        "currency": currency,
+                        "minor_units": units,
+                        "amount": raw,
+                        "type": total.get("type")
+                    }
+                )
         
         return CurrencyGuardResult(
             verified=True,
             details={
                 "currency": currency,
-                "is_zero_decimal": is_zero_decimal,
+                "minor_units": units,
+                "is_zero_decimal": units == 0,
                 "totals_count": len(totals)
             }
         )
@@ -149,14 +179,26 @@ class CurrencyGuard:
             amount: Original amount
             from_currency: Source currency
             to_currency: Target currency
-            converted_amount: Claimed converted amount
+            converted_amount: Claimed converted amount, in to_currency's
+                minor units
             exchange_rate: Exchange rate used
             
         Returns:
             CurrencyGuardResult
         """
-        expected = (amount * exchange_rate).quantize(Decimal("0.01"))
-        actual = converted_amount.quantize(Decimal("0.01"))
+        units = self.minor_units(to_currency)
+        if units is None:
+            return CurrencyGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error=f"Unknown currency code: {to_currency}",
+                details={"from_currency": from_currency, "to_currency": to_currency}
+            )
+        
+        # Round the computed amount half up to the target currency's minor
+        # units; compare the claim as given, without rounding it.
+        expected = round_money(amount * exchange_rate, units)
+        actual = converted_amount
         
         if expected == actual:
             return CurrencyGuardResult(

@@ -1,0 +1,393 @@
+"""Money precision: ISO 4217 minor units and one rounding mode (#50)."""
+
+import decimal
+import random
+from decimal import Decimal as D
+
+import pytest
+
+from qwed_ucp.core import UCPVerifier
+from qwed_ucp.guards._money import (
+    ISO_4217_MINOR_UNITS,
+    decimal_places,
+    fits_minor_units,
+    minor_units_for,
+    round_money,
+    to_amount,
+)
+from qwed_ucp.guards.currency import CurrencyGuard
+from qwed_ucp.guards.discount import DiscountGuard
+from qwed_ucp.guards.fee import FeeGuard
+from qwed_ucp.guards.line_items import LineItemsGuard
+from qwed_ucp.guards.money import MoneyGuard
+from qwed_ucp.guards.refund import RefundGuard
+from qwed_ucp.guards.tip import TipGuard
+from qwed_ucp.middleware.fastapi import QWEDUCPMiddleware
+from qwed_ucp.types import TrustStatus
+
+THREE_DECIMAL = ["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"]
+ZERO_DECIMAL = [
+    "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG",
+    "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF",
+]
+
+
+def checkout(currency, price, subtotal, total):
+    return {
+        "currency": currency,
+        "status": "ready_for_complete",
+        "line_items": [{"id": "sku-1", "quantity": 1, "price": price}],
+        "totals": [
+            {"type": "subtotal", "amount": subtotal},
+            {"type": "total", "amount": total},
+        ],
+    }
+
+
+def totals(currency, amount):
+    return {"currency": currency, "totals": [{"type": "total", "amount": amount}]}
+
+
+async def _app(scope, receive, send):
+    return None
+
+
+class TestMinorUnitTable:
+    def test_table_matches_iso_list_one(self):
+        assert len(ISO_4217_MINOR_UNITS) == 165
+        assert sorted(c for c, u in ISO_4217_MINOR_UNITS.items() if u == 3) == THREE_DECIMAL
+        assert sorted(c for c, u in ISO_4217_MINOR_UNITS.items() if u == 0) == ZERO_DECIMAL
+        assert sorted(c for c, u in ISO_4217_MINOR_UNITS.items() if u == 4) == ["CLF", "UYW"]
+        assert ISO_4217_MINOR_UNITS["IDR"] == 2
+
+    @pytest.mark.parametrize("code", ["XAU", "XAG", "XDR", "XTS", "XXX", "CUC", "HRK", "ANG"])
+    def test_non_payment_and_withdrawn_codes_are_unknown(self, code):
+        assert minor_units_for(code) is None
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "",
+            "KW",
+            "KWDD",
+            " KWD",
+            "KWD ",
+            "K\tWD",
+            "K-WD",
+            "КWD",  # Cyrillic capital Ka
+            "ΚWD",  # Greek capital Kappa
+            "ＫＷＤ",  # fullwidth KWD
+            "K​WD",  # zero-width space
+            "ınr",  # dotless i upper-cases to "INR"
+            "uſd",  # long s upper-cases to "USD"
+            None,
+            123,
+            b"KWD",
+        ],
+    )
+    def test_codes_that_only_look_known_are_refused(self, code):
+        assert minor_units_for(code) is None
+
+    def test_lower_case_ascii_codes_still_resolve(self):
+        assert minor_units_for("kwd") == 3
+        assert minor_units_for("Jpy") == 0
+
+
+class TestHelpers:
+    @pytest.mark.parametrize(
+        ("value", "places"),
+        [("1", 0), ("1.0", 0), ("1.50", 1), ("0.125", 3), ("1E+3", 0), ("1E-3", 3),
+         ("-0.005", 3), ("0", 0), ("0.000", 0), ("100.0100", 2)],
+    )
+    def test_decimal_places(self, value, places):
+        assert decimal_places(D(value)) == places
+
+    @pytest.mark.parametrize(
+        ("amount", "rounded"),
+        [("0.125", "0.13"), ("0.135", "0.14"), ("0.124999", "0.12"),
+         ("-0.125", "-0.13"), ("2.5", "3")],
+    )
+    def test_round_half_up(self, amount, rounded):
+        places = decimal_places(D(rounded))
+        assert round_money(D(amount), places) == D(rounded)
+
+    def test_rounding_ignores_the_callers_decimal_context(self):
+        with decimal.localcontext() as ctx:
+            ctx.prec = 3
+            ctx.rounding = decimal.ROUND_FLOOR
+            assert round_money(D("12345.125"), 2) == D("12345.13")
+
+    def test_rounding_a_large_amount_does_not_overflow_precision(self):
+        assert round_money(D(10) ** 30 + D("0.005"), 2) == D(10) ** 30 + D("0.01")
+
+    @pytest.mark.parametrize("value", [True, False, "NaN", "Infinity", "-inf", "abc", "", None, [1], float("nan")])
+    def test_to_amount_refuses_non_numbers(self, value):
+        assert to_amount(value) is None
+
+    def test_to_amount_reads_floats_through_str(self):
+        assert to_amount(0.1) == D("0.1")
+        assert fits_minor_units(to_amount(10.005), 2) is False
+
+
+class TestCurrencyGuard:
+    @pytest.mark.parametrize("code", THREE_DECIMAL)
+    def test_three_decimal_codes_are_known(self, code):
+        assert CurrencyGuard().verify(totals(code, 12.345)).verified is True
+        result = CurrencyGuard().verify(totals(code, "12.3456"))
+        assert result.verified is False
+        assert "allows 3 decimal places" in result.error
+
+    @pytest.mark.parametrize("code", ZERO_DECIMAL)
+    @pytest.mark.parametrize("amount", [1000.5, "1000.5", D("1000.5")])
+    def test_zero_decimal_codes_refuse_fractions(self, code, amount):
+        result = CurrencyGuard().verify(totals(code, amount))
+        assert result.verified is False
+        assert "doesn't use decimal places" in result.error
+
+    @pytest.mark.parametrize("amount", [1000, 1000.0, "1000", "1000.00", D("1E+3")])
+    def test_zero_decimal_codes_take_whole_amounts(self, amount):
+        assert CurrencyGuard().verify(totals("CLP", amount)).verified is True
+
+    def test_idr_has_two_minor_units(self):
+        assert CurrencyGuard().verify(totals("IDR", 15000.5)).verified is True
+        assert CurrencyGuard().verify(totals("IDR", "15000.505")).verified is False
+
+    def test_usd_refuses_a_fraction_of_a_cent(self):
+        assert CurrencyGuard().verify(totals("USD", "10.01")).verified is True
+        assert CurrencyGuard().verify(totals("USD", "10.005")).verified is False
+        assert CurrencyGuard().verify(totals("USD", 0.1 + 0.2)).verified is False
+
+    @pytest.mark.parametrize("code", ["XAU", "XYZ", "CUC"])
+    def test_unknown_code_is_unverifiable(self, code):
+        result = CurrencyGuard().verify(totals(code, 1))
+        assert result.verified is False
+        assert result.status == TrustStatus.UNVERIFIABLE
+
+    @pytest.mark.parametrize("code", ["КWD", "ＫＷＤ", "K​W", "ınr", " KW", ""])
+    def test_look_alike_codes_are_refused(self, code):
+        result = CurrencyGuard().verify(totals(code, 1))
+        assert result.verified is False
+        assert "3-letter code" in result.error
+
+    def test_four_letter_codes_stay_refused(self):
+        assert "3-letter code" in CurrencyGuard().verify(totals("USDT", 1)).error
+
+    @pytest.mark.parametrize("amount", ["NaN", "Infinity", True, "abc", [1]])
+    def test_non_numeric_amount_is_refused(self, amount):
+        assert CurrencyGuard().verify(totals("USD", amount)).verified is False
+
+    def test_malformed_totals_are_refused(self):
+        assert CurrencyGuard().verify({"currency": "USD", "totals": "10"}).verified is False
+        assert CurrencyGuard().verify({"currency": "USD", "totals": [10]}).verified is False
+
+    def test_custom_currencies(self):
+        assert CurrencyGuard({"XYZ"}).verify(totals("XYZ", "1.25")).verified is True
+        assert CurrencyGuard({"XYZ"}).verify(totals("XYZ", "1.255")).verified is False
+        assert CurrencyGuard({"XYZ": 3}).verify(totals("XYZ", "1.255")).verified is True
+        assert CurrencyGuard({"xyz": 0}).verify(totals("XYZ", "1.5")).verified is False
+        with pytest.raises(TypeError):
+            CurrencyGuard("XYZ")
+        with pytest.raises(ValueError):
+            CurrencyGuard({"XİZ": 2})
+        with pytest.raises(ValueError):
+            CurrencyGuard({"XYZ": 19})
+
+    def test_conversion_rounds_to_the_target_currency(self):
+        guard = CurrencyGuard()
+        assert guard.verify_conversion(D("10"), "USD", "KWD", D("3.079"), D("0.30791")).verified is True
+        assert guard.verify_conversion(D("10"), "USD", "KWD", D("3.08"), D("0.30791")).verified is False
+        assert guard.verify_conversion(D("1.5"), "USD", "JPY", D("225"), D("150.3")).verified is True
+        assert guard.verify_conversion(D("1.5"), "USD", "JPY", D("225.45"), D("150.3")).verified is False
+
+    def test_conversion_rounds_half_up_and_does_not_round_the_claim(self):
+        guard = CurrencyGuard()
+        # 2.5 * 0.05 = 0.125: half up gives 0.13 (half even gave 0.12)
+        assert guard.verify_conversion(D("2.5"), "EUR", "USD", D("0.13"), D("0.05")).verified is True
+        assert guard.verify_conversion(D("2.5"), "EUR", "USD", D("0.125"), D("0.05")).verified is False
+        assert guard.verify_conversion(D("2.5"), "EUR", "USD", D("0.12"), D("0.05")).verified is False
+
+    def test_conversion_to_unknown_currency_is_unverifiable(self):
+        result = CurrencyGuard().verify_conversion(D("1"), "USD", "XAU", D("1"), D("1"))
+        assert result.status == TrustStatus.UNVERIFIABLE
+
+
+class TestCoreMinorUnits:
+    def test_kwd_total_three_fils_high_is_refused(self):
+        assert UCPVerifier().verify_checkout(checkout("KWD", 12.341, 12.341, 12.344)).verified is False
+
+    def test_kwd_exact_total_verifies(self):
+        assert UCPVerifier().verify_checkout(checkout("KWD", 12.341, 12.341, 12.341)).verified is True
+
+    @pytest.mark.parametrize("total", ["12.342", "12.340", "12.3405"])
+    def test_kwd_total_one_fils_off_or_finer_is_refused(self, total):
+        assert UCPVerifier().verify_checkout(checkout("KWD", 12.341, 12.341, total)).verified is False
+
+    @pytest.mark.parametrize("code", ["kwd", "Kwd"])
+    def test_case_of_the_code_does_not_change_the_precision(self, code):
+        assert MoneyGuard().verify(checkout(code, 1, "12.341", "12.344")).verified is False
+
+    def test_jpy_fraction_is_refused(self):
+        assert MoneyGuard().verify(checkout("JPY", 1000, "1000.4", "1000.4")).verified is False
+        assert MoneyGuard().verify(checkout("JPY", 1000, 1000, 1000)).verified is True
+
+    @pytest.mark.parametrize("code", ["XYZ", "XAU", "КWD"])
+    def test_unknown_currency_is_unverifiable_on_the_core_path(self, code):
+        result = MoneyGuard().verify(checkout(code, 1, "1", "1"))
+        assert result.status == TrustStatus.UNVERIFIABLE
+        assert UCPVerifier().verify_checkout(checkout(code, 1, "1", "1")).verified is False
+
+    def test_missing_currency_checks_two_places(self):
+        guard = MoneyGuard()
+        assert guard.verify({"totals": [{"type": "subtotal", "amount": "1.00"},
+                                        {"type": "total", "amount": "1.00"}]}).verified is True
+        assert guard.verify({"totals": [{"type": "subtotal", "amount": "1.005"},
+                                        {"type": "total", "amount": "1.01"}]}).verified is False
+
+    def test_claimed_total_is_not_rounded(self):
+        result = MoneyGuard().verify(checkout("USD", 10, "10.00", "10.004"))
+        assert result.verified is False
+        assert result.details["too_precise"] == ["total"]
+
+    def test_sub_cent_component_needs_proof_and_is_refused(self):
+        co = checkout("USD", 10, "10.00", "10.00")
+        co["totals"].insert(1, {"type": "tax", "amount": "0.004"})
+        co["tax_rate"] = 0.0004
+        assert MoneyGuard().verify(co).verified is False
+
+    def test_small_kwd_component_still_needs_proof(self):
+        co = checkout("KWD", 10, "10.000", "10.005")
+        co["totals"].insert(1, {"type": "tax", "amount": "0.005"})
+        result = MoneyGuard().verify(co)
+        assert result.verified is False
+        assert result.details["unproven_types"] == ["tax"]
+        co["tax_rate"] = 0.0005
+        assert MoneyGuard().verify(co).verified is True
+
+    def test_tax_rate_rounds_to_the_currency(self):
+        guard = MoneyGuard()
+        # 10.005 * 0.0825 = 0.8254125
+        assert guard.verify_tax_rate(D("10.005"), D("0.825"), D("0.0825"), currency="KWD").verified is True
+        assert guard.verify_tax_rate(D("10.005"), D("0.83"), D("0.0825"), currency="KWD").verified is False
+        assert guard.verify_tax_rate(D("10"), D("0.83"), D("0.0825")).verified is True
+        assert guard.verify_tax_rate(D("10"), D("1"), D("0.1"), currency="XAU").status == TrustStatus.UNVERIFIABLE
+
+
+class TestOneCentOvercharge:
+    CO = staticmethod(lambda: checkout("USD", 10.00, 10.005, 10.01))
+
+    def test_core_refuses(self):
+        assert UCPVerifier().verify_checkout(self.CO()).verified is False
+
+    def test_line_items_refuse(self):
+        result = LineItemsGuard().verify(self.CO())
+        assert result.verified is False
+        assert "more decimal places" in result.error
+
+    def test_middleware_refuses(self):
+        result = QWEDUCPMiddleware(_app)._verify_checkout(self.CO())
+        assert result["verified"] is False
+        assert result["guards_failed"] >= 3
+
+    def test_middleware_refuses_on_a_fresh_instance_after_a_pass(self):
+        mw = QWEDUCPMiddleware(_app)
+        assert mw._verify_checkout(checkout("USD", 10.00, 10.00, 10.00))["verified"] is True
+        assert mw._verify_checkout(self.CO())["verified"] is False
+
+    def test_subtotal_equal_to_the_items_still_verifies(self):
+        assert LineItemsGuard().verify(checkout("USD", 10.00, "10.00", "10.00")).verified is True
+
+
+class TestLineItems:
+    def test_exact_line_total_is_accepted(self):
+        co = {"currency": "USD", "line_items": [{"id": "a", "quantity": 1, "price": 0.125, "line_total": 0.125}]}
+        assert LineItemsGuard().verify(co).verified is True
+
+    @pytest.mark.parametrize(("line_total", "ok"), [("0.13", True), ("0.125", True), ("0.12", False), ("0.1250", True)])
+    def test_line_total_is_exact_or_rounded_half_up(self, line_total, ok):
+        co = {"currency": "USD", "line_items": [{"id": "a", "quantity": 1, "price": "0.125", "line_total": line_total}]}
+        assert LineItemsGuard().verify(co).verified is ok
+
+    def test_subtotal_is_the_sum_of_rounded_lines(self):
+        co = checkout("USD", "0.125", "0.13", "0.13")
+        assert LineItemsGuard().verify(co).verified is True
+        assert LineItemsGuard().verify(checkout("USD", "0.125", "0.12", "0.12")).verified is False
+
+    def test_kwd_lines_round_to_three_places(self):
+        assert LineItemsGuard().verify(checkout("KWD", "1.2345", "1.235", "1.235")).verified is True
+        assert LineItemsGuard().verify(checkout("KWD", "1.2345", "1.23", "1.23")).verified is False
+
+    def test_jpy_lines_round_to_whole_yen(self):
+        assert LineItemsGuard().verify(checkout("JPY", "99.5", "100", "100")).verified is True
+
+    def test_unknown_currency_is_unverifiable(self):
+        assert LineItemsGuard().verify(checkout("XYZ", 1, 1, 1)).status == TrustStatus.UNVERIFIABLE
+
+    @pytest.mark.parametrize("price", ["NaN", "Infinity", "abc", True])
+    def test_non_numeric_price_is_refused(self, price):
+        assert LineItemsGuard().verify(checkout("USD", price, 1, 1)).verified is False
+
+    def test_verify_item(self):
+        guard = LineItemsGuard()
+        assert guard.verify_item(D("0.125"), 1, D("0.125")).verified is True
+        assert guard.verify_item(D("0.125"), 1, D("0.13")).verified is True
+        assert guard.verify_item(D("0.125"), 1, D("0.12")).verified is False
+        assert guard.verify_item(D("0.1234"), 10, D("1.234"), currency="KWD").verified is True
+        assert guard.verify_item(D("0.12345"), 10, D("1.235"), currency="KWD").verified is True
+        assert guard.verify_item(D("0.12345"), 10, D("1.234"), currency="KWD").verified is False
+        assert guard.verify_item(D("1"), 1, D("1"), currency="XYZ").status == TrustStatus.UNVERIFIABLE
+
+
+class TestOneRoundingMode:
+    def test_discount_and_fee_agree_on_ten_percent_of_11_25(self):
+        for claim, ok in [("1.125", False), ("1.13", True), ("1.12", False)]:
+            disc = DiscountGuard().verify_percentage_discount(D("11.25"), D(claim), D("10")).verified
+            fee = FeeGuard().verify_service_fee(D("11.25"), D(claim), D("10")).verified
+            tip = TipGuard().verify_percentage_tip(D("11.25"), D(claim), D("10")).verified
+            refund = RefundGuard().verify_partial_refund(D("11.25"), D(claim), D("10")).verified
+            assert (disc, fee, tip, refund) == (ok, ok, ok, ok), claim
+
+    def test_guards_agree_on_random_cases(self):
+        rng = random.Random(50)
+        for _ in range(3000):
+            currency = rng.choice([None, "USD", "KWD", "JPY", "CLF"])
+            places = 2 if currency is None else minor_units_for(currency)
+            base = D(rng.randint(0, 10**7)).scaleb(-places)
+            pct = D(rng.randint(0, 10000)).scaleb(-2)
+            exact = base * pct / 100
+            claim = rng.choice([
+                round_money(exact, places),
+                exact,
+                round_money(exact, places) + D(1).scaleb(-places),
+                round_money(exact, places + 1),
+                exact.quantize(D(1).scaleb(-places), rounding=decimal.ROUND_HALF_EVEN),
+            ])
+            want = claim == round_money(exact, places)
+            verdicts = {
+                DiscountGuard(currency).verify_percentage_discount(base, claim, pct).verified,
+                FeeGuard(currency).verify_service_fee(base, claim, pct).verified,
+                TipGuard(currency).verify_percentage_tip(base, claim, pct).verified,
+                RefundGuard(currency).verify_partial_refund(base, claim, pct).verified,
+            }
+            assert verdicts == {want}, (currency, base, pct, claim)
+
+    def test_guards_take_a_currency(self):
+        assert FeeGuard("KWD").verify_service_fee(D("11.25"), D("1.125"), D("10")).verified is True
+        assert FeeGuard("JPY").verify_service_fee(D("1125"), D("113"), D("10")).verified is True
+        assert TipGuard("JPY").verify_percentage_tip(D("1125"), D("112.5"), D("10")).verified is False
+        for cls in (DiscountGuard, FeeGuard, TipGuard, RefundGuard):
+            with pytest.raises(ValueError):
+                cls("XYZ")
+            with pytest.raises(ValueError):
+                cls("КWD")
+
+    def test_full_refund_is_not_rounded(self):
+        guard = RefundGuard()
+        assert guard.verify_full_refund(D("100.00"), D("100.00")).verified is True
+        assert guard.verify_full_refund(D("100.00"), D("100.004")).verified is False
+        assert guard.verify_full_refund(D("100.004"), D("100.00")).verified is False
+        assert guard.verify_full_refund(D("100.004"), D("100.004")).verified is False
+        assert RefundGuard("KWD").verify_full_refund(D("100.004"), D("100.004")).verified is True
+
+    def test_tax_reversal_rounds_half_up(self):
+        assert RefundGuard().verify_tax_reversal(D("2.25"), D("1.13"), D("50")).verified is True
+        assert RefundGuard().verify_tax_reversal(D("2.25"), D("1.12"), D("50")).verified is False

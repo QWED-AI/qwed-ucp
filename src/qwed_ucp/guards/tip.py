@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from qwed_ucp.guards._money import resolve_minor_units, round_money
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -42,6 +43,15 @@ class TipGuard:
     
     CURRENCY_PRECISION = Decimal("0.01")
     MAX_TIP_PERCENTAGE = Decimal("100")  # 100% max tip
+
+    def __init__(self, currency: str | None = None):
+        """
+        Args:
+            currency: ISO 4217 code whose minor units computed amounts are
+                rounded to (half up). Omit it for 2 decimal places.
+        """
+        self.currency = currency
+        self._units = resolve_minor_units(currency)
     
     def verify_percentage_tip(
         self,
@@ -74,11 +84,9 @@ class TipGuard:
                 details={"percentage": str(percentage), "max": str(self.MAX_TIP_PERCENTAGE)}
             )
         
-        expected_tip = (subtotal * percentage / 100).quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
+        expected_tip = round_money(subtotal * percentage / 100, self._units)
         
-        actual_tip = tip_amount.quantize(self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP)
+        actual_tip = tip_amount
         
         if expected_tip == actual_tip:
             return TipGuardResult(
@@ -135,11 +143,9 @@ class TipGuard:
                 details={"percentage": str(percentage)}
             )
         
-        expected_tip = (total * percentage / 100).quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
+        expected_tip = round_money(total * percentage / 100, self._units)
         
-        actual_tip = tip_amount.quantize(self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP)
+        actual_tip = tip_amount
         
         if expected_tip == actual_tip:
             return TipGuardResult(

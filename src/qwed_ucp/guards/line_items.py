@@ -7,9 +7,16 @@ Validates that:
 """
 
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
+from qwed_ucp.guards._money import (
+    DEFAULT_MINOR_UNITS,
+    fits_minor_units,
+    minor_units_for,
+    round_money,
+    to_amount,
+)
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -35,6 +42,12 @@ class LineItemsGuard:
     2. Sum of all line items = subtotal
     3. Quantities are valid positive integers
     4. Prices are non-negative
+
+    Each line is price × quantity rounded half up to the checkout currency's
+    ISO 4217 minor units (2 decimal places when no currency is given). A
+    stated line total may be that rounded amount or the exact product. The
+    subtotal must fit the minor units and equal the sum of the rounded lines
+    exactly; it is never rounded before the comparison.
     """
     
     def verify(self, checkout: dict[str, Any]) -> LineItemsGuardResult:
@@ -53,6 +66,16 @@ class LineItemsGuard:
             return LineItemsGuardResult(
                 verified=True,
                 details={"message": "No line items to verify", "count": 0}
+            )
+        
+        currency = checkout.get("currency")
+        units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
+        if units is None:
+            return LineItemsGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error=f"Unknown currency code: {currency!r}",
+                details={"currency": currency}
             )
         
         errors = []
@@ -78,29 +101,29 @@ class LineItemsGuard:
             
             # Validate price
             if price is not None:
-                try:
-                    price_decimal = Decimal(str(price))
-                    if price_decimal < 0:
-                        errors.append(f"Item {item_id}: price cannot be negative ({price})")
-                        continue
-                except (ValueError, TypeError):
+                price_decimal = to_amount(price)
+                if price_decimal is None:
                     errors.append(f"Item {item_id}: invalid price format ({price})")
+                    continue
+                if price_decimal < 0:
+                    errors.append(f"Item {item_id}: price cannot be negative ({price})")
                     continue
                 
                 # Calculate line total
-                line_total = (price_decimal * quantity).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
+                exact_total = price_decimal * quantity
+                line_total = round_money(exact_total, units)
                 calculated_subtotal += line_total
                 
                 # Check against provided line_total if available
                 provided_total = item.get("total") or item.get("line_total")
                 if provided_total is not None:
-                    provided_decimal = Decimal(str(provided_total)).quantize(Decimal("0.01"))
-                    if line_total != provided_decimal:
+                    provided_decimal = to_amount(provided_total)
+                    if provided_decimal is None:
+                        errors.append(f"Item {item_id}: invalid line_total format ({provided_total})")
+                    elif provided_decimal not in (line_total, exact_total):
                         errors.append(
                             f"Item {item_id}: {price} × {quantity} = {line_total}, "
-                            f"but line_total shows {provided_decimal}"
+                            f"but line_total shows {provided_total}"
                         )
                 
                 item_details.append({
@@ -118,10 +141,16 @@ class LineItemsGuard:
         )
         
         if subtotal_entry is not None:
-            provided_subtotal = Decimal(str(subtotal_entry["amount"])).quantize(Decimal("0.01"))
-            calculated_subtotal = calculated_subtotal.quantize(Decimal("0.01"))
+            provided_subtotal = to_amount(subtotal_entry.get("amount"))
             
-            if calculated_subtotal != provided_subtotal:
+            if provided_subtotal is None:
+                errors.append(f"Subtotal is not a finite number: {subtotal_entry.get('amount')!r}")
+            elif not fits_minor_units(provided_subtotal, units):
+                errors.append(
+                    f"Subtotal {subtotal_entry.get('amount')} has more decimal places "
+                    f"than the currency allows ({units})"
+                )
+            elif calculated_subtotal != provided_subtotal:
                 errors.append(
                     f"Subtotal mismatch: sum of line items = {calculated_subtotal}, "
                     f"but subtotal shows {provided_subtotal}"
@@ -152,7 +181,8 @@ class LineItemsGuard:
         self, 
         price: Decimal, 
         quantity: int, 
-        expected_total: Decimal
+        expected_total: Decimal,
+        currency: str | None = None,
     ) -> LineItemsGuardResult:
         """
         Verify a single line item calculation.
@@ -160,15 +190,26 @@ class LineItemsGuard:
         Args:
             price: Unit price
             quantity: Number of items
-            expected_total: Expected line total
+            expected_total: Expected line total: price × quantity, either
+                exact or rounded half up to the currency's minor units
+            currency: ISO 4217 code (2 decimal places when omitted)
             
         Returns:
             LineItemsGuardResult
         """
-        calculated = (price * quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        expected = expected_total.quantize(Decimal("0.01"))
+        units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
+        if units is None:
+            return LineItemsGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error=f"Unknown currency code: {currency!r}",
+                details={"currency": currency}
+            )
+        exact = price * quantity
+        calculated = round_money(exact, units)
+        expected = expected_total
         
-        if calculated == expected:
+        if expected in (calculated, exact):
             return LineItemsGuardResult(
                 verified=True,
                 details={

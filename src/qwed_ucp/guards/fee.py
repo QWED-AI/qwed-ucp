@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from qwed_ucp.guards._money import resolve_minor_units, round_money
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -41,6 +42,15 @@ class FeeGuard:
     """
     
     CURRENCY_PRECISION = Decimal("0.01")
+
+    def __init__(self, currency: str | None = None):
+        """
+        Args:
+            currency: ISO 4217 code whose minor units computed amounts are
+                rounded to (half up). Omit it for 2 decimal places.
+        """
+        self.currency = currency
+        self._units = resolve_minor_units(currency)
     
     def verify_service_fee(
         self,
@@ -66,11 +76,9 @@ class FeeGuard:
                 details={"percentage": str(percentage)}
             )
         
-        expected_fee = (subtotal * percentage / 100).quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
+        expected_fee = round_money(subtotal * percentage / 100, self._units)
         
-        actual_fee = fee_amount.quantize(self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP)
+        actual_fee = fee_amount
         
         if expected_fee == actual_fee:
             return FeeGuardResult(
@@ -131,11 +139,9 @@ class FeeGuard:
                 details={"rate_per_km": str(rate_per_km)}
             )
         
-        expected_fee = (base_fee + distance_km * rate_per_km).quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
+        expected_fee = round_money(base_fee + distance_km * rate_per_km, self._units)
         
-        actual_fee = claimed_fee.quantize(self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP)
+        actual_fee = claimed_fee
         
         if expected_fee == actual_fee:
             return FeeGuardResult(
@@ -188,9 +194,7 @@ class FeeGuard:
                 details={"fee_amount": str(fee_amount)}
             )
         
-        max_fee = (subtotal * max_percentage / 100).quantize(
-            self.CURRENCY_PRECISION, rounding=ROUND_HALF_UP
-        )
+        max_fee = round_money(subtotal * max_percentage / 100, self._units)
         
         if fee_amount > max_fee:
             return FeeGuardResult(
