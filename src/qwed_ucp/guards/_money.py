@@ -16,7 +16,6 @@ Rules:
   be made in it.
 """
 
-import re
 from collections.abc import Iterable, Mapping
 from decimal import ROUND_HALF_UP, Context, Decimal, DivisionByZero, Inexact, InvalidOperation, Overflow
 from types import MappingProxyType
@@ -62,10 +61,11 @@ MINOR_UNITS: Mapping[str, int] = MappingProxyType(
     {**ISO_4217_MINOR_UNITS, **NON_ISO_MINOR_UNITS}
 )
 
-# A decimal amount written with ASCII digits only. Decimal() alone would also
-# read "1_000", " 10 ", Arabic-Indic or fullwidth digits, which a payment
-# system downstream may read differently or not at all.
-_AMOUNT_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+# The only characters an amount written as text may use. Decimal() alone
+# would also read "1_000", " 10 ", "Infinity", Arabic-Indic or fullwidth
+# digits, which a payment system downstream may read differently or not at
+# all. Decimal() still checks the order ("1e", "+", "." are refused).
+_AMOUNT_CHARS = frozenset("0123456789+-.eE")
 
 # Minor units used when a caller gives no currency at all.
 DEFAULT_MINOR_UNITS = 2
@@ -195,7 +195,7 @@ def to_amount(value: object) -> Decimal | None:
         return None
     if isinstance(value, Decimal):
         amount = value
-    elif isinstance(value, str) and _AMOUNT_TEXT.fullmatch(value) is None:
+    elif isinstance(value, str) and not (value and set(value) <= _AMOUNT_CHARS):
         return None
     elif isinstance(value, (int, float, str)):
         try:

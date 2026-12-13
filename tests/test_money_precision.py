@@ -441,8 +441,10 @@ class TestReviewFollowUps:
         total = "1" + "0" * 1200 + ".00"
         result = UCPVerifier().verify_checkout(checkout("USD", 1, subtotal, total))
         assert result.verified is False
+        guard = MoneyGuard()
+        co = checkout("USD", 1, subtotal, total)
         with pytest.raises(decimal.Inexact):
-            MoneyGuard().verify(checkout("USD", 1, subtotal, total))
+            guard.verify(co)
 
     def test_low_precision_context_does_not_touch_fulfillment_minus_discount(self):
         co = checkout("USD", 10, "10.00", "14.25")
@@ -493,7 +495,8 @@ class TestAmountText:
     @pytest.mark.parametrize(
         "text",
         ["1_000", "\u0661\u0660", "\uff11\uff10", " 10", "10 ", "1\t0", "10\n", "1,000",
-         "1\u00a0000", "0x10", "", "+", ".", "1e", "\u200b10"],
+         "1\u00a0000", "0x10", "", "+", ".", "1e", "\u200b10", "+-1", "1e5e5", "1..0", "--1",
+         "Infinity", "NaN", "inf"],
     )
     def test_only_ascii_decimal_text_is_an_amount(self, text):
         assert to_amount(text) is None

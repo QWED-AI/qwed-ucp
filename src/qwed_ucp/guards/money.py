@@ -27,6 +27,14 @@ from qwed_ucp.guards._money import (
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
+class _InvalidAmount(ValueError):
+    """A string amount in totals that is not plain ASCII decimal text."""
+
+    def __init__(self, total_type: str):
+        super().__init__(total_type)
+        self.total_type = total_type
+
+
 @dataclass
 class MoneyGuardResult:
     """Result from Money Guard verification."""
@@ -105,11 +113,11 @@ class MoneyGuard:
         # Parse totals into a dict
         try:
             totals_dict = self._parse_totals(totals)
-        except ValueError as error:
+        except _InvalidAmount as invalid:
             return MoneyGuardResult(
                 verified=False,
-                error=str(error),
-                details={"found_types": sorted(declared_types)}
+                error=f"Invalid amount for {invalid.total_type!r}: not plain decimal text",
+                details={"invalid_type": invalid.total_type, "found_types": sorted(declared_types)}
             )
 
         subtotal = totals_dict.get("subtotal")
@@ -233,7 +241,7 @@ class MoneyGuard:
             elif isinstance(amount, str):
                 parsed = to_amount(amount)
                 if parsed is None:
-                    raise ValueError(f"Invalid amount for {total_type!r}: {amount!r}")
+                    raise _InvalidAmount(total_type)
                 result[total_type] = parsed
             elif isinstance(amount, Decimal):
                 result[total_type] = amount
