@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -52,8 +53,11 @@ jobs:
           fi
           case "$version" in
             *+*) echo "::error::build metadata ('$version') is dropped by npm; refusing"; exit 1 ;;
+            *) ;;  # any other version: the tag check above already matched it
           esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The commit tested here; the stage job publishes this commit only.
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Staging qwed-ucp $version from $(git rev-parse HEAD)"
 
       - name: Set up Node.js
@@ -98,8 +102,30 @@ jobs:
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          # The commit the check job tested, not the tag again: a tag moved
+          # while this job waited cannot bring in untested code.
+          ref: ${{ needs.check.outputs.sha }}
           persist-credentials: false
+
+      - name: Check the tag still names the tested commit
+        # A tag moved after the check job ran fails here instead of being
+        # staged. An annotated tag is compared through its commit (^{}).
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          TESTED: ${{ needs.check.outputs.sha }}
+        run: |
+          set -euo pipefail
+          head=$(git rev-parse HEAD)
+          refs=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          tagged=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$TAG^{}" '$2 == t {print $1}')
+          if [ -z "$tagged" ]; then
+            tagged=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$TAG" '$2 == t {print $1}')
+          fi
+          if [ -z "$TESTED" ] || [ "$head" != "$TESTED" ] || [ "$tagged" != "$TESTED" ]; then
+            echo "::error::tag '$TAG' is at '${tagged:-nothing}', checked out '$head', tested '$TESTED'; refusing"
+            exit 1
+          fi
+          echo "Staging $TAG at $TESTED, the commit the check job tested"
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
