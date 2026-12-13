@@ -520,8 +520,9 @@ containing PII, PCI-DSS compliant environments.
 
 ### v0.5.0 (Current)
 - [x] Express middleware Money guard fails closed: a checkout with no totals,
-      no subtotal or total, an amount that is not plain decimal text, or an
-      unknown or repeated type is refused, and the total is compared exactly
+      no subtotal or total, an amount that is neither a finite number nor
+      plain decimal text, or an unknown or repeated type is refused, and the
+      total is compared exactly
       (GHSA-mccg-p55f-q8fp)
 - [x] FastAPI middleware gate reads the routed path (`scope["path"]`) and
       matches without case: `/CHECKOUT`, `/tenantA%23/checkout` and a poisoned
