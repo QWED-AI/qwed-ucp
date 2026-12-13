@@ -1,0 +1,147 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  # Stages an existing release tag, checked out from that tag: a release event
+  # runs the workflow as it was at the tag, so a tag cut before this workflow
+  # existed (v0.5.0) is published this way.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to stage on npm (e.g. v0.5.0)"
+        required: true
+        type: string
+
+# The Express middleware (middleware/express) as the npm package qwed-ucp, by
+# trusted publishing: npm accepts this workflow's OIDC token for the protected
+# `npm` environment (deployment rules: main, v* tags), so no npm token is
+# stored. npm stages the version, and it goes live only when a maintainer
+# approves it on npmjs.com (Staged Packages) or with `npm stage approve`, with
+# 2FA. PyPI is published by publish.yml.
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Installs the dev dependencies and runs the tests, so this job has no
+    # id-token permission and cannot ask for the publishing identity.
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+
+      - name: Check the tag names the version being published
+        # The tag (release or dispatch input) must be v<version> of the
+        # checked-out package.json, so no other ref is ever published.
+        id: version
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./middleware/express/package.json").version')
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag '$TAG' does not match middleware/express/package.json version '$version'"
+            exit 1
+          fi
+          case "$version" in
+            *+*) echo "::error::build metadata ('$version') is dropped by npm; refusing"; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Staging qwed-ucp $version from $(git rev-parse HEAD)"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+
+      - name: Test the package
+        working-directory: middleware/express
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+
+      - name: Check what the package holds
+        # The middleware must be in it: npm's 0.1.0 shipped without
+        # qwed-ucp-middleware.js and could not be loaded.
+        working-directory: middleware/express
+        run: |
+          set -euo pipefail
+          npm pack --dry-run --json --ignore-scripts > "$RUNNER_TEMP/pack.json"
+          node -e '
+            const files = require(process.argv[1])[0].files.map(f => f.path);
+            for (const need of ["index.js", "index.d.ts", "qwed-ucp-middleware.js", "LICENSE", "NOTICE"]) {
+              if (!files.includes(need)) { console.error(`::error::package is missing ${need}`); process.exit(1); }
+            }
+            console.log(files.join("\n"));
+          ' "$RUNNER_TEMP/pack.json"
+
+  stage:
+    needs: check
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/qwed-ucp
+    permissions:
+      contents: read
+      id-token: write  # trusted publishing: npm accepts this job's OIDC token
+    concurrency:
+      group: publish-npm-${{ needs.check.outputs.version }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Check npm supports staged trusted publishing
+        # Staged publishing needs npm 11.15.0 or later (trusted publishing,
+        # 11.5.1). An older npm would fail or look for a token, and there is
+        # none, so stop here with the reason.
+        run: |
+          NPM_VERSION=$(npm --version)
+          if ! printf '%s\n%s\n' 11.15.0 "$NPM_VERSION" | sort -V -C; then
+            echo "::error::npm $NPM_VERSION is older than 11.15.0, which staged publishing needs."
+            exit 1
+          fi
+
+      - name: Stage on npm
+        # No NODE_AUTH_TOKEN is set: npm takes the job's OIDC token. This job
+        # installs nothing, and --ignore-scripts runs no lifecycle script.
+        # A version already on npm is skipped; only a 404 counts as "not
+        # published yet", and any other failure fails the job. A version
+        # staged but not approved yet cannot be staged again, so a rerun before
+        # approval fails at `npm stage publish`.
+        working-directory: middleware/express
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -uo pipefail
+          if PUBLISHED=$(npm view "qwed-ucp@$VERSION" version 2>"$RUNNER_TEMP/npm-view.err"); then
+            if [ "$PUBLISHED" = "$VERSION" ]; then
+              echo "qwed-ucp@$VERSION is already on npm; nothing to publish."
+              exit 0
+            fi
+          elif ! grep -q 'code E404' "$RUNNER_TEMP/npm-view.err"; then
+            cat "$RUNNER_TEMP/npm-view.err"
+            echo "::error::Could not check npm for qwed-ucp@$VERSION."
+            exit 1
+          fi
+          if ! npm stage publish --access public --provenance --ignore-scripts; then
+            echo "::error::npm did not stage qwed-ucp@$VERSION (see the error above). If an earlier run already staged it, approve or reject that version on npmjs.com (Staged Packages) instead of running this again."
+            exit 1
+          fi
+          echo "::notice::qwed-ucp@$VERSION is staged on npm. Approve it on npmjs.com (Staged Packages) to publish it."
