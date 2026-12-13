@@ -9,10 +9,19 @@ Part of QWED-UCP Deterministic Verification Engine.
 """
 
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
-from qwed_ucp.guards._money import resolve_minor_units, round_money
+from qwed_ucp.guards._money import (
+    exact_mul,
+    exact_sum,
+    minor_units_for,
+    percent_of,
+    precision_error,
+    ratio_percent,
+    resolve_minor_units,
+    round_money,
+)
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -51,6 +60,19 @@ class FeeGuard:
         """
         self.currency = currency
         self._units = resolve_minor_units(currency)
+
+    def _for_checkout(self, checkout: dict[str, Any]):
+        """This guard, or one for the checkout's own currency if it names one.
+
+        Returns None when the checkout names an unknown currency.
+        """
+        currency = checkout.get("currency")
+        if currency is None:
+            return self
+        units = minor_units_for(currency)
+        if units is None:
+            return None
+        return self if units == self._units else type(self)(currency)
     
     def verify_service_fee(
         self,
@@ -76,7 +98,7 @@ class FeeGuard:
                 details={"percentage": str(percentage)}
             )
         
-        expected_fee = round_money(subtotal * percentage / 100, self._units)
+        expected_fee = round_money(percent_of(subtotal, percentage), self._units)
         
         actual_fee = fee_amount
         
@@ -139,7 +161,7 @@ class FeeGuard:
                 details={"rate_per_km": str(rate_per_km)}
             )
         
-        expected_fee = round_money(base_fee + distance_km * rate_per_km, self._units)
+        expected_fee = round_money(exact_sum(base_fee, exact_mul(distance_km, rate_per_km)), self._units)
         
         actual_fee = claimed_fee
         
@@ -194,7 +216,15 @@ class FeeGuard:
                 details={"fee_amount": str(fee_amount)}
             )
         
-        max_fee = round_money(subtotal * max_percentage / 100, self._units)
+        error = precision_error("Platform fee", fee_amount, self._units)
+        if error:
+            return FeeGuardResult(
+                verified=False,
+                error=error,
+                details={"fee_amount": str(fee_amount), "minor_units": self._units}
+            )
+        
+        max_fee = round_money(percent_of(subtotal, max_percentage), self._units)
         
         if fee_amount > max_fee:
             return FeeGuardResult(
@@ -208,9 +238,7 @@ class FeeGuard:
                 }
             )
         
-        fee_percentage = (fee_amount / subtotal * 100).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        ) if subtotal > 0 else Decimal("0")
+        fee_percentage = ratio_percent(fee_amount, subtotal)
         
         return FeeGuardResult(
             verified=True,
@@ -232,6 +260,14 @@ class FeeGuard:
         Returns:
             FeeGuardResult
         """
+        guard = self._for_checkout(checkout)
+        if guard is None:
+            return FeeGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error=f"Unknown currency code: {checkout.get('currency')!r}",
+                details={"currency": checkout.get("currency")}
+            )
         totals = checkout.get("totals", [])
         
         fee_entry = next((t for t in totals if t.get("type") == "fee"), None)
@@ -257,7 +293,15 @@ class FeeGuard:
         
         if subtotal_entry is not None:
             subtotal = Decimal(str(subtotal_entry.get("amount", 0)))
-            return self.verify_platform_fee(fee_amount, subtotal)
+            return guard.verify_platform_fee(fee_amount, subtotal)
+        
+        error = precision_error("Fee", fee_amount, guard._units)
+        if error:
+            return FeeGuardResult(
+                verified=False,
+                error=error,
+                details={"fee_amount": str(fee_amount), "minor_units": guard._units}
+            )
         
         return FeeGuardResult(
             verified=True,

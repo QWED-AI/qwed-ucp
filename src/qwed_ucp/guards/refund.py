@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from qwed_ucp.guards._money import fits_minor_units, resolve_minor_units, round_money
+from qwed_ucp.guards._money import fits_minor_units, percent_of, resolve_minor_units, round_money
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -121,7 +121,7 @@ class RefundGuard:
                 details={"percentage": str(percentage)}
             )
         
-        expected_refund = round_money(original_total * percentage / 100, self._units)
+        expected_refund = round_money(percent_of(original_total, percentage), self._units)
         
         actual_refund = refund_amount
         
@@ -173,7 +173,7 @@ class RefundGuard:
                 details={"refund_percentage": str(refund_percentage)}
             )
         
-        expected_tax_refund = round_money(original_tax * refund_percentage / 100, self._units)
+        expected_tax_refund = round_money(percent_of(original_tax, refund_percentage), self._units)
         
         actual_tax_refund = refund_tax
         

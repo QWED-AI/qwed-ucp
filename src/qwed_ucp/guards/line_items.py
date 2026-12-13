@@ -12,6 +12,8 @@ from typing import Any
 
 from qwed_ucp.guards._money import (
     DEFAULT_MINOR_UNITS,
+    exact_mul,
+    exact_sum,
     fits_minor_units,
     minor_units_for,
     round_money,
@@ -110,9 +112,9 @@ class LineItemsGuard:
                     continue
                 
                 # Calculate line total
-                exact_total = price_decimal * quantity
+                exact_total = exact_mul(price_decimal, Decimal(quantity))
                 line_total = round_money(exact_total, units)
-                calculated_subtotal += line_total
+                calculated_subtotal = exact_sum(calculated_subtotal, line_total)
                 
                 # Check against provided line_total if available
                 provided_total = item.get("total") or item.get("line_total")
@@ -205,7 +207,7 @@ class LineItemsGuard:
                 error=f"Unknown currency code: {currency!r}",
                 details={"currency": currency}
             )
-        exact = price * quantity
+        exact = exact_mul(price, Decimal(quantity))
         calculated = round_money(exact, units)
         expected = expected_total
         

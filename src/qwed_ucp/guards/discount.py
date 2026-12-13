@@ -10,7 +10,14 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from qwed_ucp.guards._money import resolve_minor_units, round_money
+from qwed_ucp.guards._money import (
+    minor_units_for,
+    percent_of,
+    precision_error,
+    ratio_percent,
+    resolve_minor_units,
+    round_money,
+)
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -45,6 +52,19 @@ class DiscountGuard:
         """
         self.currency = currency
         self._units = resolve_minor_units(currency)
+
+    def _for_checkout(self, checkout: dict[str, Any]):
+        """This guard, or one for the checkout's own currency if it names one.
+
+        Returns None when the checkout names an unknown currency.
+        """
+        currency = checkout.get("currency")
+        if currency is None:
+            return self
+        units = minor_units_for(currency)
+        if units is None:
+            return None
+        return self if units == self._units else type(self)(currency)
     
     def verify_percentage_discount(
         self,
@@ -63,7 +83,7 @@ class DiscountGuard:
         Returns:
             DiscountGuardResult
         """
-        expected = round_money(subtotal * percentage / 100, self._units)
+        expected = round_money(percent_of(subtotal, percentage), self._units)
         
         actual = discount_amount
         
@@ -112,6 +132,14 @@ class DiscountGuard:
                 details={"discount_amount": float(discount_amount)}
             )
         
+        error = precision_error("Discount", discount_amount, self._units)
+        if error:
+            return DiscountGuardResult(
+                verified=False,
+                error=error,
+                details={"discount_amount": str(discount_amount), "minor_units": self._units}
+            )
+        
         if discount_amount > subtotal:
             return DiscountGuardResult(
                 verified=False,
@@ -142,6 +170,14 @@ class DiscountGuard:
         Returns:
             DiscountGuardResult
         """
+        guard = self._for_checkout(checkout)
+        if guard is None:
+            return DiscountGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error=f"Unknown currency code: {checkout.get('currency')!r}",
+                details={"currency": checkout.get("currency")}
+            )
         totals = checkout.get("totals", [])
         
         # Find subtotal and discount
@@ -184,11 +220,19 @@ class DiscountGuard:
                 details={"discount_amount": float(discount_amount)}
             )
         
+        error = precision_error("Discount", discount_amount, guard._units)
+        if error:
+            return DiscountGuardResult(
+                verified=False,
+                error=error,
+                details={"discount_amount": str(discount_amount), "minor_units": guard._units}
+            )
+        
         return DiscountGuardResult(
             verified=True,
             details={
                 "subtotal": float(subtotal),
                 "discount_amount": float(discount_amount),
-                "discount_percentage": float(discount_amount / subtotal * 100) if subtotal > 0 else 0
+                "discount_percentage": float(ratio_percent(discount_amount, subtotal))
             }
         )

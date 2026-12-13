@@ -14,6 +14,7 @@ from typing import Any
 from qwed_ucp.guards._money import (
     MINOR_UNITS,
     custom_minor_units,
+    exact_mul,
     fits_minor_units,
     minor_units_for,
     normalize_currency_code,
@@ -121,6 +122,23 @@ class CurrencyGuard:
                 details={"currency": currency}
             )
         
+        failure = self._check_amounts(totals, currency, units)
+        if failure is not None:
+            return failure
+        
+        return CurrencyGuardResult(
+            verified=True,
+            details={
+                "currency": currency,
+                "minor_units": units,
+                "is_zero_decimal": units == 0,
+                "totals_count": len(totals)
+            }
+        )
+    
+    @staticmethod
+    def _check_amounts(totals: list, currency: str, units: int) -> "CurrencyGuardResult | None":
+        """Return a failure if any total is malformed or too precise for the currency."""
         for total in totals:
             if not isinstance(total, dict):
                 return CurrencyGuardResult(
@@ -153,16 +171,7 @@ class CurrencyGuard:
                         "type": total.get("type")
                     }
                 )
-        
-        return CurrencyGuardResult(
-            verified=True,
-            details={
-                "currency": currency,
-                "minor_units": units,
-                "is_zero_decimal": units == 0,
-                "totals_count": len(totals)
-            }
-        )
+        return None
     
     def verify_conversion(
         self,
@@ -197,7 +206,7 @@ class CurrencyGuard:
         
         # Round the computed amount half up to the target currency's minor
         # units; compare the claim as given, without rounding it.
-        expected = round_money(amount * exchange_rate, units)
+        expected = round_money(exact_mul(amount, exchange_rate), units)
         actual = converted_amount
         
         if expected == actual:

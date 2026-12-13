@@ -391,3 +391,99 @@ class TestOneRoundingMode:
     def test_tax_reversal_rounds_half_up(self):
         assert RefundGuard().verify_tax_reversal(D("2.25"), D("1.13"), D("50")).verified is True
         assert RefundGuard().verify_tax_reversal(D("2.25"), D("1.12"), D("50")).verified is False
+
+
+class TestReviewFollowUps:
+    """Cases raised in review of #67."""
+
+    def test_custom_codes_cannot_change_iso_minor_units(self):
+        assert CurrencyGuard({"JPY"}).verify(totals("JPY", 1.25)).verified is False
+        assert CurrencyGuard({"JPY": 0}).verify(totals("JPY", 125)).verified is True
+        with pytest.raises(ValueError, match="cannot change"):
+            CurrencyGuard({"JPY": 2})
+        with pytest.raises(ValueError, match="cannot change"):
+            CurrencyGuard({"kwd": 2})
+
+    @pytest.mark.parametrize("value", ["Infinity", "-Infinity", "NaN", "sNaN"])
+    def test_non_finite_amounts_never_fit(self, value):
+        assert fits_minor_units(D(value), 2) is False
+        co = checkout("USD", 1, value, value)
+        assert MoneyGuard().verify(co).verified is False
+        assert UCPVerifier().verify_checkout(co).verified is False
+
+    def test_non_finite_full_refund_is_refused(self):
+        assert RefundGuard().verify_full_refund(D("Infinity"), D("Infinity")).verified is False
+
+    @pytest.mark.parametrize("prec", [1, 3, 4])
+    def test_callers_low_precision_context_changes_nothing(self, prec):
+        with decimal.localcontext() as ctx:
+            ctx.prec = prec
+            ctx.rounding = decimal.ROUND_DOWN
+            assert MoneyGuard().verify(checkout("USD", 11.25, "11.25", "11.20")).verified is False
+            assert MoneyGuard().verify(checkout("USD", 11.25, "11.25", "11.25")).verified is True
+            assert LineItemsGuard().verify(checkout("USD", "11.25", "11.20", "11.20")).verified is False
+            assert LineItemsGuard().verify(checkout("USD", "11.25", "11.25", "11.25")).verified is True
+            assert LineItemsGuard().verify_item(D("11.25"), 1, D("11.20")).verified is False
+            guard = MoneyGuard()
+            assert guard.verify_tax_rate(D("12.345"), D("1.234"), D("0.1"), currency="KWD").verified is False
+            assert guard.verify_tax_rate(D("12.345"), D("1.235"), D("0.1"), currency="KWD").verified is True
+            assert CurrencyGuard().verify_conversion(
+                D("12.345"), "USD", "KWD", D("3.801"), D("0.30791")).verified is True
+            assert DiscountGuard().verify_percentage_discount(D("11.25"), D("1.13"), D("10")).verified is True
+            # 0.04 + 12.5 km × 1.25 = 15.665
+            assert FeeGuard().verify_delivery_fee(D("15.67"), D("12.5"), D("1.25"), D("0.04")).verified is True
+            assert FeeGuard().verify_delivery_fee(D("15.66"), D("12.5"), D("1.25"), D("0.04")).verified is False
+            assert RefundGuard().verify_partial_refund(D("11.25"), D("1.13"), D("10")).verified is True
+
+    def test_arithmetic_that_would_lose_digits_raises_instead(self):
+        # Rounded to 1000 digits, the subtotal would equal the claimed total.
+        subtotal = "1" + "0" * 1200 + ".01"
+        total = "1" + "0" * 1200 + ".00"
+        result = UCPVerifier().verify_checkout(checkout("USD", 1, subtotal, total))
+        assert result.verified is False
+        with pytest.raises(decimal.Inexact):
+            MoneyGuard().verify(checkout("USD", 1, subtotal, total))
+
+    def test_low_precision_context_does_not_touch_fulfillment_minus_discount(self):
+        co = checkout("USD", 10, "10.00", "14.25")
+        co["totals"][1:1] = [{"type": "fulfillment", "amount": "5.25"}, {"type": "discount", "amount": "1.00"}]
+        co.update(shipping={"method": "ground"}, discount_code="SAVE1")
+        with decimal.localcontext() as ctx:
+            ctx.prec = 1
+            assert MoneyGuard().verify(co).verified is True
+
+    def test_fixed_discount_precision(self):
+        assert DiscountGuard("JPY").verify_fixed_discount(D("100"), D("1.5")).verified is False
+        assert DiscountGuard("JPY").verify_fixed_discount(D("100"), D("2")).verified is True
+        assert DiscountGuard().verify_fixed_discount(D("100"), D("1.005")).verified is False
+
+    def test_discount_checkout_uses_its_currency(self):
+        co = {"currency": "JPY", "totals": [{"type": "subtotal", "amount": 100}, {"type": "discount", "amount": 1.5}]}
+        assert DiscountGuard().verify(co).verified is False
+        co = {"currency": "KWD", "totals": [{"type": "subtotal", "amount": 1}, {"type": "discount", "amount": "0.005"}]}
+        assert DiscountGuard().verify(co).verified is True
+        co = {"currency": "XYZ", "totals": [{"type": "subtotal", "amount": 1}, {"type": "discount", "amount": 0}]}
+        assert DiscountGuard().verify(co).status == TrustStatus.UNVERIFIABLE
+
+    @pytest.mark.parametrize("fee", ["1.5", "299.5"])
+    def test_platform_fee_precision(self, fee):
+        assert FeeGuard("JPY").verify_platform_fee(D(fee), D("1000")).verified is False
+        assert FeeGuard("JPY").verify_platform_fee(D("299"), D("1000")).verified is True
+
+    def test_fee_checkout_uses_its_currency(self):
+        no_subtotal = {"currency": "JPY", "totals": [{"type": "fee", "amount": 1.5}]}
+        assert FeeGuard().verify(no_subtotal).verified is False
+        with_subtotal = {"currency": "JPY", "totals": [{"type": "subtotal", "amount": 100}, {"type": "fee", "amount": 1.5}]}
+        assert FeeGuard().verify(with_subtotal).verified is False
+        kwd = {"currency": "KWD", "totals": [{"type": "fee", "amount": "0.005"}]}
+        assert FeeGuard().verify(kwd).verified is True
+        assert FeeGuard().verify({"currency": "XAU", "totals": []}).status == TrustStatus.UNVERIFIABLE
+
+    def test_tip_bounds_precision(self):
+        assert TipGuard("JPY").verify_tip_bounds(D("1.5"), D("100")).verified is False
+        assert TipGuard("JPY").verify_tip_bounds(D("15"), D("100")).verified is True
+        co = {"currency": "JPY", "totals": [{"type": "subtotal", "amount": 100}, {"type": "tip", "amount": 1.5}]}
+        assert TipGuard().verify(co).verified is False
+        co = {"currency": "KWD", "totals": [{"type": "subtotal", "amount": 1}, {"type": "tip", "amount": "0.005"}]}
+        assert TipGuard().verify(co).verified is True
+        assert TipGuard().verify({"currency": "XYZ", "totals": []}).status == TrustStatus.UNVERIFIABLE

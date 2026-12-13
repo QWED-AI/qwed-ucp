@@ -16,6 +16,9 @@ from typing import Any
 
 from qwed_ucp.guards._money import (
     DEFAULT_MINOR_UNITS,
+    exact_mul,
+    exact_sub,
+    exact_sum,
     fits_minor_units,
     minor_units_for,
     round_money,
@@ -175,7 +178,7 @@ class MoneyGuard:
         # Total = Subtotal - Discount + Fulfillment + Tax + Fee
         # Every part fits the minor units, so the sum is exact; it is not
         # rounded, and neither is the claimed total.
-        expected_total = subtotal - discount + fulfillment + tax + fee
+        expected_total = exact_sum(subtotal, exact_sub(fulfillment, discount), tax, fee)
         
         if expected_total == claimed_total:
             return MoneyGuardResult(
@@ -291,7 +294,7 @@ class MoneyGuard:
                 error=f"Unknown currency code: {currency!r}",
                 details={"currency": currency}
             )
-        expected_tax = round_money(subtotal * expected_rate, units)
+        expected_tax = round_money(exact_mul(subtotal, expected_rate), units)
         
         if expected_tax == tax_amount:
             return MoneyGuardResult(

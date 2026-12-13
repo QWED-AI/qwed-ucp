@@ -9,10 +9,17 @@ Part of QWED-UCP Deterministic Verification Engine.
 """
 
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
-from qwed_ucp.guards._money import resolve_minor_units, round_money
+from qwed_ucp.guards._money import (
+    minor_units_for,
+    percent_of,
+    precision_error,
+    ratio_percent,
+    resolve_minor_units,
+    round_money,
+)
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -52,6 +59,19 @@ class TipGuard:
         """
         self.currency = currency
         self._units = resolve_minor_units(currency)
+
+    def _for_checkout(self, checkout: dict[str, Any]):
+        """This guard, or one for the checkout's own currency if it names one.
+
+        Returns None when the checkout names an unknown currency.
+        """
+        currency = checkout.get("currency")
+        if currency is None:
+            return self
+        units = minor_units_for(currency)
+        if units is None:
+            return None
+        return self if units == self._units else type(self)(currency)
     
     def verify_percentage_tip(
         self,
@@ -84,7 +104,7 @@ class TipGuard:
                 details={"percentage": str(percentage), "max": str(self.MAX_TIP_PERCENTAGE)}
             )
         
-        expected_tip = round_money(subtotal * percentage / 100, self._units)
+        expected_tip = round_money(percent_of(subtotal, percentage), self._units)
         
         actual_tip = tip_amount
         
@@ -143,7 +163,7 @@ class TipGuard:
                 details={"percentage": str(percentage)}
             )
         
-        expected_tip = round_money(total * percentage / 100, self._units)
+        expected_tip = round_money(percent_of(total, percentage), self._units)
         
         actual_tip = tip_amount
         
@@ -193,6 +213,14 @@ class TipGuard:
                 details={"tip_amount": str(tip_amount)}
             )
         
+        error = precision_error("Tip", tip_amount, self._units)
+        if error:
+            return TipGuardResult(
+                verified=False,
+                error=error,
+                details={"tip_amount": str(tip_amount), "minor_units": self._units}
+            )
+        
         max_tip = base_amount  # 100% of base
         
         if tip_amount > max_tip:
@@ -206,9 +234,7 @@ class TipGuard:
                 }
             )
         
-        tip_percentage = (tip_amount / base_amount * 100).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        ) if base_amount > 0 else Decimal("0")
+        tip_percentage = ratio_percent(tip_amount, base_amount)
         
         return TipGuardResult(
             verified=True,
@@ -229,6 +255,14 @@ class TipGuard:
         Returns:
             TipGuardResult
         """
+        guard = self._for_checkout(checkout)
+        if guard is None:
+            return TipGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error=f"Unknown currency code: {checkout.get('currency')!r}",
+                details={"currency": checkout.get("currency")}
+            )
         totals = checkout.get("totals", [])
         
         tip_entry = next((t for t in totals if t.get("type") == "tip"), None)
@@ -253,4 +287,4 @@ class TipGuard:
         
         subtotal = Decimal(str(subtotal_entry.get("amount", 0)))
         
-        return self.verify_tip_bounds(tip_amount, subtotal)
+        return guard.verify_tip_bounds(tip_amount, subtotal)
