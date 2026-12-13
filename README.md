@@ -518,7 +518,12 @@ containing PII, PCI-DSS compliant environments.
 
 ## 🗺️ Roadmap
 
-### Unreleased
+### v0.5.0 (Current)
+- [x] Express middleware Money guard fails closed: a checkout with no totals,
+      no subtotal or total, an amount that is neither a finite number nor
+      plain decimal text, or an unknown or repeated type is refused, and the
+      total is compared exactly
+      (GHSA-mccg-p55f-q8fp)
 - [x] FastAPI middleware gate reads the routed path (`scope["path"]`) and
       matches without case: `/CHECKOUT`, `/tenantA%23/checkout` and a poisoned
       `Host` no longer skip verification (#40, #43)
@@ -538,7 +543,7 @@ containing PII, PCI-DSS compliant environments.
       rounded before they are compared, so a sub-cent subtotal no longer hides
       a one-cent overcharge (#50)
 
-### v0.4.0 (Current)
+### v0.4.0
 - [x] AttestationGuard signs only a checkout it verifies itself, and a token
       verifies only when it attests a verified checkout (GHSA-qfqr-mpqv-rhrv, #41)
 - [x] `verify_attestation(expected_checkout=...)` binds a token to the checkout acted on
