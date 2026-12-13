@@ -36,7 +36,19 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
-          persist-credentials: false
+
+      - name: Remove the checkout token
+        # As ci.yml: persist-credentials: false cannot be used here, because
+        # checkout then runs `git submodule foreach`, which fails on the
+        # ucp-samples gitlink that has no .gitmodules entry. Fails if any
+        # credential is left in .git/config.
+        run: |
+          set -euo pipefail
+          git config --local --unset-all 'http.https://github.com/.extraheader' || true
+          if grep -qiE 'extraheader|authorization' .git/config; then
+            echo "::error::a credential is still in .git/config"
+            exit 1
+          fi
 
       - name: Check the tag names the version being published
         # The tag (release or dispatch input) must be v<version> of the
@@ -105,7 +117,19 @@ jobs:
           # The commit the check job tested, not the tag again: a tag moved
           # while this job waited cannot bring in untested code.
           ref: ${{ needs.check.outputs.sha }}
-          persist-credentials: false
+
+      - name: Remove the checkout token
+        # As ci.yml: persist-credentials: false cannot be used here, because
+        # checkout then runs `git submodule foreach`, which fails on the
+        # ucp-samples gitlink that has no .gitmodules entry. Fails if any
+        # credential is left in .git/config.
+        run: |
+          set -euo pipefail
+          git config --local --unset-all 'http.https://github.com/.extraheader' || true
+          if grep -qiE 'extraheader|authorization' .git/config; then
+            echo "::error::a credential is still in .git/config"
+            exit 1
+          fi
 
       - name: Check the tag still names the tested commit
         # A tag moved after the check job ran fails here instead of being
