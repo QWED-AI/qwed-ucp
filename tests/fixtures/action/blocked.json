@@ -1,0 +1,14 @@
+[
+  {
+    "id": "order-2001",
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [{"id": "bouquet_roses", "quantity": 1, "price": 100.00}],
+    "totals": [
+      {"type": "subtotal", "amount": 100.00},
+      {"type": "tax", "amount": 8.00},
+      {"type": "total", "amount": 108.00}
+    ]
+  }
+]

@@ -36,6 +36,62 @@ jobs:
       - name: Test
         run: npm test
 
+  action:
+    # The repository's own GitHub Action (action.yml), as a workflow uses it:
+    # its verdict is the gate. Verified checkouts must pass; a wrong tax and
+    # an empty list, which verifies nothing, must fail.
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+
+      - name: Remove the checkout token before the build
+        # The Action's Dockerfile copies the whole checkout (COPY . /app),
+        # .git included, so a persisted token would be copied into the
+        # image (as in the docker job below). Fails if any credential is left.
+        run: |
+          set -euo pipefail
+          git config --local --unset-all 'http.https://github.com/.extraheader' || true
+          if grep -qiE 'extraheader|authorization' .git/config; then
+            echo "::error::a credential is still in .git/config"
+            exit 1
+          fi
+
+      - name: Verified checkouts pass
+        uses: ./
+        with:
+          transaction-file: tests/fixtures/action/verified.json
+
+      - name: A wrong tax is blocked
+        id: blocked
+        continue-on-error: true
+        uses: ./
+        with:
+          transaction-file: tests/fixtures/action/blocked.json
+
+      - name: An empty list is blocked
+        id: empty
+        continue-on-error: true
+        uses: ./
+        with:
+          transaction-file: tests/fixtures/action/empty.json
+
+      - name: Both must have failed
+        env:
+          BLOCKED: ${{ steps.blocked.outcome }}
+          EMPTY: ${{ steps.empty.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$BLOCKED" != "failure" ]; then
+            echo "::error::the Action passed a checkout with a wrong tax ($BLOCKED)"
+            exit 1
+          fi
+          if [ "$EMPTY" != "failure" ]; then
+            echo "::error::the Action passed an empty transaction list ($EMPTY)"
+            exit 1
+          fi
+
   test:
     permissions:
       contents: read
