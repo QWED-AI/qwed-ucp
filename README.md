@@ -569,9 +569,15 @@ containing PII, PCI-DSS compliant environments.
 > that disagrees with its basis). See
 > [What each amount is checked against](#what-each-amount-is-checked-against)
 > for the basis each component needs.
+>
+> Upgrading: send `tax_rate` (a fraction), and `tax_basis` when the checkout
+> also has a discount, fulfillment or fee; send `discount_rate` or
+> `discounts.applied` for a discount, `fees` for a fee and `shipping` for a
+> fulfillment amount; give every line item a price. Fields such as
+> `discount_code` or `fee_type` alone are no longer enough.
 
 - [x] Every amount is worked out again from its basis; a basis field that is
-      merely present no longer verifies anything (GHSA-g77m):
+      merely present no longer verifies anything (GHSA-g77m-w2x6-53mh):
   - tax = `tax_rate` × the base named by `tax_basis` (exact names only), and
     `tax_lines` / `tax_breakdown` lines each at their rate and adding up
   - discount = `discount_rate` × subtotal (a fraction, `0.10`), or
@@ -589,7 +595,9 @@ containing PII, PCI-DSS compliant environments.
       negative amount
 - [x] Express Money and Line Items guards apply the same rules in exact
       decimal arithmetic (the line items no longer use floats with a 0.01
-      tolerance); verdicts match the Python guards case for case
+      tolerance); verdicts match the Python guards case for case, and every
+      guard result and `verifyCheckoutLocally()` carry a `status`
+      (`VERIFIED`, `FAILED` or `UNVERIFIABLE`)
 - [x] Property tests (Hypothesis) for tax, discount, tax lines, itemised
       amounts and line items
 
