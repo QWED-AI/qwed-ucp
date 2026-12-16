@@ -449,7 +449,8 @@ class TestReviewFollowUps:
     def test_low_precision_context_does_not_touch_fulfillment_minus_discount(self):
         co = checkout("USD", 10, "10.00", "14.25")
         co["totals"][1:1] = [{"type": "fulfillment", "amount": "5.25"}, {"type": "discount", "amount": "1.00"}]
-        co.update(shipping={"method": "ground"}, discount_code="SAVE1")
+        co.update(shipping={"method": "ground", "amount": "5.25"},
+                  discounts={"codes": ["SAVE1"], "applied": [{"code": "SAVE1", "amount": "1.00"}]})
         with decimal.localcontext() as ctx:
             ctx.prec = 1
             assert MoneyGuard().verify(co).verified is True

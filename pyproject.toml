@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qwed-ucp"
-version = "0.5.0"
+version = "0.6.0"
 description = "QWED verification for Universal Commerce Protocol (UCP) transactions"
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -43,6 +43,7 @@ dev = [
     "hatchling==1.32.4",
     # Build frontend for the packaging check in CI / release, also locked.
     "build==1.6.1",
+    "hypothesis>=6.100.0",
 ]
 
 [project.urls]

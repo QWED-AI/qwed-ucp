@@ -24,7 +24,6 @@ from starlette.responses import JSONResponse, Response
 from qwed_ucp.core import UCPVerifier
 from qwed_ucp.guards.currency import CurrencyGuard
 from qwed_ucp.guards.discount import DiscountGuard
-from qwed_ucp.guards.line_items import LineItemsGuard
 
 logger = logging.getLogger("qwed_ucp.middleware")
 
@@ -114,7 +113,8 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
             verify_methods: HTTP methods to verify (without case)
             block_on_failure: Block request if verification fails
             include_details: Include guard details in error response
-            use_advanced_guards: Also run Line Items, Discount, Currency guards
+            use_advanced_guards: Also run the Discount and Currency guards
+                (the Line Items Guard always runs, as a core guard)
             acknowledge_fail_open: Required (exactly True) with
                 ``block_on_failure=False``, which lets checkouts that fail
                 verification reach the handler
@@ -151,7 +151,6 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         self.use_advanced_guards = use_advanced_guards
         
         self.verifier = UCPVerifier()
-        self.line_items_guard = LineItemsGuard() if use_advanced_guards else None
         self.discount_guard = DiscountGuard() if use_advanced_guards else None
         self.currency_guard = CurrencyGuard() if use_advanced_guards else None
     
@@ -256,7 +255,7 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
             "details": []
         }
         
-        # Core verification (Money, State, Schema)
+        # Core verification (Money, State, Schema, Line Items)
         core_result = self.verifier.verify_checkout(checkout_data)
         
         if not core_result.verified:
@@ -279,11 +278,6 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         
         # Advanced guards
         if self.use_advanced_guards:
-            # Line Items
-            if self.line_items_guard:
-                li_result = self.line_items_guard.verify(checkout_data)
-                self._add_guard_result(results, "Line Items Guard", li_result)
-            
             # Discount
             if self.discount_guard:
                 disc_result = self.discount_guard.verify(checkout_data)
@@ -337,9 +331,9 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         )
 
 
-def _run_advanced_guards(body, result, li_guard, disc_guard, curr_guard):
+def _run_advanced_guards(body, result, disc_guard, curr_guard):
     """Run advanced guards against body and update result in-place."""
-    for name, guard in (("LineItems", li_guard), ("Discount", disc_guard), ("Currency", curr_guard)):
+    for name, guard in (("Discount", disc_guard), ("Currency", curr_guard)):
         if guard is None:
             continue
         gr = guard.verify(body)
@@ -372,7 +366,6 @@ def create_verification_dependency(
             ...
     """
     _verifier = verifier or UCPVerifier()
-    _li_guard = LineItemsGuard() if use_advanced_guards else None
     _disc_guard = DiscountGuard() if use_advanced_guards else None
     _curr_guard = CurrencyGuard() if use_advanced_guards else None
     
@@ -395,7 +388,7 @@ def create_verification_dependency(
         for g in core.guards:
             result["guards"].append({"name": g.guard_name, "ok": g.verified})
         
-        _run_advanced_guards(body, result, _li_guard, _disc_guard, _curr_guard)
+        _run_advanced_guards(body, result, _disc_guard, _curr_guard)
         
         return result
     

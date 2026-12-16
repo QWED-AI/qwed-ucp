@@ -8,11 +8,15 @@ Uses QWED's MathEngine (SymPy) to verify:
 
 UCP Total Formula (from total.json):
     Total = Subtotal - Discount + Fulfillment + Tax + Fee
+
+Every non-zero discount, fulfillment, tax and fee amount is worked out again
+from its basis in the checkout; a basis field that is merely present proves
+nothing. See ``MoneyGuard`` for the basis each component accepts.
 """
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from qwed_ucp.guards._money import (
     DEFAULT_MINOR_UNITS,
@@ -28,11 +32,60 @@ from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
 class _InvalidAmount(ValueError):
-    """A string amount in totals that is not plain ASCII decimal text."""
+    """An amount in totals that is missing or is not a finite plain decimal."""
 
     def __init__(self, total_type: str):
         super().__init__(total_type)
         self.total_type = total_type
+
+
+# The amounts tax may be charged on, by name. A checkout names one in
+# ``tax_basis``; the amount itself is always worked out from ``totals``.
+TAX_BASES = (
+    "subtotal",
+    "subtotal_after_discount",
+    "subtotal_after_discount_plus_fulfillment",
+)
+
+
+# The most digits, and the largest exponent either way, a rate may have.
+_RATE_BOUND = 64
+
+
+class _Finding(NamedTuple):
+    """A component that is wrong (FAILED) or cannot be checked (UNVERIFIABLE)."""
+
+    status: TrustStatus
+    component: str
+    message: str
+
+
+def _failed(component: str, message: str) -> _Finding:
+    return _Finding(TrustStatus.FAILED, component, message)
+
+
+def _unverifiable(component: str, message: str) -> _Finding:
+    return _Finding(TrustStatus.UNVERIFIABLE, component, message)
+
+
+def _parse_rate(value: object) -> Decimal | None:
+    """A rate as a fraction from 0 to 1 (0.0825 is 8.25%), or None.
+
+    No real rate needs more than 64 digits or an exponent beyond ±64 (the
+    bounds the Express middleware reads amounts within); a longer one is
+    refused rather than worked through.
+    """
+    rate = to_amount(value)
+    if rate is None or rate < 0 or rate > 1:
+        return None
+    _, digits, exponent = rate.as_tuple()
+    if len(digits) > _RATE_BOUND or not -_RATE_BOUND <= exponent <= _RATE_BOUND:
+        return None
+    return rate
+
+
+def _given(checkout: dict[str, Any], key: str) -> bool:
+    return checkout.get(key) is not None
 
 
 @dataclass
@@ -61,7 +114,35 @@ class MoneyGuard:
     (KWD 3, USD 2, JPY 0). Every amount in ``totals`` must fit them, and the
     claimed total must equal the computed total exactly. A checkout with no
     currency is checked at 2 decimal places; one with an unknown currency
-    cannot be verified.
+    cannot be verified. No amount may be negative, and each total type may
+    appear once.
+
+    Each optional component is worked out again from its basis. A component
+    that disagrees with its basis is FAILED; a non-zero component with no
+    basis this guard can check is UNVERIFIABLE. A basis given for a component
+    is checked even when the component is zero or absent (an absent component
+    is 0), so a rate cannot be paired with an under-claimed amount.
+
+    Rates are fractions from 0 to 1 (``0.0825`` is 8.25%, ``0.10`` is 10%).
+    A rate that is not a finite number in that range is UNVERIFIABLE.
+    Computed amounts are rounded half up to the currency's minor units.
+
+    * **tax**: ``tax_rate`` (tax = rate × base) and/or ``tax_lines`` /
+      ``tax_breakdown``, each a list of ``{"rate", "amount"}`` where every
+      line's amount is its rate × base and the amounts add up to the tax.
+      The base is named by ``tax_basis``, exactly one of ``TAX_BASES``
+      (no other spelling is accepted). Without ``tax_basis`` the base is the
+      subtotal, but only when discount, fulfillment and fee are all zero.
+    * **discount**: ``discount_rate`` (discount = rate × subtotal) and/or
+      ``discounts.applied``, a list of ``{"amount"}`` adding up to the
+      discount. A discount may never exceed the subtotal.
+    * **fee**: ``fees``, a list of ``{"amount"}`` (or one such object)
+      adding up to the fee.
+    * **fulfillment**: ``shipping``, a list of ``{"amount"}`` (or one such
+      object) adding up to the fulfillment amount.
+
+    Other fields (``discount_code``, ``fee_type``, ``shipping_address``,
+    ``tax_details`` and so on) describe a component but prove no amount.
     """
     
     # Precision used when the checkout names no currency (2 decimal places)
@@ -84,21 +165,95 @@ class MoneyGuard:
         Returns:
             MoneyGuardResult with verification status
         """
-        # Extract totals array
+        read = self._read_totals(checkout)
+        if isinstance(read, MoneyGuardResult):
+            return read
+        totals_dict, units = read
+
+        subtotal = totals_dict["subtotal"]
+        claimed_total = totals_dict["total"]
+        discount = totals_dict.get("discount", Decimal("0"))
+        fulfillment = totals_dict.get("fulfillment", Decimal("0"))
+        tax = totals_dict.get("tax", Decimal("0"))
+        fee = totals_dict.get("fee", Decimal("0"))
+
+        findings = [
+            *self._check_discount(checkout, subtotal, discount, units),
+            *self._check_itemised(checkout, "fulfillment", "shipping", fulfillment, units),
+            *self._check_itemised(checkout, "fee", "fees", fee, units),
+            *self._check_tax(checkout, subtotal, discount, fulfillment, fee, tax, units),
+        ]
+
+        # Calculate expected total using UCP formula
+        # Total = Subtotal - Discount + Fulfillment + Tax + Fee
+        # Every part fits the minor units, so the sum is exact; it is not
+        # rounded, and neither is the claimed total.
+        expected_total = exact_sum(subtotal, exact_sub(fulfillment, discount), tax, fee)
+        details = {
+            "subtotal": str(subtotal),
+            "discount": str(discount),
+            "fulfillment": str(fulfillment),
+            "tax": str(tax),
+            "fee": str(fee),
+            "expected_total": str(expected_total),
+            "claimed_total": str(claimed_total),
+            "formula": f"{subtotal} - {discount} + {fulfillment} + {tax} + {fee} = {expected_total}",
+        }
+        return self._verdict(findings, expected_total, claimed_total, details)
+
+    def _read_totals(self, checkout: dict[str, Any]) -> MoneyGuardResult | tuple[dict[str, Decimal], int]:
+        """The parsed totals and the currency's minor units, or the refusal."""
         totals = checkout.get("totals", [])
-        
-        if not totals:
+        refusal = self._shape_refusal(checkout, totals)
+        if refusal:
+            return refusal
+
+        try:
+            totals_dict = self._parse_totals(totals)
+        except _InvalidAmount as invalid:
+            return MoneyGuardResult(
+                verified=False,
+                error=f"Invalid amount for {invalid.total_type!r}: not plain decimal text",
+                details={"invalid_type": invalid.total_type, "found_types": sorted({t["type"].lower() for t in totals})}
+            )
+
+        for required in ("subtotal", "total"):
+            if required not in totals_dict:
+                return MoneyGuardResult(
+                    verified=False,
+                    error=f"Missing '{required}' in totals array",
+                    details={"found_types": sorted(totals_dict.keys())}
+                )
+
+        currency = checkout.get("currency")
+        units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
+        if units is None:
+            return MoneyGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error=f"Unknown currency code: {currency!r}",
+                details={"currency": currency}
+            )
+        return self._amount_refusal(totals_dict, currency, units) or (totals_dict, units)
+
+    def _shape_refusal(self, checkout: dict[str, Any], totals: object) -> MoneyGuardResult | None:
+        """Refuse totals that are missing, malformed, unknown or given twice."""
+        if not totals or not isinstance(totals, list):
             return MoneyGuardResult(
                 verified=False,
                 error="Missing 'totals' array in checkout",
                 details={"checkout_keys": list(checkout.keys())}
             )
-        
-        declared_types = {
-            str(item.get("type", "")).lower()
-            for item in totals
-            if isinstance(item, dict)
-        }
+
+        if not all(isinstance(item, dict) and isinstance(item.get("type"), str) for item in totals):
+            return MoneyGuardResult(
+                verified=False,
+                error="Each total must be an object with a text type",
+                details={}
+            )
+
+        type_list = [item["type"].lower() for item in totals]
+        declared_types = set(type_list)
         unsupported_types = sorted(declared_types - self.TOTAL_TYPES)
         if unsupported_types:
             return MoneyGuardResult(
@@ -110,46 +265,19 @@ class MoneyGuard:
                 }
             )
 
-        # Parse totals into a dict
-        try:
-            totals_dict = self._parse_totals(totals)
-        except _InvalidAmount as invalid:
+        duplicate_types = sorted({t for t in type_list if type_list.count(t) > 1})
+        if duplicate_types:
             return MoneyGuardResult(
                 verified=False,
-                error=f"Invalid amount for {invalid.total_type!r}: not plain decimal text",
-                details={"invalid_type": invalid.total_type, "found_types": sorted(declared_types)}
+                error=f"Total types appear more than once: {', '.join(duplicate_types)}",
+                details={"duplicate_types": duplicate_types}
             )
+        return None
 
-        subtotal = totals_dict.get("subtotal")
-        claimed_total = totals_dict.get("total")
-
-        if subtotal is None:
-            return MoneyGuardResult(
-                verified=False,
-                error="Missing 'subtotal' in totals array",
-                details={"found_types": sorted(totals_dict.keys())}
-            )
-        
-        if claimed_total is None:
-            return MoneyGuardResult(
-                verified=False,
-                error="Missing 'total' in totals array",
-                details={"found_types": sorted(totals_dict.keys())}
-            )
-
-        currency = checkout.get("currency")
-        if currency is None:
-            units = DEFAULT_MINOR_UNITS
-        else:
-            units = minor_units_for(currency)
-            if units is None:
-                return MoneyGuardResult(
-                    verified=False,
-                    status=TrustStatus.UNVERIFIABLE,
-                    error=f"Unknown currency code: {currency!r}",
-                    details={"currency": currency}
-                )
-
+    def _amount_refusal(
+        self, totals_dict: dict[str, Decimal], currency: object, units: int
+    ) -> MoneyGuardResult | None:
+        """Refuse amounts finer than the currency allows, or negative."""
         too_precise = sorted(
             total_type
             for total_type, amount in totals_dict.items()
@@ -168,122 +296,237 @@ class MoneyGuard:
                     "too_precise": too_precise,
                 }
             )
-        
-        unproven_types = sorted(
-            total_type
-            for total_type in self.SEMANTIC_PROOF_REQUIRED_TYPES
-            if self._requires_semantic_basis(totals_dict, total_type)
-            and not self._has_semantic_basis(checkout, total_type)
-        )
-        if unproven_types:
+
+        negative = sorted(total_type for total_type, amount in totals_dict.items() if amount < 0)
+        if negative:
             return MoneyGuardResult(
                 verified=False,
-                error="Monetary components require explicit semantic proof before verification",
-                details={
-                    "unproven_types": unproven_types,
-                    "found_types": sorted(totals_dict.keys()),
-                }
+                error=f"Amounts cannot be negative: {', '.join(negative)}",
+                details={"negative": negative}
             )
+        return None
 
-        discount = totals_dict.get("discount", Decimal("0"))
-        fulfillment = totals_dict.get("fulfillment", Decimal("0"))
-        tax = totals_dict.get("tax", Decimal("0"))
-        fee = totals_dict.get("fee", Decimal("0"))
-        
-        # Calculate expected total using UCP formula
-        # Total = Subtotal - Discount + Fulfillment + Tax + Fee
-        # Every part fits the minor units, so the sum is exact; it is not
-        # rounded, and neither is the claimed total.
-        expected_total = exact_sum(subtotal, exact_sub(fulfillment, discount), tax, fee)
-        
-        if expected_total == claimed_total:
-            return MoneyGuardResult(
-                verified=True,
-                details={
-                    "subtotal": str(subtotal),
-                    "discount": str(discount),
-                    "fulfillment": str(fulfillment),
-                    "tax": str(tax),
-                    "fee": str(fee),
-                    "expected_total": str(expected_total),
-                    "claimed_total": str(claimed_total),
-                    "formula": f"{subtotal} - {discount} + {fulfillment} + {tax} + {fee} = {expected_total}"
-                }
-            )
-        else:
+    def _verdict(
+        self, findings: list[_Finding], expected_total: Decimal, claimed_total: Decimal, details: dict
+    ) -> MoneyGuardResult:
+        """A wrong total or component is FAILED; an unchecked component UNVERIFIABLE."""
+        failed = [f for f in findings if f.status == TrustStatus.FAILED]
+        unproven = [f for f in findings if f.status == TrustStatus.UNVERIFIABLE]
+        if findings:
+            details["basis_errors"] = [f.message for f in findings]
+            details["failed_types"] = sorted({f.component for f in failed})
+            details["unproven_types"] = sorted({f.component for f in unproven})
+
+        if expected_total != claimed_total:
             difference = abs(expected_total - claimed_total)
+            details["difference"] = str(difference)
+            details["formula"] += f" (≠ {claimed_total})"
             return MoneyGuardResult(
                 verified=False,
                 error=f"Total mismatch: expected {expected_total}, got {claimed_total} (diff: {difference})",
-                details={
-                    "subtotal": str(subtotal),
-                    "discount": str(discount),
-                    "fulfillment": str(fulfillment),
-                    "tax": str(tax),
-                    "fee": str(fee),
-                    "expected_total": str(expected_total),
-                    "claimed_total": str(claimed_total),
-                    "difference": str(difference),
-                    "formula": f"{subtotal} - {discount} + {fulfillment} + {tax} + {fee} = {expected_total} (≠ {claimed_total})"
-                }
+                details=details,
             )
+
+        if failed:
+            return MoneyGuardResult(
+                verified=False,
+                status=TrustStatus.FAILED,
+                error="; ".join(f.message for f in failed),
+                details=details,
+            )
+
+        if unproven:
+            return MoneyGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error="Monetary components require explicit semantic proof before verification: "
+                + "; ".join(f.message for f in unproven),
+                details=details,
+            )
+
+        return MoneyGuardResult(verified=True, details=details)
     
     def _parse_totals(self, totals: list[dict]) -> dict[str, Decimal]:
         """Parse totals array into a dict with Decimal amounts."""
         result = {}
         for item in totals:
-            total_type = item.get("type", "").lower()
-            amount = item.get("amount", 0)
-            
-            # Convert to Decimal for precision
-            if isinstance(amount, (int, float)):
-                result[total_type] = Decimal(str(amount))
-            elif isinstance(amount, str):
-                parsed = to_amount(amount)
-                if parsed is None:
-                    raise _InvalidAmount(total_type)
-                result[total_type] = parsed
-            elif isinstance(amount, Decimal):
-                result[total_type] = amount
-        
+            total_type = item["type"].lower()
+            # A missing amount is refused, never read as 0.
+            parsed = to_amount(item.get("amount"))
+            if parsed is None:
+                raise _InvalidAmount(total_type)
+            result[total_type] = parsed
         return result
 
-    def _has_semantic_basis(self, checkout: dict[str, Any], total_type: str) -> bool:
-        """Check whether an optional monetary component has explicit basis data.
+    def _check_amounts(
+        self, component: str, label: str, amounts: list[Decimal], claimed: Decimal, units: int
+    ) -> list[_Finding]:
+        """Itemised amounts must each be payable and add up to the claim."""
+        for amount in amounts:
+            if amount < 0:
+                return [_failed(component, f"{label}: amount {amount} is negative")]
+            if not fits_minor_units(amount, units):
+                return [_failed(component, f"{label}: amount {amount} has more decimal places than allowed ({units})")]
+        total = exact_sum(*amounts)
+        if total != claimed:
+            return [_failed(component, f"{label} add up to {total}, but {component} is {claimed}")]
+        return []
 
-        The generic MoneyGuard path must fail closed when tax/discount/fee/
-        fulfillment amounts are present without supporting proof context.
+    def _read_items(self, value: object, label: str, component: str) -> tuple[list[Decimal] | None, _Finding | None]:
+        """Amounts from a list of {"amount"} objects, or from one such object.
+
+        Returns (None, None) when the value is not an itemised list at all
+        (a dict with no "amount", for example), and an UNVERIFIABLE finding
+        when an entry cannot be read.
         """
-        basis_fields_by_type = {
-            "tax": {"tax_rate", "tax_basis", "tax_breakdown", "tax_lines", "tax_details"},
-            "discount": {"discount_code", "discounts", "discount_breakdown", "discount_details", "discount_rate"},
-            "fee": {"fee_type", "fee_breakdown", "fee_details", "fees"},
-            "fulfillment": {"fulfillment_method", "shipping", "shipping_address", "fulfillment_details", "delivery"},
-        }
+        if isinstance(value, dict):
+            if "amount" not in value:
+                return None, None
+            value = [value]
+        if not isinstance(value, list):
+            return None, _unverifiable(component, f"{label} must be a list of objects with an amount")
+        amounts = []
+        for i, entry in enumerate(value):
+            amount = to_amount(entry.get("amount")) if isinstance(entry, dict) else None
+            if amount is None:
+                return None, _unverifiable(component, f"{label}[{i}] has no valid amount")
+            amounts.append(amount)
+        return amounts, None
 
-        basis_fields = basis_fields_by_type.get(total_type, set())
-        for field_name in basis_fields:
-            value = checkout.get(field_name)
-            if value is None:
-                continue
-            if isinstance(value, (list, dict, str)) and len(value) == 0:
-                continue
-            if not bool(value):
-                continue
-            return True
+    def _check_itemised(
+        self, checkout: dict[str, Any], component: str, field_name: str, claimed: Decimal, units: int
+    ) -> list[_Finding]:
+        """Fee and fulfillment: the itemised amounts must add up to the claim."""
+        amounts, problem = (None, None)
+        if _given(checkout, field_name):
+            amounts, problem = self._read_items(checkout[field_name], field_name, component)
+        if problem:
+            return [problem]
+        if amounts is not None:
+            return self._check_amounts(component, field_name, amounts, claimed, units)
+        if claimed != 0:
+            return [_unverifiable(component, f"{component} {claimed} has no itemised '{field_name}' amounts")]
+        return []
 
-        return False
+    def _check_discount(
+        self, checkout: dict[str, Any], subtotal: Decimal, discount: Decimal, units: int
+    ) -> list[_Finding]:
+        if discount > subtotal:
+            return [_failed("discount", f"discount {discount} exceeds subtotal {subtotal}")]
 
-    def _requires_semantic_basis(self, totals_dict: dict[str, Decimal], total_type: str) -> bool:
-        """Determine whether a monetary component needs explicit basis proof.
+        rate_checked, findings = self._check_discount_rate(checkout, subtotal, discount, units)
+        applied_checked, applied_findings = self._check_discounts_applied(checkout, discount, units)
+        findings.extend(applied_findings)
 
-        Zero-valued optional components are treated as absent for the generic
-        MoneyGuard path and do not require semantic-basis metadata.
-        """
-        amount = totals_dict.get(total_type)
-        if amount is None:
-            return False
-        return amount != 0
+        if not (rate_checked or applied_checked or findings) and discount != 0:
+            findings.append(_unverifiable(
+                "discount", f"discount {discount} has no discount_rate or discounts.applied amounts"))
+        return findings
+
+    def _check_discount_rate(
+        self, checkout: dict[str, Any], subtotal: Decimal, discount: Decimal, units: int
+    ) -> tuple[bool, list[_Finding]]:
+        """(whether a discount_rate was given, findings): discount = rate × subtotal."""
+        if not _given(checkout, "discount_rate"):
+            return False, []
+        rate = _parse_rate(checkout["discount_rate"])
+        if rate is None:
+            return True, [_unverifiable(
+                "discount", f"discount_rate {checkout['discount_rate']!r} is not a rate from 0 to 1")]
+        expected = round_money(exact_mul(subtotal, rate), units)
+        if expected != discount:
+            return True, [_failed("discount", f"discount at rate {rate} of {subtotal} is {expected}, not {discount}")]
+        return True, []
+
+    def _check_discounts_applied(
+        self, checkout: dict[str, Any], discount: Decimal, units: int
+    ) -> tuple[bool, list[_Finding]]:
+        """(whether discounts.applied was checked, findings): its amounts add up to the discount."""
+        discounts = checkout.get("discounts")
+        if not (isinstance(discounts, dict) and discounts.get("applied") is not None):
+            return False, []
+        amounts, problem = self._read_items(discounts["applied"], "discounts.applied", "discount")
+        if problem is None and amounts is None:
+            problem = _unverifiable("discount", "discounts.applied must be a list of objects with an amount")
+        if problem:
+            return False, [problem]
+        return True, self._check_amounts("discount", "discounts.applied", amounts, discount, units)
+
+    def _tax_base(
+        self, checkout: dict[str, Any], subtotal: Decimal, discount: Decimal, fulfillment: Decimal, fee: Decimal
+    ) -> tuple[Decimal | None, _Finding | None]:
+        """The amount tax is charged on, from the base the checkout names."""
+        if _given(checkout, "tax_basis"):
+            name = checkout["tax_basis"]
+            # Exact match only: no case folding, trimming or normalisation.
+            if type(name) is not str or name not in TAX_BASES:
+                return None, _unverifiable(
+                    "tax", f"tax_basis {name!r} is not one of {', '.join(TAX_BASES)}")
+        elif discount == 0 and fulfillment == 0 and fee == 0:
+            name = "subtotal"
+        else:
+            return None, _unverifiable(
+                "tax", "tax_basis is required when the checkout has a discount, fulfillment or fee")
+
+        if name == "subtotal":
+            return subtotal, None
+        if name == "subtotal_after_discount":
+            return exact_sub(subtotal, discount), None
+        return exact_sum(exact_sub(subtotal, discount), fulfillment), None
+
+    def _check_tax(
+        self,
+        checkout: dict[str, Any],
+        subtotal: Decimal,
+        discount: Decimal,
+        fulfillment: Decimal,
+        fee: Decimal,
+        tax: Decimal,
+        units: int,
+    ) -> list[_Finding]:
+        sources = [key for key in ("tax_rate", "tax_lines", "tax_breakdown") if _given(checkout, key)]
+        if not sources:
+            if tax != 0:
+                return [_unverifiable("tax", f"tax {tax} has no tax_rate or tax_lines to check it against")]
+            return []
+
+        base, problem = self._tax_base(checkout, subtotal, discount, fulfillment, fee)
+        if problem:
+            return [problem]
+
+        findings = []
+        if "tax_rate" in sources:
+            rate = _parse_rate(checkout["tax_rate"])
+            if rate is None:
+                findings.append(_unverifiable("tax", f"tax_rate {checkout['tax_rate']!r} is not a rate from 0 to 1"))
+            else:
+                expected = round_money(exact_mul(base, rate), units)
+                if expected != tax:
+                    findings.append(_failed("tax", f"tax at rate {rate} of {base} is {expected}, not {tax}"))
+
+        for key in ("tax_lines", "tax_breakdown"):
+            if key in sources:
+                findings.extend(self._check_tax_lines(key, checkout[key], base, tax, units))
+        return findings
+
+    def _check_tax_lines(self, key: str, lines: object, base: Decimal, tax: Decimal, units: int) -> list[_Finding]:
+        """Each line is rate × base; the lines add up to the tax."""
+        if not isinstance(lines, list):
+            return [_unverifiable("tax", f"{key} must be a list of objects with a rate and an amount")]
+        amounts = []
+        findings = []
+        for i, line in enumerate(lines):
+            if not isinstance(line, dict):
+                return [_unverifiable("tax", f"{key}[{i}] is not an object with a rate and an amount")]
+            rate = _parse_rate(line.get("rate"))
+            amount = to_amount(line.get("amount"))
+            if rate is None or amount is None:
+                return [_unverifiable("tax", f"{key}[{i}] needs a rate from 0 to 1 and a valid amount")]
+            expected = round_money(exact_mul(base, rate), units)
+            if expected != amount:
+                findings.append(_failed("tax", f"{key}[{i}] at rate {rate} of {base} is {expected}, not {amount}"))
+            amounts.append(amount)
+        return findings + self._check_amounts("tax", key, amounts, tax, units)
     
     def verify_tax_rate(
         self, 

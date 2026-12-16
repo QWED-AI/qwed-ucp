@@ -98,10 +98,10 @@ class TestMoneyGuardPrecision:
         checkout = {
             "totals": [
                 {"type": "subtotal", "amount": 0.10},
-                {"type": "tax", "amount": 0.20},
+                {"type": "fee", "amount": 0.20},
                 {"type": "total", "amount": 0.30}
             ],
-            "tax_rate": 2.0,
+            "fees": [{"amount": 0.10}, {"amount": 0.10}],
         }
         
         result = guard.verify(checkout)
@@ -143,10 +143,11 @@ class TestMoneyGuardFullFormula:
                 {"type": "fee", "amount": 2.00},
                 {"type": "total", "amount": 104.43}
             ],
-            "discount_code": "SPRING10",
-            "fulfillment_method": "delivery",
+            "discount_rate": 0.10,
+            "shipping": [{"method": "delivery", "amount": 5.00}],
             "tax_rate": 0.0743,
-            "fee_type": "service_fee",
+            "tax_basis": "subtotal",
+            "fees": [{"type": "service_fee", "amount": 2.00}],
         }
         
         result = guard.verify(checkout)
@@ -181,10 +182,11 @@ class TestMoneyGuardFullFormula:
                 {"type": "fee", "amount": 2.00},
                 {"type": "total", "amount": 110.00}  # WRONG
             ],
-            "discount_code": "SPRING10",
-            "fulfillment_method": "delivery",
+            "discount_rate": 0.10,
+            "shipping": [{"method": "delivery", "amount": 5.00}],
             "tax_rate": 0.0743,
-            "fee_type": "service_fee",
+            "tax_basis": "subtotal",
+            "fees": [{"type": "service_fee", "amount": 2.00}],
         }
         
         result = guard.verify(checkout)

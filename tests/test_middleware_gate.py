@@ -262,7 +262,7 @@ class TestGuardErrorsFailClosed:
             middleware=[Middleware(QWEDUCPMiddleware, block_on_failure=False, acknowledge_fail_open=True)],
         ), raise_server_exceptions=False)
         with caplog.at_level(logging.WARNING, logger="qwed_ucp.middleware"):
-            resp = c.post("/checkout", content='{"line_items": [1]}')
+            resp = c.post("/checkout", content='{"totals": [1, 2]}')
         assert resp.headers["X-QWED-Verified"] == "false"
         assert any("raised" in r.getMessage() for r in caplog.records)
 

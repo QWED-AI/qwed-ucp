@@ -324,9 +324,6 @@ test('money: a consistent checkout passes, as text and as numbers', () => {
         [sub500, totalOf('500')],
         [sub500, totalOf('500.00')],
         [{ type: 'subtotal', amount: 500 }, { type: 'total', amount: 500 }],
-        [sub500, { type: 'tax', amount: '41.25' }, { type: 'fulfillment', amount: '9.99' },
-            { type: 'discount', amount: '50' }, { type: 'fee', amount: '0.01' }, totalOf('501.25')],
-        [{ type: 'subtotal', amount: '0.1' }, { type: 'tax', amount: '0.2' }, totalOf('0.3')],
         [sub500, totalOf('5e2')],
         [sub500, totalOf('500.')],
         [{ type: 'SUBTOTAL', amount: '500' }, { type: 'Total', amount: '500' }],
@@ -335,6 +332,21 @@ test('money: a consistent checkout passes, as text and as numbers', () => {
     }
     // A free checkout whose parts add up to 0 is consistent.
     assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '0' }, totalOf('0')] }).verified, true);
+    // Every component, each with a basis it is worked out from.
+    const full = {
+        ...checkoutWith([sub500, { type: 'tax', amount: '41.25' }, { type: 'fulfillment', amount: '9.99' },
+            { type: 'discount', amount: '50' }, { type: 'fee', amount: '0.01' }, totalOf('501.25')]),
+        discount_rate: 0.1, shipping: [{ amount: '9.99' }], fees: [{ amount: 0.01 }],
+        tax_rate: '0.0825', tax_basis: 'subtotal',
+    };
+    assert.deepEqual(verifyTotalsMath(full), { verified: true, status: 'VERIFIED', error: null });
+    assert.equal(verifyCheckoutLocally(full).verified, true);
+    // 0.1 + 0.1 + 0.1 is 0.3 exactly, not 0.30000000000000004.
+    const floats = {
+        totals: [{ type: 'subtotal', amount: 0.1 }, { type: 'fee', amount: 0.2 }, totalOf(0.3)],
+        fees: [{ amount: 0.1 }, { amount: 0.1 }],
+    };
+    assert.equal(verifyTotalsMath(floats).verified, true);
 });
 
 test('money: no totals, or no subtotal or total, is refused', () => {
@@ -379,8 +391,12 @@ test('money: amounts at the length and exponent bounds', () => {
     assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: over }, totalOf(over)] }).verified, false);
     assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e64' }, totalOf('1e64')] }).verified, true);
     assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e65' }, totalOf('1e65')] }).verified, false);
-    assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e-64' }, totalOf('1e-64')] }).verified, true);
-    assert.equal(verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e-65' }, totalOf('1e-65')] }).verified, false);
+    // 1e-64 is read, then refused as finer than a cent; 1e-65 is not read at all.
+    const tiny = verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e-64' }, totalOf('1e-64')] });
+    assert.match(tiny.error, /more decimal places/);
+    const tinier = verifyTotalsMath({ totals: [{ type: 'subtotal', amount: '1e-65' }, totalOf('1e-65')] });
+    assert.match(tinier.error, /not plain decimal text/);
+    assert.equal(verifyTotalsMath({ currency: 'BTC', totals: [{ type: 'subtotal', amount: '1e-8' }, totalOf('1e-8')] }).verified, true);
 });
 
 test('money: an unknown, misspelt or look-alike type is refused, not ignored', () => {
@@ -407,6 +423,136 @@ test('money: totals are compared exactly, with no tolerance', () => {
     assertMoneyRefused([{ type: 'subtotal', amount: 0.1 }, { type: 'tax', amount: 0.2 }, totalOf(0.31)], '0.1 + 0.2 vs 0.31');
     const result = verifyTotalsMath(checkoutWith([sub500, { type: 'tax', amount: '0.5' }, totalOf('1')]));
     assert.match(result.error, /calculated 500\.5, declared 1\.0/);
+});
+
+// ---------------------------------------------------------------------------
+// GHSA-g77m: every amount is worked out again from its basis. The verdicts
+// are shared with the Python guards (tests/test_basis_parity.py).
+// ---------------------------------------------------------------------------
+
+const { verifyLineItems } = require('./qwed-ucp-middleware');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const PARITY = JSON.parse(fs.readFileSync(
+    path.join(__dirname, '..', '..', 'tests', 'fixtures', 'basis_parity.json'), 'utf8')).cases;
+
+test('basis: every shared case reaches the verdict the Python guards reach', () => {
+    assert.ok(PARITY.length > 100);
+    for (const c of PARITY) {
+        const got = { money: verifyTotalsMath(c.checkout).status, line_items: verifyLineItems(c.checkout).status };
+        assert.deepEqual(got, { money: c.money, line_items: c.line_items || 'VERIFIED' }, c.name);
+    }
+});
+
+test('basis: the whole checkout carries the most severe verdict', () => {
+    const base = {
+        currency: 'USD', status: 'ready_for_complete', tax_rate: 0.0825,
+        line_items: [{ id: 'a', quantity: 1, price: 100 }],
+        totals: [{ type: 'subtotal', amount: 100 }, { type: 'tax', amount: 8.25 }, totalOf(108.25)],
+    };
+    assert.equal(verifyCheckoutLocally(base).status, 'VERIFIED');
+    const wrong = { ...base, totals: [{ type: 'subtotal', amount: 100 }, { type: 'tax', amount: 8 }, totalOf(108)] };
+    assert.equal(verifyCheckoutLocally(wrong).status, 'FAILED');
+    const yes = { ...base, tax_rate: 'yes' };
+    const result = verifyCheckoutLocally(yes);
+    assert.equal(result.verified, false);
+    assert.equal(result.status, 'UNVERIFIABLE');
+    assert.deepEqual(result.details.map(d => d.status), ['VERIFIED', 'UNVERIFIABLE', 'VERIFIED', 'VERIFIED']);
+});
+
+test('basis: the middleware blocks the advisory checkouts (422) with a sendable header', async () => {
+    const server = await globalApp();
+    try {
+        const ghsa = PARITY.filter(c => c.name.startsWith('GHSA') && (c.money !== 'VERIFIED' || c.line_items === 'FAILED'));
+        assert.equal(ghsa.length, 6);
+        await eachCase(ghsa, async c => {
+            const body = { status: 'incomplete', ...c.checkout };
+            const resp = await request(server, 'POST', '/checkout', { body: JSON.stringify(body) });
+            assertBlocked(resp, c.name);
+            assert.match(resp.headers['x-qwed-error'], /^[\x20-\x7e]+$/);
+        });
+        const good = PARITY.find(c => c.name.startsWith('GHSA: correct'));
+        const ok = await request(server, 'POST', '/checkout', { body: JSON.stringify({ status: 'incomplete', ...good.checkout }) });
+        assert.equal(ok.status, 200, ok.body);
+    } finally {
+        server.close();
+    }
+});
+
+/** A small seeded generator, so a failure can be replayed. */
+function rng(seed) {
+    let s = seed >>> 0;
+    return max => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return s % max;
+    };
+}
+
+/** numerator / 10^places, rounded half up, in BigInt only (an oracle independent of the guard). */
+function halfUp(numerator, places) {
+    const d = 10n ** BigInt(places);
+    const q = numerator / d;
+    return 2n * (numerator % d) >= d ? q + 1n : q;
+}
+
+const asText = (minor, units) => {
+    const digits = minor.toString().padStart(units + 1, '0');
+    return units ? `${digits.slice(0, -units)}.${digits.slice(-units)}` : digits;
+};
+
+test('basis property: the rounded tax verifies, one minor unit either way fails', () => {
+    const next = rng(20261216);
+    for (let i = 0; i < 3000; i++) {
+        const [currency, units] = [['USD', 2], ['JPY', 0], ['KWD', 3]][next(3)];
+        const places = next(7);
+        const rate = BigInt(next(10 ** places + 1));
+        const subtotal = BigInt(next(1e9));
+        const tax = halfUp(subtotal * rate, places);
+        const build = t => ({
+            currency, tax_rate: asText(rate, places),
+            totals: [{ type: 'subtotal', amount: asText(subtotal, units) }, { type: 'tax', amount: asText(t, units) },
+                totalOf(asText(subtotal + t, units))],
+        });
+        const label = JSON.stringify(build(tax));
+        assert.equal(verifyTotalsMath(build(tax)).status, 'VERIFIED', label);
+        assert.equal(verifyTotalsMath(build(tax + 1n)).status, 'FAILED', label);
+        if (tax > 0n) assert.equal(verifyTotalsMath(build(tax - 1n)).status, 'FAILED', label);
+    }
+});
+
+test('basis property: the rounded discount verifies, one minor unit either way fails', () => {
+    const next = rng(70);
+    for (let i = 0; i < 3000; i++) {
+        const [currency, units] = [['USD', 2], ['JPY', 0], ['KWD', 3]][next(3)];
+        const places = next(7);
+        const rate = BigInt(next(10 ** places + 1));
+        const subtotal = BigInt(next(1e9));
+        const discount = halfUp(subtotal * rate, places);
+        const build = d => ({
+            currency, discount_rate: asText(rate, places),
+            totals: [{ type: 'subtotal', amount: asText(subtotal, units) }, { type: 'discount', amount: asText(d, units) },
+                totalOf(asText(subtotal - d, units))],
+        });
+        const label = JSON.stringify(build(discount));
+        assert.equal(verifyTotalsMath(build(discount)).status, 'VERIFIED', label);
+        if (discount < subtotal) assert.equal(verifyTotalsMath(build(discount + 1n)).status, 'FAILED', label);
+        if (discount > 0n) assert.equal(verifyTotalsMath(build(discount - 1n)).status, 'FAILED', label);
+    }
+});
+
+test('basis property: line items add up exactly, one minor unit off fails', () => {
+    const next = rng(45);
+    for (let i = 0; i < 2000; i++) {
+        const [currency, units] = [['USD', 2], ['JPY', 0], ['KWD', 3]][next(3)];
+        const lines = Array.from({ length: 1 + next(4) }, () => [BigInt(next(1e7)), 1 + next(50)]);
+        const items = lines.map(([p, q], j) => ({ id: `li-${j}`, quantity: q, price: asText(p, units + 1) }));
+        const subtotal = lines.reduce((acc, [p, q]) => acc + halfUp(p * BigInt(q), 1), 0n);
+        const build = s => ({ currency, line_items: items, totals: [{ type: 'subtotal', amount: asText(s, units) }] });
+        assert.equal(verifyLineItems(build(subtotal)).status, 'VERIFIED', JSON.stringify(build(subtotal)));
+        assert.equal(verifyLineItems(build(subtotal + 1n)).status, 'FAILED');
+        if (subtotal > 0n) assert.equal(verifyLineItems(build(subtotal - 1n)).status, 'FAILED');
+    }
 });
 
 test('money: the middleware refuses a checkout with no total (422)', async () => {

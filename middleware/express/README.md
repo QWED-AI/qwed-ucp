@@ -38,9 +38,9 @@ app.listen(8182);
 | Guard | Verification |
 |-------|-------------|
 | **Currency** | Valid ISO 4217 codes (USD, EUR, JPY, etc.) |
-| **Money** | `total = subtotal - discount + fulfillment + tax + fee`, exactly |
+| **Money** | `total = subtotal - discount + fulfillment + tax + fee`, exactly, with each component worked out again from its basis |
 | **State** | Valid checkout state transitions |
-| **Line Items** | `price × quantity = line_total` |
+| **Line Items** | `price × quantity = line_total`, and the lines add up to the subtotal exactly |
 
 ## What the Money guard refuses
 
@@ -50,12 +50,32 @@ A checked request must carry its totals. The Money guard refuses:
 - an amount that is not a finite number or plain decimal text (no spaces,
   `_`, hex, digits from other scripts, `Infinity` or `NaN`), or an entry with
   no amount;
+- an amount that is negative or has more decimal places than the currency
+  allows (USD 2, JPY 0, KWD 3);
 - a type other than `subtotal`, `discount`, `fulfillment`, `tax`, `fee` and
   `total` (compared without case), and a type given twice.
 
 The total must equal the sum of its parts exactly; there is no tolerance.
 A route whose requests carry no totals (because the server works them out)
 must be left out of `verifyPaths`, or every request to it is refused.
+
+## What each amount is checked against
+
+Every non-zero component is worked out again from its basis, by the same
+rules as the Python package. One that disagrees is `FAILED`; one with no basis
+the guard can check is `UNVERIFIABLE`. Both are refused.
+
+| Component | Basis |
+|-----------|-------|
+| `tax` | `tax_rate` × the tax base, and/or `tax_lines` / `tax_breakdown`: `[{ rate, amount }]`, each at its rate, adding up to the tax |
+| tax base | `tax_basis`: exactly `"subtotal"`, `"subtotal_after_discount"` or `"subtotal_after_discount_plus_fulfillment"`; may be left out only when discount, fulfillment and fee are all zero |
+| `discount` | `discount_rate` × subtotal, and/or `discounts.applied: [{ amount }]` adding up; never more than the subtotal |
+| `fee` | `fees: [{ amount }]` adding up |
+| `fulfillment` | `shipping: [{ amount }]` adding up |
+
+Rates are fractions from 0 to 1 (`0.0825` is 8.25%). Computed amounts round
+half up to the currency's minor units. `discount_code`, `fee_type`,
+`shipping_address` and similar fields prove nothing on their own.
 
 ## Which requests are verified
 
@@ -110,6 +130,7 @@ const { verifyCheckoutLocally } = require('qwed-ucp');
 
 const result = verifyCheckoutLocally({
   currency: 'USD',
+  tax_rate: 0.0825,
   totals: [
     { type: 'subtotal', amount: 100.00 },
     { type: 'tax', amount: 8.25 },
@@ -118,6 +139,7 @@ const result = verifyCheckoutLocally({
 });
 
 console.log(result.verified); // true
+console.log(result.status);   // 'VERIFIED'; 'FAILED' with tax 8.00, 'UNVERIFIABLE' without tax_rate
 ```
 
 ## Links

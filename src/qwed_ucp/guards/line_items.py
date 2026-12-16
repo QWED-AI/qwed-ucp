@@ -8,7 +8,7 @@ Validates that:
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from qwed_ucp.guards._money import (
     DEFAULT_MINOR_UNITS,
@@ -35,6 +35,15 @@ class LineItemsGuardResult:
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
 
 
+class _Line(NamedTuple):
+    """One line item's rounded total (None when it cannot be added) and problems."""
+
+    total: Decimal | None = None
+    detail: dict | None = None
+    errors: tuple[str, ...] = ()
+    unproven: str | None = None
+
+
 class LineItemsGuard:
     """
     Verify line item calculations.
@@ -49,7 +58,8 @@ class LineItemsGuard:
     ISO 4217 minor units (2 decimal places when no currency is given). A
     stated line total may be that rounded amount or the exact product. The
     subtotal must fit the minor units and equal the sum of the rounded lines
-    exactly; it is never rounded before the comparison.
+    exactly; it is never rounded before the comparison. A line with no price
+    makes the result UNVERIFIABLE, and a subtotal given twice is refused.
     """
     
     def verify(self, checkout: dict[str, Any]) -> LineItemsGuardResult:
@@ -69,6 +79,13 @@ class LineItemsGuard:
                 verified=True,
                 details={"message": "No line items to verify", "count": 0}
             )
+
+        if not isinstance(line_items, list):
+            return LineItemsGuardResult(
+                verified=False,
+                error="line_items must be a list",
+                details={"type": type(line_items).__name__}
+            )
         
         currency = checkout.get("currency")
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
@@ -81,83 +98,21 @@ class LineItemsGuard:
             )
         
         errors = []
+        unproven = []
         calculated_subtotal = Decimal("0")
         item_details = []
-        
+
         for i, item in enumerate(line_items):
-            item_id = item.get("id", f"item-{i}")
-            quantity = item.get("quantity")
-            
-            # Get price from item or nested item object
-            price = item.get("price")
-            if price is None and "item" in item:
-                price = item["item"].get("price")
-            
-            # Validate quantity
-            if quantity is not None:
-                if not isinstance(quantity, int) or quantity < 1:
-                    errors.append(f"Item {item_id}: quantity must be positive integer, got {quantity}")
-                    continue
-            else:
-                quantity = 1  # Default to 1 if not specified
-            
-            # Validate price
-            if price is not None:
-                price_decimal = to_amount(price)
-                if price_decimal is None:
-                    errors.append(f"Item {item_id}: invalid price format ({price})")
-                    continue
-                if price_decimal < 0:
-                    errors.append(f"Item {item_id}: price cannot be negative ({price})")
-                    continue
-                
-                # Calculate line total
-                exact_total = exact_mul(price_decimal, Decimal(quantity))
-                line_total = round_money(exact_total, units)
-                calculated_subtotal = exact_sum(calculated_subtotal, line_total)
-                
-                # Check against provided line_total if available
-                provided_total = item.get("total") or item.get("line_total")
-                if provided_total is not None:
-                    provided_decimal = to_amount(provided_total)
-                    if provided_decimal is None:
-                        errors.append(f"Item {item_id}: invalid line_total format ({provided_total})")
-                    elif provided_decimal not in (line_total, exact_total):
-                        errors.append(
-                            f"Item {item_id}: {price} × {quantity} = {line_total}, "
-                            f"but line_total shows {provided_total}"
-                        )
-                
-                item_details.append({
-                    "id": item_id,
-                    "price": float(price_decimal),
-                    "quantity": quantity,
-                    "calculated_total": float(line_total)
-                })
-        
-        # Check subtotal if available
-        totals = checkout.get("totals", [])
-        subtotal_entry = next(
-            (t for t in totals if t.get("type") == "subtotal"), 
-            None
-        )
-        
-        if subtotal_entry is not None:
-            provided_subtotal = to_amount(subtotal_entry.get("amount"))
-            
-            if provided_subtotal is None:
-                errors.append(f"Subtotal is not a finite number: {subtotal_entry.get('amount')!r}")
-            elif not fits_minor_units(provided_subtotal, units):
-                errors.append(
-                    f"Subtotal {subtotal_entry.get('amount')} has more decimal places "
-                    f"than the currency allows ({units})"
-                )
-            elif calculated_subtotal != provided_subtotal:
-                errors.append(
-                    f"Subtotal mismatch: sum of line items = {calculated_subtotal}, "
-                    f"but subtotal shows {provided_subtotal}"
-                )
-        
+            line = self._check_line(i, item, units)
+            errors.extend(line.errors)
+            if line.unproven:
+                unproven.append(line.unproven)
+            if line.total is not None:
+                calculated_subtotal = exact_sum(calculated_subtotal, line.total)
+                item_details.append(line.detail)
+
+        errors.extend(self._subtotal_errors(checkout, calculated_subtotal, units, skip_sum=bool(unproven)))
+
         if errors:
             return LineItemsGuardResult(
                 verified=False,
@@ -166,6 +121,18 @@ class LineItemsGuard:
                     "errors": errors,
                     "item_count": len(line_items),
                     "calculated_subtotal": float(calculated_subtotal),
+                    "items": item_details
+                }
+            )
+
+        if unproven:
+            return LineItemsGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error="; ".join(unproven),
+                details={
+                    "errors": unproven,
+                    "item_count": len(line_items),
                     "items": item_details
                 }
             )
@@ -178,6 +145,90 @@ class LineItemsGuard:
                 "items": item_details
             }
         )
+
+    def _check_line(self, index: int, item: object, units: int) -> _Line:
+        """One line: price ? quantity rounded half up, against its stated total."""
+        if not isinstance(item, dict):
+            return _Line(errors=(f"Item {index}: not an object",))
+        item_id = item.get("id", f"item-{index}")
+
+        # Get price from item or nested item object
+        price = item.get("price")
+        if price is None and isinstance(item.get("item"), dict):
+            price = item["item"].get("price")
+
+        quantity = item.get("quantity")
+        if quantity is None:
+            quantity = 1  # Default to 1 if not specified
+        elif type(quantity) is not int or quantity < 1:
+            return _Line(errors=(f"Item {item_id}: quantity must be positive integer, got {quantity}",))
+
+        # A line with no price cannot be added into the subtotal.
+        if price is None:
+            return _Line(unproven=f"Item {item_id}: no price, so the subtotal cannot be checked")
+
+        price_decimal = to_amount(price)
+        if price_decimal is None:
+            return _Line(errors=(f"Item {item_id}: invalid price format ({price})",))
+        if price_decimal < 0:
+            return _Line(errors=(f"Item {item_id}: price cannot be negative ({price})",))
+
+        exact_total = exact_mul(price_decimal, Decimal(quantity))
+        line_total = round_money(exact_total, units)
+        detail = {
+            "id": item_id,
+            "price": float(price_decimal),
+            "quantity": quantity,
+            "calculated_total": float(line_total)
+        }
+
+        # Check against provided line_total if available
+        provided_total = item.get("total")
+        if provided_total is None:
+            provided_total = item.get("line_total")
+        errors = []
+        if provided_total is not None:
+            provided_decimal = to_amount(provided_total)
+            if provided_decimal is None:
+                errors.append(f"Item {item_id}: invalid line_total format ({provided_total})")
+            elif provided_decimal not in (line_total, exact_total):
+                errors.append(
+                    f"Item {item_id}: {price} ? {quantity} = {line_total}, "
+                    f"but line_total shows {provided_total}"
+                )
+        return _Line(total=line_total, detail=detail, errors=tuple(errors))
+
+    def _subtotal_errors(
+        self, checkout: dict[str, Any], calculated_subtotal: Decimal, units: int, skip_sum: bool
+    ) -> list[str]:
+        """The subtotal must be given once and equal the lines exactly.
+
+        The type is compared without case, as the Money Guard reads it, so
+        "SUBTOTAL" cannot skip this check. With a line that has no price
+        (skip_sum) the sum is not compared.
+        """
+        totals = checkout.get("totals", [])
+        subtotal_entries = [
+            t for t in (totals if isinstance(totals, list) else [])
+            if isinstance(t, dict) and isinstance(t.get("type"), str) and t["type"].lower() == "subtotal"
+        ]
+        if len(subtotal_entries) > 1:
+            return ["Subtotal appears more than once in totals"]
+        if not subtotal_entries or skip_sum:
+            return []
+
+        stated = subtotal_entries[0].get("amount")
+        provided_subtotal = to_amount(stated)
+        if provided_subtotal is None:
+            return [f"Subtotal is not a finite number: {stated!r}"]
+        if not fits_minor_units(provided_subtotal, units):
+            return [f"Subtotal {stated} has more decimal places than the currency allows ({units})"]
+        if calculated_subtotal != provided_subtotal:
+            return [
+                f"Subtotal mismatch: sum of line items = {calculated_subtotal}, "
+                f"but subtotal shows {provided_subtotal}"
+            ]
+        return []
     
     def verify_item(
         self, 

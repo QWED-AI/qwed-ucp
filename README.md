@@ -32,14 +32,17 @@
 AI agents (Gemini, ChatGPT, Claude) now generate e-commerce checkouts directly —
 cart totals, tax, discounts, refunds, fees. These agents hallucinate on math:
 
-| Scenario | LLM Output | Correct |
-|----------|------------|---------|
-| 10% off $99.99 | "$10.00 discount" | $9.999 → $10.00 ✅ |
-| 8.25% tax on $100 | "$8.00 tax" | $8.25 ❌ |
-| $50 + $30 + $20 cart | "$110.00 total" | $100.00 ❌ |
-| Discount applied after tax | Wrong order | Math error ❌ |
+| Scenario | LLM Output | Correct | Caught when the checkout carries |
+|----------|------------|---------|----------------------------------|
+| 8.25% tax on $100 | "$8.00 tax" | $8.25 | `"tax_rate": 0.0825` |
+| 10% off $99.99 | "$9.00 discount" | $10.00 | `"discount_rate": 0.10` |
+| $50 + $30 + $20 cart | "$110.00 subtotal" | $100.00 | `line_items` with prices |
+| 8.25% tax after $10 off $100 | tax on $100 ($8.25) | tax on $90 ($7.43) | `"tax_basis": "subtotal_after_discount"` |
 
-QWED-UCP blocks these errors **before they reach a payment processor**.
+QWED-UCP blocks these errors **before they reach a payment processor**. It
+works every amount out again from its basis: a tax, discount, fee or shipping
+amount with no basis it can check is `UNVERIFIABLE`, never `VERIFIED`. See
+[What each amount is checked against](#what-each-amount-is-checked-against).
 
 ---
 
@@ -88,22 +91,22 @@ QWED-UCP blocks these errors **before they reach a payment processor**.
 ## 🛡️ The Guards
 
 QWED-UCP ships **10 verification guards**. `UCPVerifier.verify_checkout()` runs
-the 3 **core guards** as a fail-closed pipeline; the remaining 7 guards are
+the 4 **core guards** as a fail-closed pipeline; the remaining 6 guards are
 available as standalone classes for manual or middleware use.
 
 ### Core Guards (run by `verify_checkout()`)
 
 | Guard | Engine | What It Verifies |
 |-------|--------|------------------|
-| **Money Guard** | Decimal | Cart totals against UCP formula: `Total = Subtotal - Discount + Fulfillment + Tax + Fee` |
+| **Money Guard** | Decimal | Cart totals against UCP formula: `Total = Subtotal - Discount + Fulfillment + Tax + Fee`, with each component worked out again from its basis |
 | **State Guard** | Manual state logic | Checkout state machine (draft → ready → complete), rejects illegal transitions |
 | **Structure Guard** | JSON Schema | UCP schema compliance (v1.0) |
+| **Line Items Guard** | Decimal | Item quantity × price = line total, and the line items add up to the subtotal |
 
 ### Standalone Guards
 
 | Guard | Engine | What It Verifies |
 |-------|--------|------------------|
-| **Line Item Guard** | Decimal | Item quantity × price = line total |
 | **Discount Guard** | Decimal | Percentage and fixed discount calculations |
 | **Currency Guard** | Decimal | ISO 4217 codes and minor units (JPY 0, USD 2, KWD 3), conversions |
 | **Refund Guard** | Decimal | Full/partial refund amounts, tax reversals |
@@ -130,6 +133,8 @@ verifier = UCPVerifier()
 
 checkout = {
     "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [{"id": "li-1", "quantity": 1, "price": 100.00}],
     "totals": [
         {"type": "subtotal", "amount": 100.00},
         {"type": "tax", "amount": 8.25},
@@ -147,7 +152,40 @@ else:
 ```
 
 `verify_checkout()` is always a **full fail-closed trust verdict**: it returns
-`verified=True` only when Money Guard, State Guard, and Structure Guard all pass.
+`verified=True` only when Money Guard, State Guard, Structure Guard and Line
+Items Guard all pass. With `"tax": 8.00` the same checkout is `FAILED`
+(8.25% of 100 is 8.25); without `tax_rate` it is `UNVERIFIABLE`.
+
+### What each amount is checked against
+
+Every non-zero component is worked out again from its basis. A component that
+disagrees with its basis is `FAILED`; one with no basis the Money Guard can
+check is `UNVERIFIABLE`. A basis given for a component is checked even when
+the component is zero or missing, so a rate cannot be paired with an
+under-claimed amount.
+
+| Component | Basis | Checked as |
+|-----------|-------|------------|
+| `tax` | `tax_rate` | tax = rate × tax base |
+| `tax` | `tax_lines` or `tax_breakdown`: `[{"rate", "amount"}, ...]` | each amount = its rate × tax base; amounts add up to the tax |
+| tax base | `tax_basis`: `"subtotal"`, `"subtotal_after_discount"` or `"subtotal_after_discount_plus_fulfillment"` | names the amount tax is charged on; the amount itself comes from `totals`. Only these exact spellings are accepted. Without `tax_basis` the base is the subtotal, but only when discount, fulfillment and fee are all zero |
+| `discount` | `discount_rate` | discount = rate × subtotal |
+| `discount` | `discounts.applied`: `[{"amount"}, ...]` | amounts add up to the discount |
+| `fee` | `fees`: `[{"amount"}, ...]` or one `{"amount"}` | amounts add up to the fee |
+| `fulfillment` | `shipping`: `[{"amount"}, ...]` or one `{"amount"}` | amounts add up to the fulfillment amount |
+| `subtotal` | `line_items` | price × quantity per line, lines add up to the subtotal |
+
+- Rates are fractions from 0 to 1: `0.0825` is 8.25%, `0.10` is 10%. `10`,
+  `"8.25%"`, `"yes"`, a negative rate or a rate over 1 is `UNVERIFIABLE`.
+- Computed amounts round half up to the currency's minor units (USD 2, JPY 0,
+  KWD 3).
+- A discount may never exceed the subtotal, and no amount may be negative.
+- Fields that describe a component without an amount (`discount_code`,
+  `fee_type`, `shipping_address`, `fulfillment_method`, `delivery`,
+  `tax_details` and the like) prove nothing on their own.
+- Itemised lists (`fees`, `shipping`, `discounts.applied`) prove that the
+  component adds up, not that each listed amount is the right price, in the
+  same way `line_items` proves the subtotal from the prices it is given.
 
 ### Verify Totals Only
 
@@ -240,7 +278,7 @@ The middleware:
   `verify_paths` if that is too wide.
 - Returns `422 Unprocessable Entity` on verification failure
 - Sets headers `X-QWED-Verified`, `X-QWED-Guards-Passed`, `X-QWED-Error`
-- Runs core guards (Money, State, Schema) plus optional advanced guards
+- Runs core guards (Money, State, Schema, Line Items) plus optional advanced guards
 - **Always fail-closed** on empty body, malformed JSON, or non-dict payload
 
 Configuration:
@@ -249,7 +287,7 @@ Configuration:
 app.add_middleware(QWEDUCPMiddleware,
     block_on_failure=True,       # Block on verification failure (default)
     include_details=True,        # Include guard details in error response
-    use_advanced_guards=True,    # Also run Line Items, Discount, Currency guards
+    use_advanced_guards=True,    # Also run Discount and Currency guards
     verify_paths=["/checkout"],  # Override default path list
     verify_methods=["POST"],     # Override default method list
 )
@@ -305,6 +343,12 @@ app.post('/checkout', (req, res) => {
 
 See [`examples/express_server.js`](examples/express_server.js) for a complete
 example with rate limiting and security hardening.
+
+The Express Money and Line Items guards apply the same basis rules as the
+Python guards, and reach the same verdict on every case in
+[`tests/fixtures/basis_parity.json`](tests/fixtures/basis_parity.json). Each
+guard result, and the result of `verifyCheckoutLocally()`, carries a `status`
+of `VERIFIED`, `FAILED` or `UNVERIFIABLE`.
 
 ### Stripe
 
@@ -518,7 +562,38 @@ containing PII, PCI-DSS compliant environments.
 
 ## 🗺️ Roadmap
 
-### v0.5.0 (Current)
+### v0.6.0 (Current)
+
+> **Behaviour change.** Some checkouts that verified in 0.5.0 are now
+> `UNVERIFIABLE` (a basis field that cannot be checked) or `FAILED` (an amount
+> that disagrees with its basis). See
+> [What each amount is checked against](#what-each-amount-is-checked-against)
+> for the basis each component needs.
+
+- [x] Every amount is worked out again from its basis; a basis field that is
+      merely present no longer verifies anything (GHSA-g77m):
+  - tax = `tax_rate` × the base named by `tax_basis` (exact names only), and
+    `tax_lines` / `tax_breakdown` lines each at their rate and adding up
+  - discount = `discount_rate` × subtotal (a fraction, `0.10`), or
+    `discounts.applied` adding up; never more than the subtotal
+  - fee and fulfillment add up to their itemised `fees` and `shipping`
+  - a rate that is not a number from 0 to 1 (`"yes"`, `10`, NaN) is
+    `UNVERIFIABLE`; `discount_code`, `fee_type`, `shipping_address` and the
+    like prove nothing on their own
+- [x] `verify_checkout()` runs the Line Items Guard as a fourth core guard:
+      the subtotal must equal the line items, and the attestation signs only
+      a checkout that passes it
+- [x] Line Items Guard reads `SUBTOTAL` without case, refuses a subtotal given
+      twice, and is `UNVERIFIABLE` for a line with no price
+- [x] Money Guard refuses a total type given twice, a missing amount and a
+      negative amount
+- [x] Express Money and Line Items guards apply the same rules in exact
+      decimal arithmetic (the line items no longer use floats with a 0.01
+      tolerance); verdicts match the Python guards case for case
+- [x] Property tests (Hypothesis) for tax, discount, tax lines, itemised
+      amounts and line items
+
+### v0.5.0
 - [x] Express middleware Money guard fails closed: a checkout with no totals,
       no subtotal or total, an amount that is neither a finite number nor
       plain decimal text, or an unknown or repeated type is refused, and the
@@ -607,7 +682,9 @@ Yes. Amounts are Python `Decimal`s, so there are no `0.1 + 0.2 = 0.3000000000000
 
 `Total = Subtotal - Discount + Fulfillment + Tax + Fee`
 
-QWED-UCP's Money Guard verifies AI outputs against this formula exactly.
+QWED-UCP's Money Guard verifies AI outputs against this formula exactly, and
+works each of discount, fulfillment, tax and fee out again from its basis
+(see [What each amount is checked against](#what-each-amount-is-checked-against)).
 </details>
 
 <details>

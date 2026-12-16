@@ -253,7 +253,7 @@ class TestAttestationSignsOnlyVerifiedCheckouts:
         payload = jwt.decode(signed.token, SECRET, algorithms=["HS256"])
         assert payload["verified"] is True
         assert payload["status"] == "VERIFIED"
-        assert payload["guards_passed"] == ["Money Guard", "State Guard", "Structure Guard"]
+        assert payload["guards_passed"] == ["Money Guard", "State Guard", "Structure Guard", "Line Items Guard"]
         assert payload["errors"] == []
 
     def test_verifier_failure_is_not_signed(self):

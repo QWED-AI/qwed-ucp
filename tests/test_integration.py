@@ -104,12 +104,21 @@ def create_checkout(items: list[tuple[str, int]],
     # Calculate total
     total = subtotal - discount_amount + shipping_amount + tax_amount
     
+    discount_basis = {}
+    if discount and discount in DISCOUNTS:
+        if DISCOUNTS[discount]["type"] == "percentage":
+            discount_basis = {"discount_rate": DISCOUNTS[discount]["value"] / 100}
+        else:
+            discount_basis = {"discounts": {"codes": [discount],
+                                            "applied": [{"code": discount, "amount": float(discount_amount)}]}}
+
     return {
         "currency": "USD",
         "status": status,
         "tax_rate": float(TAX_RATE),
-        "fulfillment_method": shipping,
-        **({"discount_code": discount} if discount else {}),
+        "tax_basis": "subtotal_after_discount",
+        "shipping": [{"id": shipping, "amount": float(shipping_amount)}],
+        **discount_basis,
         "totals": [
             {"type": "subtotal", "amount": float(subtotal)},
             {"type": "discount", "amount": float(discount_amount)},
@@ -347,14 +356,10 @@ class TestFullVerificationChain:
         # This checkout should be safe to process
         assert result.verified is True
         
-        # All 3 guards pass
-        money_guard = next(g for g in result.guards if g.guard_name == "Money Guard")
-        state_guard = next(g for g in result.guards if g.guard_name == "State Guard")
-        schema_guard = next(g for g in result.guards if g.guard_name == "Structure Guard")
-        
-        assert money_guard.verified is True
-        assert state_guard.verified is True
-        assert schema_guard.verified is True
+        # All 4 guards pass
+        assert [g.guard_name for g in result.guards] == [
+            "Money Guard", "State Guard", "Structure Guard", "Line Items Guard"]
+        assert all(g.verified for g in result.guards)
 
 
 class TestVerifierFailClosedModes:

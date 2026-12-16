@@ -2,8 +2,13 @@
  * TypeScript definitions for qwed-ucp
  */
 
+/** A guard's verdict, named as the Python TrustStatus values. */
+export type TrustStatus = 'VERIFIED' | 'FAILED' | 'UNVERIFIABLE';
+
 export interface VerificationResult {
     verified: boolean;
+    /** The most severe guard verdict */
+    status: TrustStatus;
     guardsPassed: number;
     guardsFailed: number;
     details: GuardResult[];
@@ -13,6 +18,13 @@ export interface VerificationResult {
 export interface GuardResult {
     guard: string;
     verified: boolean;
+    status: TrustStatus;
+    error: string | null;
+}
+
+export interface GuardVerdict {
+    verified: boolean;
+    status: TrustStatus;
     error: string | null;
 }
 
@@ -38,25 +50,52 @@ export interface MiddlewareOptions {
     onFailed?: (result: VerificationResult, req: any) => void;
 }
 
+/** A finite number, or plain ASCII decimal text such as "8.25". */
+export type Amount = number | string;
+
+/** A fraction from 0 to 1: 0.0825 is 8.25%. */
+export type Rate = number | string;
+
+export interface ItemisedAmount {
+    amount: Amount;
+    [key: string]: unknown;
+}
+
 export interface Checkout {
     currency?: string;
     status?: string;
     totals?: Total[];
     line_items?: LineItem[];
     order?: any;
+    /** tax = tax_rate x the tax base */
+    tax_rate?: Rate;
+    /** Each line's amount = its rate x the tax base; the amounts add up to the tax */
+    tax_lines?: { rate: Rate; amount: Amount }[];
+    tax_breakdown?: { rate: Rate; amount: Amount }[];
+    /** The amount tax is charged on; exact spelling only */
+    tax_basis?: 'subtotal' | 'subtotal_after_discount' | 'subtotal_after_discount_plus_fulfillment';
+    /** discount = discount_rate x subtotal */
+    discount_rate?: Rate;
+    discounts?: { codes?: string[]; applied?: ItemisedAmount[] };
+    /** Itemised fees, adding up to the fee total */
+    fees?: ItemisedAmount[] | ItemisedAmount;
+    /** Itemised shipping, adding up to the fulfillment total */
+    shipping?: ItemisedAmount[] | ItemisedAmount;
 }
 
 export interface Total {
     type: 'subtotal' | 'tax' | 'discount' | 'fulfillment' | 'fee' | 'total';
-    amount: number;
+    amount: Amount;
 }
 
 export interface LineItem {
     id: string;
     quantity?: number;
-    price?: number;
+    price?: Amount;
+    total?: Amount;
+    line_total?: Amount;
     item?: {
-        price?: number;
+        price?: Amount;
     };
 }
 
@@ -73,22 +112,22 @@ export function verifyCheckoutLocally(checkout: Checkout): VerificationResult;
 /**
  * Verify currency is valid ISO 4217
  */
-export function verifyCurrency(checkout: Checkout): { verified: boolean; error: string | null };
+export function verifyCurrency(checkout: Checkout): GuardVerdict;
 
 /**
  * Verify totals add up correctly
  */
-export function verifyTotalsMath(checkout: Checkout): { verified: boolean; error: string | null };
+export function verifyTotalsMath(checkout: Checkout): GuardVerdict;
 
 /**
  * Verify checkout state is valid
  */
-export function verifyState(checkout: Checkout): { verified: boolean; error: string | null };
+export function verifyState(checkout: Checkout): GuardVerdict;
 
 /**
  * Verify line items calculate correctly
  */
-export function verifyLineItems(checkout: Checkout): { verified: boolean; error: string | null };
+export function verifyLineItems(checkout: Checkout): GuardVerdict;
 
 /**
  * Alias for createQWEDUCPMiddleware

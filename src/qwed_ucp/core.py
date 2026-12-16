@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+from qwed_ucp.guards.line_items import LineItemsGuard
 from qwed_ucp.guards.money import MoneyGuard
 from qwed_ucp.guards.schema import SchemaGuard
 from qwed_ucp.guards.state import StateGuard
@@ -48,15 +49,20 @@ class UCPVerifier:
     """
     Verify UCP (Universal Commerce Protocol) transactions using QWED engines.
     
-    Implements 3 verification guards:
-    1. Money Guard - Verifies math calculations (cart totals, tax, discounts)
+    Implements 4 verification guards:
+    1. Money Guard - Verifies math calculations (cart totals, tax, discounts),
+       working each component out again from its basis
     2. State Guard - Verifies checkout state machine logic
     3. Structure Guard - Verifies UCP schema compliance
+    4. Line Items Guard - Verifies price × quantity and that the line items
+       add up to the subtotal
     
     Example:
         >>> verifier = UCPVerifier()
         >>> checkout = {
         ...     "currency": "USD",
+        ...     "tax_rate": 0.0825,
+        ...     "line_items": [{"id": "li-1", "quantity": 1, "price": 100.00}],
         ...     "totals": [
         ...         {"type": "subtotal", "amount": 100.00},
         ...         {"type": "tax", "amount": 8.25},
@@ -82,6 +88,7 @@ class UCPVerifier:
         self.money_guard = MoneyGuard()
         self.state_guard = StateGuard()
         self.schema_guard = SchemaGuard()
+        self.line_items_guard = LineItemsGuard()
     
     def verify_checkout(self, checkout: dict[str, Any]) -> UCPVerificationResult:
         """
@@ -106,6 +113,9 @@ class UCPVerifier:
         # Guard 3: Structure Guard (Schema validation)
         structure_result = self._run_structure_guard(checkout)
         guards_results.append(structure_result)
+
+        # Guard 4: Line Items Guard (subtotal against the line items)
+        guards_results.append(self._run_guard("Line Items Guard", self.line_items_guard, checkout))
         
         # Determine overall result.
         # Final trust-boundary verification is always fail-closed: all mandatory
