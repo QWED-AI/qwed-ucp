@@ -569,9 +569,18 @@ containing PII, PCI-DSS compliant environments.
 > that disagrees with its basis). See
 > [What each amount is checked against](#what-each-amount-is-checked-against)
 > for the basis each component needs.
+>
+> Upgrading: send `tax_rate` (a fraction) or, for tax split by rate,
+> `tax_lines` / `tax_breakdown` instead (each basis given is checked, and
+> lines rounded one by one need not equal the total rate rounded once); send
+> `tax_basis` when the checkout also has a discount, fulfillment or fee; send
+> `discount_rate` or
+> `discounts.applied` for a discount, `fees` for a fee and `shipping` for a
+> fulfillment amount; give every line item a price. Fields such as
+> `discount_code` or `fee_type` alone are no longer enough.
 
 - [x] Every amount is worked out again from its basis; a basis field that is
-      merely present no longer verifies anything (GHSA-g77m):
+      merely present no longer verifies anything (GHSA-g77m-w2x6-53mh):
   - tax = `tax_rate` × the base named by `tax_basis` (exact names only), and
     `tax_lines` / `tax_breakdown` lines each at their rate and adding up
   - discount = `discount_rate` × subtotal (a fraction, `0.10`), or
@@ -582,14 +591,20 @@ containing PII, PCI-DSS compliant environments.
     like prove nothing on their own
 - [x] `verify_checkout()` runs the Line Items Guard as a fourth core guard:
       the subtotal must equal the line items, and the attestation signs only
-      a checkout that passes it
+      a checkout that passes it. The FastAPI middleware therefore runs it
+      even with `use_advanced_guards=False`, which no longer turns it off
 - [x] Line Items Guard reads `SUBTOTAL` without case, refuses a subtotal given
       twice, and is `UNVERIFIABLE` for a line with no price
 - [x] Money Guard refuses a total type given twice, a missing amount and a
       negative amount
 - [x] Express Money and Line Items guards apply the same rules in exact
       decimal arithmetic (the line items no longer use floats with a 0.01
-      tolerance); verdicts match the Python guards case for case
+      tolerance); verdicts match the Python guards case for case, and every
+      guard result and `verifyCheckoutLocally()` carry a `status`
+      (`VERIFIED`, `FAILED` or `UNVERIFIABLE`). As in Python, the Express
+      middleware now refuses a currency code it does not know, an amount
+      finer than the currency allows (`1.005` USD), a negative amount, and a
+      line item with no price (0.5.0 read a missing price as 0)
 - [x] Property tests (Hypothesis) for tax, discount, tax lines, itemised
       amounts and line items
 
