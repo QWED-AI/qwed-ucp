@@ -570,8 +570,11 @@ containing PII, PCI-DSS compliant environments.
 > [What each amount is checked against](#what-each-amount-is-checked-against)
 > for the basis each component needs.
 >
-> Upgrading: send `tax_rate` (a fraction), and `tax_basis` when the checkout
-> also has a discount, fulfillment or fee; send `discount_rate` or
+> Upgrading: send `tax_rate` (a fraction) or, for tax split by rate,
+> `tax_lines` / `tax_breakdown` instead (each basis given is checked, and
+> lines rounded one by one need not equal the total rate rounded once); send
+> `tax_basis` when the checkout also has a discount, fulfillment or fee; send
+> `discount_rate` or
 > `discounts.applied` for a discount, `fees` for a fee and `shipping` for a
 > fulfillment amount; give every line item a price. Fields such as
 > `discount_code` or `fee_type` alone are no longer enough.
