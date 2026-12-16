@@ -47,9 +47,9 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
 
       - name: Remove the checkout token before the build
-        # The Action's Dockerfile copies the whole checkout (COPY . /app),
-        # .git included, so a persisted token would be copied into the
-        # image (as in the docker job below). Fails if any credential is left.
+        # .dockerignore keeps .git out of the Action's image; the token is
+        # removed as well, as in the docker job below, so a change to
+        # .dockerignore cannot copy it in. Fails if any credential is left.
         run: |
           set -euo pipefail
           git config --local --unset-all 'http.https://github.com/.extraheader' || true
@@ -167,8 +167,8 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
 
       - name: Remove the checkout token before the build
-        # The Dockerfile copies the whole checkout (COPY . /app), .git
-        # included, so a persisted token would be copied into the image.
+        # .dockerignore keeps .git out of the image; the token is removed as
+        # well, so a change to .dockerignore cannot copy it in.
         # (persist-credentials: false cannot be used here: checkout then runs
         # `git submodule foreach`, which fails on the ucp-samples gitlink that
         # has no .gitmodules entry.) Fails if any credential is left.
@@ -199,10 +199,22 @@ jobs:
           docker run --rm --entrypoint "${cmd[0]}" qwed-ucp:ci "${cmd[@]:1}"
           docker run --rm --entrypoint /app/.venv/bin/python qwed-ucp:ci -c "import sys; print(sys.version)"
 
-      - name: Run the tests on the image's Python
-        # Adds the locked dev extra inside a throwaway container (the image
-        # itself ships without it), wheel-only as in the test job.
+      - name: The image holds no tests, .git or samples
+        # .dockerignore keeps the image to the package, its lock and the
+        # entrypoint (#42); this fails if any of these come back.
         run: >-
           docker run --rm --entrypoint sh qwed-ucp:ci -c
+          'for p in tests .git ucp-samples middleware; do
+          if [ -e "/app/$p" ]; then echo "::error::/app/$p is in the image"; exit 1; fi; done'
+
+      - name: Run the tests on the image's Python
+        # Adds the locked dev extra inside a throwaway container (the image
+        # itself ships without it), wheel-only as in the test job. The tests
+        # are not in the image: tests/ and middleware/ (the licence copies a
+        # test compares) are mounted read-only.
+        run: >-
+          docker run --rm
+          -v "$PWD/tests:/app/tests:ro" -v "$PWD/middleware:/app/middleware:ro"
+          --entrypoint sh qwed-ucp:ci -c
           "uv sync --locked --no-build --no-install-project --extra dev
           && PYTHONPATH=src .venv/bin/python -m pytest tests/ -q -p no:cacheprovider"
