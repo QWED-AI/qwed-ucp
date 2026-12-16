@@ -388,10 +388,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: QWED-AI/qwed-ucp@v1
+      - uses: QWED-AI/qwed-ucp@v0.6.0
         with:
-          test-script: tests/verify_checkouts.py
+          transaction-file: tests/checkouts.json
 ```
+
+`transaction-file` is a path inside the repository to a JSON file. The file holds
+one UCP checkout object, or a list of them:
+
+```json
+[
+  {
+    "id": "order-1001",
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [{"id": "bouquet_roses", "quantity": 1, "price": 100.00}],
+    "totals": [
+      {"type": "subtotal", "amount": 100.00},
+      {"type": "tax", "amount": 8.25},
+      {"type": "total", "amount": 108.25}
+    ]
+  }
+]
+```
+
+The action runs every guard on each checkout. The step passes (exit code 0) when
+all of them verify. It fails (exit code 1) when any checkout is blocked, or when
+the file is missing, is not valid JSON, or is outside the repository. Each blocked
+checkout is listed with its reason in the job summary. `id` is optional and only
+labels the checkout in that output. An empty list (`[]`) also exits 0,
+because there is nothing to check, so make sure the file holds your checkouts.
 
 ---
 
