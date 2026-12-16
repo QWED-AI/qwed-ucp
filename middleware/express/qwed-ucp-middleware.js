@@ -483,7 +483,7 @@ const TAX_BASES = ['subtotal', 'subtotal_after_discount', 'subtotal_after_discou
 // disagrees is FAILED, one with no basis this guard can check is
 // UNVERIFIABLE. Rates are fractions from 0 to 1.
 function verifyTotalsMath(checkout) {
-    const read = readTotals(checkout && checkout.totals);
+    const read = readTotals(checkout?.totals);
     if (read.refusal) return read.refusal;
     const amounts = read.amounts;
 
@@ -546,13 +546,19 @@ function readTotals(totals) {
     return { amounts };
 }
 
+/** Code-point order, as Python's sorted(). */
+const byCodePoint = (a, b) => {
+    if (a === b) return 0;
+    return a < b ? -1 : 1;
+};
+
 /** Refuse amounts finer than the currency allows, or negative; null when none is. */
 function amountRefusal(amounts, units) {
-    const tooPrecise = [...amounts].filter(([, a]) => !fits(a, units)).map(([t]) => t).sort();
+    const tooPrecise = [...amounts].filter(([, a]) => !fits(a, units)).map(([t]) => t).sort(byCodePoint);
     if (tooPrecise.length) {
         return failed(`Amounts have more decimal places than the currency allows (${units}): ${tooPrecise.join(', ')}`);
     }
-    const negative = [...amounts].filter(([, a]) => a.coef < 0n).map(([t]) => t).sort();
+    const negative = [...amounts].filter(([, a]) => a.coef < 0n).map(([t]) => t).sort(byCodePoint);
     if (negative.length) {
         return failed(`Amounts cannot be negative: ${negative.join(', ')}`);
     }
