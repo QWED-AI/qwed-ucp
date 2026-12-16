@@ -591,7 +591,8 @@ containing PII, PCI-DSS compliant environments.
     like prove nothing on their own
 - [x] `verify_checkout()` runs the Line Items Guard as a fourth core guard:
       the subtotal must equal the line items, and the attestation signs only
-      a checkout that passes it
+      a checkout that passes it. The FastAPI middleware therefore runs it
+      even with `use_advanced_guards=False`, which no longer turns it off
 - [x] Line Items Guard reads `SUBTOTAL` without case, refuses a subtotal given
       twice, and is `UNVERIFIABLE` for a line with no price
 - [x] Money Guard refuses a total type given twice, a missing amount and a
@@ -600,7 +601,10 @@ containing PII, PCI-DSS compliant environments.
       decimal arithmetic (the line items no longer use floats with a 0.01
       tolerance); verdicts match the Python guards case for case, and every
       guard result and `verifyCheckoutLocally()` carry a `status`
-      (`VERIFIED`, `FAILED` or `UNVERIFIABLE`)
+      (`VERIFIED`, `FAILED` or `UNVERIFIABLE`). As in Python, the Express
+      middleware now refuses a currency code it does not know, an amount
+      finer than the currency allows (`1.005` USD), a negative amount, and a
+      line item with no price (0.5.0 read a missing price as 0)
 - [x] Property tests (Hypothesis) for tax, discount, tax lines, itemised
       amounts and line items
 
