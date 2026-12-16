@@ -388,7 +388,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: QWED-AI/qwed-ucp@v0.6.0
+      - uses: QWED-AI/qwed-ucp@v0.6.1
         with:
           transaction-file: tests/checkouts.json
 ```
@@ -591,7 +591,22 @@ containing PII, PCI-DSS compliant environments.
 
 ## 🗺️ Roadmap
 
-### v0.6.0 (Current)
+### v0.6.1 (Current)
+
+- [x] The GitHub Action fails closed on a file that verifies nothing: an
+      empty list (`[]`) now exits 1 instead of passing the step, and the job
+      summary says so (#74). Workflows pinned to `@v0.6.0` keep the old
+      behaviour until they move to `@v0.6.1`
+- [x] The Action writes its job summary as UTF-8, so a blocked checkout's
+      reason is no longer lost on a non-UTF-8 locale (#74)
+- [x] CI runs the repository's own Action on sample checkouts: verified
+      checkouts must pass, a wrong tax and an empty list must fail (#74)
+- [x] The Action's image holds only the package, its lock and the entrypoint
+      (`.dockerignore`): tests, `.git` and samples stay out (#42, #74)
+- [x] README: the GitHub Action example runs as written, and names the
+      checkouts file it reads (#73)
+
+### v0.6.0
 
 > **Behaviour change.** Some checkouts that verified in 0.5.0 are now
 > `UNVERIFIABLE` (a basis field that cannot be checked) or `FAILED` (an amount
