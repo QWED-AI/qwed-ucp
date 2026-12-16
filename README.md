@@ -419,8 +419,8 @@ step passes (exit code 0) when every checkout verifies. It fails (exit code 1) w
 the file is missing, is not valid JSON, or is outside the repository. Each blocked
 checkout is listed with its reason in the job summary. `id` is optional and only
 labels the checkout in that output. When given, it must be a string or a number:
-`null` or an object stops the run with an error (exit code 1). An empty list (`[]`) also exits 0,
-because there is nothing to check, so make sure the file holds your checkouts.
+`null` or an object stops the run with an error (exit code 1). An empty list (`[]`) fails
+the step too (exit code 1): a run that checks nothing is not a pass.
 
 ---
 

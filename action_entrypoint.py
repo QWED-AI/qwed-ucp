@@ -69,6 +69,14 @@ def main():
         print(f"❌ JSON Load Error: {e}")
         sys.exit(1)
 
+    # Nothing verified is not a pass: an empty list fails the step.
+    if not transactions:
+        print("❌ No transactions to verify: the file holds an empty list.")
+        with open(os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md'), 'a', encoding='utf-8') as f:
+            f.write("### 🛑 No transactions verified\n")
+            f.write("- The transaction file holds an empty list; nothing was checked.\n")
+        sys.exit(1)
+
     # 3. Verify
     verifier = UCPVerifier(strict_mode=True)
     failures = 0
@@ -90,7 +98,7 @@ def main():
             failures += 1
             
             # Write failure detail to GitHub Output
-            with open(os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md'), 'a') as f:
+            with open(os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md'), 'a', encoding='utf-8') as f:
                  f.write(f"### 🛑 Blocked Transaction: {txn_id}\n")
                  f.write(f"- **Reason:** {result.error}\n")
                  f.write(f"- **Guards:** {result}\n")
