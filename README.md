@@ -413,11 +413,13 @@ one UCP checkout object, or a list of them:
 ]
 ```
 
-The action runs every guard on each checkout. The step passes (exit code 0) when
-all of them verify. It fails (exit code 1) when any checkout is blocked, or when
+The action runs the four core guards (Money, State, Structure and Line Items) on
+each checkout, as `verify_checkout()` does; the standalone guards do not run. The
+step passes (exit code 0) when every checkout verifies. It fails (exit code 1) when any checkout is blocked, or when
 the file is missing, is not valid JSON, or is outside the repository. Each blocked
 checkout is listed with its reason in the job summary. `id` is optional and only
-labels the checkout in that output. An empty list (`[]`) also exits 0,
+labels the checkout in that output. When given, it must be a string or a number:
+`null` or an object stops the run with an error (exit code 1). An empty list (`[]`) also exits 0,
 because there is nothing to check, so make sure the file holds your checkouts.
 
 ---
