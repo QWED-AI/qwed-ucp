@@ -12,7 +12,7 @@ from typing import Any, Protocol, runtime_checkable
 
 import jwt
 
-from qwed_ucp.context import VerificationContext, context_matches, make_context
+from qwed_ucp.context import ReadingContext, context_matches, make_context
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 
@@ -231,7 +231,7 @@ class AttestationGuard:
         verifier: Any = None,
         consumed_registry: ConsumedAttestationRegistry | None = None,
         *,
-        context: VerificationContext | None = None,
+        context: ReadingContext | None = None,
         amount_format: str | None = None,
         spec_version: str | None = None,
         rounding_mode: str | None = None,
@@ -264,9 +264,9 @@ class AttestationGuard:
         if any(option is not None for option in options):
             self.context = make_context(
                 context, amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
-            if isinstance(verifier_context, VerificationContext) and verifier_context != self.context:
+            if isinstance(verifier_context, ReadingContext) and verifier_context != self.context:
                 raise ValueError("the verifier reads amounts in another context than the one given")
-        elif isinstance(verifier_context, VerificationContext):
+        elif isinstance(verifier_context, ReadingContext):
             self.context = verifier_context
         else:
             self.context = make_context()
@@ -480,7 +480,7 @@ class AttestationGuard:
             if not context_matches(payload.get("context"), self.context):
                 return AttestationResult(
                     verified=False,
-                    error="Invalid attestation context: the token was not issued for this verification "
+                    error="Invalid attestation context: the token was not issued for this reading "
                     f"context ({self.context.as_dict()})",
                     details=payload,
                 )

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from qwed_ucp.context import VerificationContext, make_context
+from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.guards.line_items import LineItemsGuard
 from qwed_ucp.guards.money import MoneyGuard
 from qwed_ucp.guards.schema import SchemaGuard
@@ -88,7 +88,7 @@ class UCPVerifier:
         self,
         strict_mode: bool = True,
         *,
-        context: VerificationContext | None = None,
+        context: ReadingContext | None = None,
         amount_format: str | None = None,
         spec_version: str | None = None,
         rounding_mode: str | None = None,

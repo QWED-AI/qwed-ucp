@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from qwed_ucp.context import VerificationContext, make_context
+from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.guards._money import MAX_SAFE_INTEGER
 from qwed_ucp.guards.state import UCP_STATUSES
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
@@ -150,7 +150,7 @@ class SchemaGuard:
     def __init__(
         self,
         schema: dict | None = None,
-        context: VerificationContext | None = None,
+        context: ReadingContext | None = None,
         *,
         amount_format: str | None = None,
         spec_version: str | None = None,

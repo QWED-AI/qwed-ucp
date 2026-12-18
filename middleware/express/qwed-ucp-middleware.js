@@ -298,7 +298,7 @@ function addGuardResult(result, name, guardResult) {
     });
 }
 
-// The verification context: how a checkout's amounts are read, as
+// The reading context: how a checkout's amounts are read, as
 // src/qwed_ucp/context.py. It comes from the integrator's options, never from
 // the checkout; an option with a value not listed here throws.
 const AMOUNT_FORMATS = ['minor', 'decimal'];
@@ -330,7 +330,7 @@ function makeContext(options) {
     });
 }
 
-/** The context as results record it, as the Python VerificationContext.as_dict(). */
+/** The context as results record it, as the Python ReadingContext.as_dict(). */
 function contextRecord(context) {
     return {
         amount_format: context.amountFormat,

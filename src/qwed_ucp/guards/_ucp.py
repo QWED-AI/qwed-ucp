@@ -28,7 +28,7 @@ import re
 from decimal import Decimal
 from typing import Any, NamedTuple
 
-from qwed_ucp.context import SPEC_VERSIONS, VerificationContext
+from qwed_ucp.context import SPEC_VERSIONS, ReadingContext
 from qwed_ucp.guards._money import (
     MAX_SAFE_INTEGER,
     exact_mul,
@@ -87,7 +87,7 @@ def _show(value: object) -> str:
 
 # --- version ---------------------------------------------------------------
 
-def version_finding(checkout: dict[str, Any], context: VerificationContext) -> Finding | None:
+def version_finding(checkout: dict[str, Any], context: ReadingContext) -> Finding | None:
     """Whether the payload's ``ucp.version`` can be read in this context.
 
     Minor format: an absent ``ucp`` or ``ucp.version`` means the configured
@@ -207,7 +207,7 @@ def sum_of(entries: list[Entry], total_type: str) -> int:
 
 # --- bases -----------------------------------------------------------------
 
-def _round(product: Decimal, context: VerificationContext) -> int:
+def _round(product: Decimal, context: ReadingContext) -> int:
     return int(round_money(product, 0, context.rounding_mode))
 
 
@@ -400,7 +400,7 @@ def _line_rollup(checkout: dict[str, Any]) -> tuple[_Rollup | None, list[Finding
 
 
 def check_discounts(checkout: dict[str, Any], subtotal: int, discount: int, items: int,
-                    context: VerificationContext) -> list[Finding]:
+                    context: ReadingContext) -> list[Finding]:
     """``discount`` and ``items_discount`` (as magnitudes) against their bases."""
     if discount + items > subtotal:
         return [failed("discount", f"discounts {discount + items} exceed the subtotal {subtotal}")]
@@ -481,7 +481,7 @@ def _tax_base(checkout: dict[str, Any], subtotal: int, discounts: int, fulfillme
 
 
 def check_tax(checkout: dict[str, Any], subtotal: int, discounts: int, fulfillment: int, fee: int,
-              tax: int, context: VerificationContext) -> list[Finding]:
+              tax: int, context: ReadingContext) -> list[Finding]:
     sources = [key for key in ("tax_rate", "tax_lines", "tax_breakdown") if _given(checkout, key)]
     if not sources:
         return [unverifiable("tax", f"tax {tax} has no tax_rate or tax_lines to check it against")] if tax else []
@@ -504,7 +504,7 @@ def check_tax(checkout: dict[str, Any], subtotal: int, discounts: int, fulfillme
 
 
 def _check_tax_lines(key: str, lines: object, base: int | None, tax: int,
-                     context: VerificationContext) -> list[Finding]:
+                     context: ReadingContext) -> list[Finding]:
     if not isinstance(lines, list):
         return [failed("tax", f"{key} must be a list of objects with a rate and an amount")]
     # Every line is checked, so a wrong line is reported even beside one
@@ -547,7 +547,7 @@ class MinorTotals(NamedTuple):
     details: dict[str, Any]
 
 
-def check_totals(checkout: dict[str, Any], context: VerificationContext,
+def check_totals(checkout: dict[str, Any], context: ReadingContext,
                  currency_known: bool) -> MinorTotals:
     """Read ``totals``, run the specification's sum check and every basis check."""
     entries, problem = read_entries(checkout.get("totals"), "totals", checkout_level=True)
@@ -603,7 +603,7 @@ class LineCheck(NamedTuple):
     items: list[dict[str, Any]]
 
 
-def _scale(item: dict[str, Any], where: str, context: VerificationContext) -> tuple[int | None, str | None, str | None]:
+def _scale(item: dict[str, Any], where: str, context: ReadingContext) -> tuple[int | None, str | None, str | None]:
     """(scale, error, unproven) from ``item.quantity_unit``."""
     unit = item.get("quantity_unit")
     if unit is None:
@@ -670,7 +670,7 @@ class _Line(NamedTuple):
     detail: dict
 
 
-def _price_line(line: dict[str, Any], where: str, context: VerificationContext) -> tuple[int | None, str | None, str | None, dict]:
+def _price_line(line: dict[str, Any], where: str, context: ReadingContext) -> tuple[int | None, str | None, str | None, dict]:
     """(amount, error, unpriced, detail): price × quantity × 10^-scale, rounded once."""
     item = line.get("item")
     price_raw = item.get("price") if isinstance(item, dict) else None
@@ -692,7 +692,7 @@ def _price_line(line: dict[str, Any], where: str, context: VerificationContext) 
                                 "exact": str(exact), "amount": amount}
 
 
-def _check_line(index: int, line: object, context: VerificationContext) -> _Line:
+def _check_line(index: int, line: object, context: ReadingContext) -> _Line:
     """One line: its amount, and its own totals (checked even when it has no price)."""
     where = f"line_items[{index}]"
     if not isinstance(line, dict):
@@ -702,7 +702,7 @@ def _check_line(index: int, line: object, context: VerificationContext) -> _Line
     return _Line(amount, ([error] if error else []) + totals.errors, unpriced, totals.unproven, detail)
 
 
-def check_lines(checkout: dict[str, Any], context: VerificationContext) -> LineCheck:
+def check_lines(checkout: dict[str, Any], context: ReadingContext) -> LineCheck:
     """Each line's amount and own totals, and the checkout subtotal against the lines."""
     lines = checkout.get("line_items")
     if not isinstance(lines, list):

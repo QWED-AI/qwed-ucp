@@ -1,4 +1,4 @@
-"""The verification context: how a checkout's amounts are read.
+"""The reading context: how a checkout's amounts are read.
 
 The same JSON can mean different amounts: ``"amount": 100`` is 100 dollars in
 the decimal format qwed-ucp used before 0.7.0, and 1 dollar in the minor
@@ -7,6 +7,10 @@ read in, and an attestation is accepted only in the context it was issued in.
 
 The context comes from the integrator's configuration, never from the
 checkout: an option with a value not listed here raises ``ValueError``.
+
+This is not the QWED Verification Context (the qwed-verification
+specification's document with interpretation, proof, evidence and decision);
+it covers only how amounts are read.
 """
 
 from collections.abc import Mapping
@@ -37,7 +41,7 @@ def _choice(name: str, value: object, allowed: tuple[str, ...]) -> str:
 
 
 @dataclass(frozen=True)
-class VerificationContext:
+class ReadingContext:
     """The options that change how a checkout's amounts are read."""
 
     amount_format: str = "minor"
@@ -70,12 +74,12 @@ class VerificationContext:
 
 
 def make_context(
-    context: "VerificationContext | None" = None,
+    context: "ReadingContext | None" = None,
     *,
     amount_format: str | None = None,
     spec_version: str | None = None,
     rounding_mode: str | None = None,
-) -> VerificationContext:
+) -> ReadingContext:
     """A context from an existing one or from the three options (not both)."""
     options = {
         key: value
@@ -87,15 +91,15 @@ def make_context(
         if value is not None
     }
     if context is not None:
-        if not isinstance(context, VerificationContext):
-            raise TypeError("context must be a VerificationContext")
+        if not isinstance(context, ReadingContext):
+            raise TypeError("context must be a ReadingContext")
         if options:
             raise ValueError("pass either context or amount_format/spec_version/rounding_mode, not both")
         return context
-    return VerificationContext(**options)
+    return ReadingContext(**options)
 
 
-def context_matches(recorded: object, context: VerificationContext) -> bool:
+def context_matches(recorded: object, context: ReadingContext) -> bool:
     """True if a recorded context (from a token) reads amounts as this one does.
 
     The amount format, spec version and rounding mode must be equal; the

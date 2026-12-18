@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Checkouts as UCP 2026-08-25 defines them (#77): the verification context.
+ * Checkouts as UCP 2026-08-25 defines them (#77): the reading context.
  * The per-case verdicts shared with the Python guards are in
  * tests/fixtures/basis_parity*.json (asserted in test.js).
  *

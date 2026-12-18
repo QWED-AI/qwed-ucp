@@ -3,7 +3,7 @@
 The per-case verdicts shared with the Express middleware, cases A to J of
 #77 and the specification's own examples among them, are in
 tests/fixtures/basis_parity*.json, and the property tests in
-tests/test_basis_recompute.py. This file covers the verification context:
+tests/test_basis_recompute.py. This file covers the reading context:
 the options, what results and tokens record, and the parts that run only in
 Python (the full pipeline, the Structure Guard, the FastAPI middleware and the
 attestation).
@@ -27,11 +27,11 @@ from qwed_ucp import (
     AttestationGuard,
     LineItemsGuard,
     MoneyGuard,
+    ReadingContext,
     SchemaGuard,
     StateGuard,
     TrustStatus,
     UCPVerifier,
-    VerificationContext,
 )
 from qwed_ucp.middleware.fastapi import QWEDUCPMiddleware, create_verification_dependency
 
@@ -72,7 +72,7 @@ GUARDS = [MoneyGuard, LineItemsGuard, StateGuard, UCPVerifier]
 
 class TestTheContextOptions:
     def test_the_default_is_minor_units_of_ucp_2026_08_25_rounded_half_up(self):
-        assert VerificationContext().as_dict() == {
+        assert ReadingContext().as_dict() == {
             "amount_format": "minor",
             "spec_version": "2026-08-25",
             "rounding_mode": "half_up",
@@ -80,7 +80,7 @@ class TestTheContextOptions:
         }
 
     def test_the_decimal_format_follows_no_ucp_version(self):
-        assert VerificationContext(amount_format="decimal").as_dict()["spec_version"] is None
+        assert ReadingContext(amount_format="decimal").as_dict()["spec_version"] is None
 
     @pytest.mark.parametrize("guard", GUARDS)
     @pytest.mark.parametrize("option, value", [
@@ -97,9 +97,9 @@ class TestTheContextOptions:
 
     def test_a_context_and_options_together_raise(self):
         with pytest.raises(ValueError):
-            MoneyGuard(VerificationContext(), amount_format="decimal")
+            MoneyGuard(ReadingContext(), amount_format="decimal")
 
-    def test_a_context_must_be_a_verification_context(self):
+    def test_a_context_must_be_a_reading_context(self):
         with pytest.raises(TypeError):
             MoneyGuard({"amount_format": "decimal"})
 
@@ -113,7 +113,7 @@ class TestResultsRecordTheContext:
     def test_the_verifier_result(self):
         result = UCPVerifier().verify_checkout(SPEC_CHECKOUT)
         assert result.status == TrustStatus.VERIFIED
-        assert result.context == VerificationContext().as_dict()
+        assert result.context == ReadingContext().as_dict()
         for guard in result.guards:
             assert guard.details["context"] == result.context
 
@@ -215,7 +215,7 @@ class TestFastAPIMiddleware:
         minor = QWEDUCPMiddleware(app)
         assert minor.discount_guard is None
         assert minor.currency_guard is None
-        assert minor._verify_checkout(SPEC_CHECKOUT)["context"] == VerificationContext().as_dict()
+        assert minor._verify_checkout(SPEC_CHECKOUT)["context"] == ReadingContext().as_dict()
         decimal = QWEDUCPMiddleware(app, amount_format="decimal")
         assert decimal.discount_guard is not None
         assert decimal.currency_guard is not None
@@ -257,7 +257,7 @@ class TestAttestationContext:
         assert signed.verified
         claims = jwt.decode(signed.token, SECRET, algorithms=["HS256"], options={"verify_aud": False},
                             issuer="qwed-ucp-attestation/v2")
-        assert claims["context"] == VerificationContext().as_dict()
+        assert claims["context"] == ReadingContext().as_dict()
         assert self.check(guard, signed.token).verified
 
     def test_a_decimal_token_is_refused_by_a_minor_guard_and_back(self):
@@ -268,7 +268,7 @@ class TestAttestationContext:
         assert self.check(decimal, decimal_token).verified
         assert not self.check(minor, decimal_token).verified
         assert not self.check(decimal, minor_token).verified
-        assert "verification context" in self.check(minor, decimal_token).error
+        assert "reading context" in self.check(minor, decimal_token).error
 
     @pytest.mark.parametrize("change", [
         {"amount_format": "decimal"}, {"spec_version": "2026-04-08"}, {"rounding_mode": "half_even"},
@@ -276,7 +276,7 @@ class TestAttestationContext:
         {"qwed_ucp_version": 7},
     ])
     def test_a_token_from_another_context_is_refused(self, change):
-        context = {**VerificationContext().as_dict(), **change}
+        context = {**ReadingContext().as_dict(), **change}
         token = jwt.encode(_payload(context), SECRET, algorithm="HS256")
         assert not self.check(AttestationGuard(secret_key=SECRET), token).verified
 
@@ -289,7 +289,7 @@ class TestAttestationContext:
         assert not self.check(AttestationGuard(secret_key=SECRET), token).verified
 
     def test_a_token_from_another_qwed_ucp_version_reading_the_same_way_verifies(self):
-        context = {**VerificationContext().as_dict(), "qwed_ucp_version": "0.7.1"}
+        context = {**ReadingContext().as_dict(), "qwed_ucp_version": "0.7.1"}
         token = jwt.encode(_payload(context), SECRET, algorithm="HS256")
         assert self.check(AttestationGuard(secret_key=SECRET), token).verified
 
@@ -486,7 +486,7 @@ def test_the_fastapi_dependency_records_the_context():
                 raise self.body
             return self.body
 
-    decimal_record = VerificationContext(amount_format="decimal").as_dict()
+    decimal_record = ReadingContext(amount_format="decimal").as_dict()
     assert asyncio.run(verify(Request(DECIMAL_CHECKOUT)))["context"] == decimal_record
     assert asyncio.run(verify(Request([1])))["context"] == decimal_record
     assert asyncio.run(verify(Request(json.JSONDecodeError("x", "", 0))))["context"] == decimal_record

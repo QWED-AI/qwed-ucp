@@ -21,7 +21,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from qwed_ucp.context import VerificationContext, make_context
+from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.core import UCPVerifier
 from qwed_ucp.guards.currency import CurrencyGuard
 from qwed_ucp.guards.discount import DiscountGuard
@@ -394,8 +394,8 @@ def create_verification_dependency(
     _context = getattr(_verifier, "context", None)
     # A verifier that does not say how it reads amounts keeps the Discount and
     # Currency guards, as before 0.7.0: an unknown context waives nothing.
-    _decimal = not isinstance(_context, VerificationContext) or not _context.minor
-    _record = _context.as_dict() if isinstance(_context, VerificationContext) else None
+    _decimal = not isinstance(_context, ReadingContext) or not _context.minor
+    _record = _context.as_dict() if isinstance(_context, ReadingContext) else None
     _disc_guard = DiscountGuard() if use_advanced_guards and _decimal else None
     _curr_guard = CurrencyGuard() if use_advanced_guards and _decimal else None
     

@@ -104,7 +104,7 @@ def main():
     record = context.as_dict()
     print("Amounts read as: " + ", ".join(f"{k}={v}" for k, v in record.items()))
     with open(_summary_path(), 'a', encoding='utf-8') as f:
-        f.write("### QWED-UCP verification context\n")
+        f.write("### QWED-UCP reading context\n")
         for key, value in record.items():
             f.write(f"- **{key}:** {value}\n")
     failures = 0

@@ -19,7 +19,7 @@ export interface VerificationOptions {
 }
 
 /** The context a result was read in. */
-export interface VerificationContext {
+export interface ReadingContext {
     amount_format: 'minor' | 'decimal';
     /** null in the decimal format, which follows no UCP version */
     spec_version: string | null;
@@ -35,7 +35,7 @@ export interface VerificationResult {
     guardsFailed: number;
     details: GuardResult[];
     error: string | null;
-    context: VerificationContext;
+    context: ReadingContext;
 }
 
 export interface GuardResult {

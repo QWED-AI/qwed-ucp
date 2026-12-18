@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, NamedTuple
 
-from qwed_ucp.context import VerificationContext, make_context
+from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.guards import _ucp
 from qwed_ucp.guards._money import (
     DEFAULT_MINOR_UNITS,
@@ -76,7 +76,7 @@ class LineItemsGuard:
 
     def __init__(
         self,
-        context: VerificationContext | None = None,
+        context: ReadingContext | None = None,
         *,
         amount_format: str | None = None,
         spec_version: str | None = None,

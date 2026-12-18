@@ -9,7 +9,7 @@ Uses logical verification to ensure state transitions are valid:
 from dataclasses import dataclass, field
 from typing import Any
 
-from qwed_ucp.context import VerificationContext, make_context
+from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 # The checkout statuses of UCP 2026-04-08 and 2026-08-25 (Checkout,
@@ -87,7 +87,7 @@ class StateGuard:
 
     def __init__(
         self,
-        context: VerificationContext | None = None,
+        context: ReadingContext | None = None,
         *,
         amount_format: str | None = None,
         spec_version: str | None = None,

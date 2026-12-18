@@ -1,6 +1,6 @@
 """QWED-UCP: Verification for Universal Commerce Protocol transactions."""
 
-from qwed_ucp.context import VerificationContext
+from qwed_ucp.context import ReadingContext
 from qwed_ucp.core import GuardResult, TrustStatus, UCPVerificationResult, UCPVerifier
 from qwed_ucp.guards import (
     AttestationGuard,
@@ -29,6 +29,7 @@ __all__ = [
     "InMemoryConsumedAttestationRegistry",
     "LineItemsGuard",
     "MoneyGuard",
+    "ReadingContext",
     "RefundGuard",
     "SchemaGuard",
     "StateGuard",
@@ -36,7 +37,6 @@ __all__ = [
     "TrustStatus",
     "UCPVerificationResult",
     "UCPVerifier",
-    "VerificationContext",
 ]
 __version__ = "0.7.0"
 
