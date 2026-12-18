@@ -7,7 +7,7 @@ Validates that:
 """
 
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, NamedTuple
 
 from qwed_ucp.context import ReadingContext, make_context
@@ -21,6 +21,8 @@ from qwed_ucp.guards._money import (
     minor_decimal,
     minor_units_for,
     round_money,
+    show,
+    show_text,
     to_amount,
 )
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
@@ -113,7 +115,7 @@ class LineItemsGuard:
             return LineItemsGuardResult(
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
-                error=f"Unknown currency code: {currency!r}",
+                error=f"Unknown currency code: {show(currency)}",
                 details={"currency": currency},
             )
         check = _ucp.check_lines(checkout, self.context)
@@ -150,7 +152,7 @@ class LineItemsGuard:
             return LineItemsGuardResult(
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
-                error=f"Unknown currency code: {currency!r}",
+                error=f"Unknown currency code: {show(currency)}",
                 details={"currency": currency}
             )
         
@@ -218,20 +220,25 @@ class LineItemsGuard:
         if quantity is None:
             quantity = 1  # Default to 1 if not specified
         elif type(quantity) is not int or quantity < 1:
-            return _Line(errors=(f"Item {item_id}: quantity must be positive integer, got {quantity}",))
+            return _Line(errors=(f"Item {show_text(item_id)}: quantity must be positive integer, "
+                                 f"got {show_text(quantity)}",))
 
         # A line with no price cannot be added into the subtotal.
         if price is None:
-            return _Line(unproven=f"Item {item_id}: no price, so the subtotal cannot be checked")
+            return _Line(unproven=f"Item {show_text(item_id)}: no price, so the subtotal cannot be checked")
 
         price_decimal = to_amount(price)
         if price_decimal is None:
-            return _Line(errors=(f"Item {item_id}: invalid price format ({price})",))
+            return _Line(errors=(f"Item {show_text(item_id)}: invalid price format ({show_text(price)})",))
         if price_decimal < 0:
-            return _Line(errors=(f"Item {item_id}: price cannot be negative ({price})",))
+            return _Line(errors=(f"Item {show_text(item_id)}: price cannot be negative ({show_text(price)})",))
 
-        exact_total = exact_mul(price_decimal, Decimal(quantity))
-        line_total = round_money(exact_total, units, self.context.rounding_mode)
+        try:
+            exact_total = exact_mul(price_decimal, Decimal(quantity))
+            line_total = round_money(exact_total, units, self.context.rounding_mode)
+        except InvalidOperation:
+            # Past the exact context's precision: the line cannot be priced.
+            return _Line(errors=(f"Item {show_text(item_id)}: price × quantity is too large to compute",))
         detail = {
             "id": item_id,
             "price": float(price_decimal),
@@ -247,11 +254,11 @@ class LineItemsGuard:
         if provided_total is not None:
             provided_decimal = to_amount(provided_total)
             if provided_decimal is None:
-                errors.append(f"Item {item_id}: invalid line_total format ({provided_total})")
+                errors.append(f"Item {show_text(item_id)}: invalid line_total format ({show_text(provided_total)})")
             elif provided_decimal not in (line_total, exact_total):
                 errors.append(
-                    f"Item {item_id}: {price} ? {quantity} = {line_total}, "
-                    f"but line_total shows {provided_total}"
+                    f"Item {show_text(item_id)}: {show_text(price)} ? {quantity} = {line_total}, "
+                    f"but line_total shows {show_text(provided_total)}"
                 )
         return _Line(total=line_total, detail=detail, errors=tuple(errors))
 
@@ -277,7 +284,7 @@ class LineItemsGuard:
         stated = subtotal_entries[0].get("amount")
         provided_subtotal = to_amount(stated)
         if provided_subtotal is None:
-            return [f"Subtotal is not a finite number: {stated!r}"]
+            return [f"Subtotal is not a finite number: {show(stated)}"]
         if not fits_minor_units(provided_subtotal, units):
             return [f"Subtotal {stated} has more decimal places than the currency allows ({units})"]
         if calculated_subtotal != provided_subtotal:
@@ -324,8 +331,8 @@ class LineItemsGuard:
                 if number is None or number < least:
                     return LineItemsGuardResult(
                         verified=False,
-                        error=f"{name} {value!r} is not an integer from {least} to {MAX_SAFE_INTEGER}",
-                        details={name: str(value)},
+                        error=f"{name} {show(value)} is not an integer from {least} to {MAX_SAFE_INTEGER}",
+                        details={name: show(value)},
                     )
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
         if units is not None and self.context.minor:
@@ -334,11 +341,15 @@ class LineItemsGuard:
             return LineItemsGuardResult(
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
-                error=f"Unknown currency code: {currency!r}",
+                error=f"Unknown currency code: {show(currency)}",
                 details={"currency": currency}
             )
-        exact = exact_mul(price, Decimal(quantity))
-        calculated = round_money(exact, units, self.context.rounding_mode)
+        try:
+            exact = exact_mul(price, Decimal(quantity))
+            calculated = round_money(exact, units, self.context.rounding_mode)
+        except (InvalidOperation, TypeError, ValueError):
+            return LineItemsGuardResult(verified=False, error="price × quantity cannot be computed exactly",
+                                        details={"price": show(price), "quantity": show(quantity)})
         expected = expected_total
         
         if expected in (calculated, exact):

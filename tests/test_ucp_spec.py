@@ -446,6 +446,57 @@ class TestAttestationSignsOnlyItsContext:
         assert (signed.verified, signed.token) == (False, None)
 
 
+HUGE = 10**5000  # repr() and str() refuse it: more than 4300 digits
+
+
+def _with_huge(checkout, where):
+    co = json.loads(json.dumps(checkout))
+    line = co["line_items"][0]
+    if where == "subtotal":
+        co["totals"][0]["amount"] = HUGE
+    elif where == "price":
+        (line["item"] if "item" in line else line)["price"] = HUGE
+    elif where == "item id":
+        line["id"] = HUGE
+    elif where in ("quantity",):
+        line["quantity"] = HUGE
+    elif where == "applied":
+        co["discounts"] = {"applied": [{"amount": HUGE}]}
+    elif where == "tax_lines":
+        co["tax_lines"] = [{"rate": 0.0825, "amount": HUGE}]
+    elif where == "shipping":
+        co["shipping"] = [{"amount": HUGE}]
+    elif where == "ucp.version":
+        co["ucp"] = {"version": HUGE}
+    else:
+        co[where] = HUGE
+    return co
+
+
+@pytest.mark.parametrize("where", ["subtotal", "price", "item id", "quantity", "tax_rate", "discount_rate", "applied",
+                                   "tax_lines", "shipping", "status", "currency", "ucp.version"])
+@pytest.mark.parametrize("amount_format", ["minor", "decimal"])
+def test_an_integer_too_large_to_write_is_refused_not_raised(amount_format, where):
+    checkout = _with_huge(SPEC_CHECKOUT if amount_format == "minor" else DECIMAL_CHECKOUT, where)
+    for guard in (MoneyGuard, LineItemsGuard, StateGuard, SchemaGuard):
+        guard(amount_format=amount_format).verify(checkout)  # must not raise
+    result = UCPVerifier(amount_format=amount_format).verify_checkout(checkout)
+    assert result.status in (TrustStatus.FAILED, TrustStatus.UNVERIFIABLE) or where == "item id"
+    assert result.status != TrustStatus.ENGINE_ERROR
+
+
+@pytest.mark.parametrize("amount_format", ["minor", "decimal"])
+def test_the_helpers_refuse_an_integer_too_large_to_write(amount_format):
+    assert not MoneyGuard(amount_format=amount_format).verify_tax_rate(HUGE, Decimal(1), Decimal("0.1")).verified
+    assert not LineItemsGuard(amount_format=amount_format).verify_item(HUGE, 1, Decimal(1)).verified
+    assert not LineItemsGuard(amount_format=amount_format).verify_item(Decimal(1), HUGE, Decimal(1)).verified
+
+
+@pytest.mark.parametrize("status", [None, 5, ["completed"]], ids=repr)
+def test_the_decimal_state_guard_refuses_a_status_that_is_not_text(status):
+    assert StateGuard(amount_format="decimal").verify({**DECIMAL_CHECKOUT, "status": status}).verified is False
+
+
 @pytest.mark.parametrize("amount_format", ["minor", "decimal"])
 def test_a_receipt_records_the_context(amount_format):
     guard = AttestationGuard(secret_key=SECRET, amount_format=amount_format)

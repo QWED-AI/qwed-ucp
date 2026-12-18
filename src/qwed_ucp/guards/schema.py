@@ -215,6 +215,14 @@ class SchemaGuard:
                 error=f"Invalid schema: {e.message}",
                 details={"validation_method": "jsonschema", "schema_error": True}
             )
+        except ValueError:
+            # jsonschema writes the offending value into its message, and
+            # repr() refuses an int of more than 4300 digits.
+            return SchemaGuardResult(
+                verified=False,
+                error="Schema validation failed: a value is too large to show",
+                details={"validation_method": "jsonschema"}
+            )
     
     def _verify_manual(self, checkout: dict[str, Any]) -> SchemaGuardResult:
         """Fallback manual validation for required fields."""

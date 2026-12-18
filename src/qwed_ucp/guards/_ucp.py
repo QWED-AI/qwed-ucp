@@ -35,6 +35,7 @@ from qwed_ucp.guards._money import (
     exact_scaled,
     parse_rate,
     round_money,
+    show,
     to_minor,
 )
 from qwed_ucp.types import TrustStatus
@@ -80,9 +81,8 @@ def _given(mapping: Any, key: str) -> bool:
 
 
 def _show(value: object) -> str:
-    """A caller's value in a message, cut short."""
-    text = repr(value)
-    return text if len(text) <= 60 else text[:57] + "..."
+    """A caller's value in a message, cut short (see ``show``)."""
+    return show(value)
 
 
 # --- version ---------------------------------------------------------------
@@ -558,7 +558,7 @@ def check_totals(checkout: dict[str, Any], context: ReadingContext,
             return MinorTotals(failed("totals", f"totals must have exactly one {required}, "
                                                 f"found {count_of(entries, required)}"), [], 0, 0, {})
     if not currency_known:
-        return MinorTotals(unverifiable("currency", f"Unknown currency code: {checkout.get('currency')!r}"),
+        return MinorTotals(unverifiable("currency", f"Unknown currency code: {_show(checkout.get('currency'))}"),
                            [], 0, 0, {"currency": checkout.get("currency")})
 
     subtotal = sum_of(entries, "subtotal")

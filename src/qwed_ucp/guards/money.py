@@ -17,7 +17,7 @@ nothing. See ``MoneyGuard`` for the basis each component accepts.
 """
 
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, NamedTuple
 
 from qwed_ucp.context import ReadingContext, make_context
@@ -33,6 +33,7 @@ from qwed_ucp.guards._money import (
     minor_units_for,
     parse_rate,
     round_money,
+    show,
     to_amount,
 )
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
@@ -274,7 +275,7 @@ class MoneyGuard:
         except _InvalidAmount as invalid:
             return MoneyGuardResult(
                 verified=False,
-                error=f"Invalid amount for {invalid.total_type!r}: not plain decimal text",
+                error=f"Invalid amount for {show(invalid.total_type)}: not plain decimal text",
                 details={"invalid_type": invalid.total_type, "found_types": sorted({t["type"].lower() for t in totals})}
             )
 
@@ -292,7 +293,7 @@ class MoneyGuard:
             return MoneyGuardResult(
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
-                error=f"Unknown currency code: {currency!r}",
+                error=f"Unknown currency code: {show(currency)}",
                 details={"currency": currency}
             )
         return self._amount_refusal(totals_dict, currency, units) or (totals_dict, units)
@@ -493,7 +494,7 @@ class MoneyGuard:
         rate = parse_rate(checkout["discount_rate"])
         if rate is None:
             return True, [_unverifiable(
-                "discount", f"discount_rate {checkout['discount_rate']!r} is not a rate from 0 to 1")]
+                "discount", f"discount_rate {show(checkout['discount_rate'])} is not a rate from 0 to 1")]
         expected = round_money(exact_mul(subtotal, rate), units, self.context.rounding_mode)
         if expected != discount:
             return True, [_failed("discount", f"discount at rate {rate} of {subtotal} is {expected}, not {discount}")]
@@ -522,7 +523,7 @@ class MoneyGuard:
             # Exact match only: no case folding, trimming or normalisation.
             if type(name) is not str or name not in TAX_BASES:
                 return None, _unverifiable(
-                    "tax", f"tax_basis {name!r} is not one of {', '.join(TAX_BASES)}")
+                    "tax", f"tax_basis {show(name)} is not one of {', '.join(TAX_BASES)}")
         elif discount == 0 and fulfillment == 0 and fee == 0:
             name = "subtotal"
         else:
@@ -559,7 +560,7 @@ class MoneyGuard:
         if "tax_rate" in sources:
             rate = parse_rate(checkout["tax_rate"])
             if rate is None:
-                findings.append(_unverifiable("tax", f"tax_rate {checkout['tax_rate']!r} is not a rate from 0 to 1"))
+                findings.append(_unverifiable("tax", f"tax_rate {show(checkout['tax_rate'])} is not a rate from 0 to 1"))
             else:
                 expected = round_money(exact_mul(base, rate), units, self.context.rounding_mode)
                 if expected != tax:
@@ -617,8 +618,8 @@ class MoneyGuard:
                 if number is None or number < 0:
                     return MoneyGuardResult(
                         verified=False,
-                        error=f"{name} {value!r} is not an integer of minor units from 0 to {MAX_SAFE_INTEGER}",
-                        details={name: str(value), "context": self.context.as_dict()},
+                        error=f"{name} {show(value)} is not an integer of minor units from 0 to {MAX_SAFE_INTEGER}",
+                        details={name: show(value), "context": self.context.as_dict()},
                     )
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
         if units is not None and self.context.minor:
@@ -627,10 +628,17 @@ class MoneyGuard:
             return MoneyGuardResult(
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
-                error=f"Unknown currency code: {currency!r}",
+                error=f"Unknown currency code: {show(currency)}",
                 details={"currency": currency, "context": self.context.as_dict()}
             )
-        expected_tax = round_money(exact_mul(subtotal, expected_rate), units, self.context.rounding_mode)
+        try:
+            expected_tax = round_money(exact_mul(subtotal, expected_rate), units, self.context.rounding_mode)
+        except (InvalidOperation, TypeError, ValueError):
+            return MoneyGuardResult(
+                verified=False,
+                error="subtotal × rate cannot be computed exactly",
+                details={"subtotal": show(subtotal), "tax_rate": show(expected_rate), "context": self.context.as_dict()},
+            )
         
         if expected_tax == tax_amount:
             return MoneyGuardResult(

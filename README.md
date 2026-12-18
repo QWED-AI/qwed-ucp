@@ -463,6 +463,9 @@ def create_payment_intent(ucp_checkout):
     # currencies (no "* 100"). Stripe still writes ISK and UGX with two
     # decimals, so 5400 ISK is sent as 540000. See https://docs.stripe.com/currencies
     # for the currencies where Stripe differs from ISO 4217.
+    # The verifier reads 5400.0 as 5400; Stripe takes only an integer, so
+    # convert the verified total.
+    total = int(total)
     currency = ucp_checkout["currency"]
     amount = total * 100 if currency in {"ISK", "UGX"} else total
     return stripe.PaymentIntent.create(

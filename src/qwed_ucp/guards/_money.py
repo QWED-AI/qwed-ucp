@@ -303,6 +303,28 @@ def to_minor(value: object) -> int | None:
 
 
 
+def show(value: object, limit: int = 60) -> str:
+    """A caller's value in a message, cut short.
+
+    repr() refuses an int of more than 4300 digits (and a container holding
+    one) with ValueError; such a value is named, not shown, so a guard
+    reports it instead of raising.
+    """
+    try:
+        text = repr(value)
+    except ValueError:
+        text = f"<{type(value).__name__} too large to show>"
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def show_text(value: object) -> str:
+    """str(value) for a message, or a name for an int too large to write."""
+    try:
+        return str(value)
+    except ValueError:
+        return f"<{type(value).__name__} too large to show>"
+
+
 def minor_decimal(value: object) -> int | None:
     """A minor-unit amount passed to a guard helper as an int or a Decimal:
     an integer within ?(2^53 - 1), or None (a bool, a fraction, NaN,

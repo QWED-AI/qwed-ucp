@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from qwed_ucp.context import ReadingContext, make_context
+from qwed_ucp.guards._money import show
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 # The checkout statuses of UCP 2026-04-08 and 2026-08-25 (Checkout,
@@ -121,7 +122,7 @@ class StateGuard:
         if type(status) is not str or status not in UCP_STATUSES:
             return StateGuardResult(
                 verified=False,
-                error=f"Invalid status {status!r}. Valid: {', '.join(UCP_STATUSES)}",
+                error=f"Invalid status {show(status)}. Valid: {', '.join(UCP_STATUSES)}",
                 details={"status": status, "valid_statuses": list(UCP_STATUSES)},
             )
         rules = {
@@ -168,7 +169,15 @@ class StateGuard:
 
     def _verify_decimal(self, checkout: dict[str, Any]) -> StateGuardResult:
         """The statuses and rules qwed-ucp applied before 0.7.0."""
-        status = checkout.get("status", "").lower()
+        status = checkout.get("status", "")
+        if not isinstance(status, str):
+            # Before, .lower() raised here (null, a number, a list).
+            return StateGuardResult(
+                verified=False,
+                error=f"Invalid status {show(status)}: not text",
+                details={"status": show(status), "valid_statuses": list(self.VALID_STATUSES)}
+            )
+        status = status.lower()
         
         # Check for valid status
         if status and status not in self.VALID_STATUSES:
@@ -259,7 +268,7 @@ class StateGuard:
         else:
             return StateGuardResult(
                 verified=False,
-                error=f"Invalid transition: {from_status!r} -> {to_status!r}. Valid: {sorted(valid_next)}",
+                error=f"Invalid transition: {show(from_status)} -> {show(to_status)}. Valid: {sorted(valid_next)}",
                 details={
                     "from_status": from_status,
                     "to_status": to_status,
