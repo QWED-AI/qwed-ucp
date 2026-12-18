@@ -866,10 +866,11 @@ In the decimal format (`amount_format="decimal"`):
   IDR, 3 for KWD, BHD and the other dinars, 0 for JPY, CLP and KRW. A checkout
   with no currency is checked at 2 places. An unknown code (or a look-alike
   such as Cyrillic `КWD`) cannot be verified.
-- Every computed amount (a percentage fee, a converted amount, a line total)
-  is rounded to those minor units with the configured `rounding_mode`: half
-  up (`ROUND_HALF_UP`) by default. With `rounding_mode="half_even"`, 0.125 USD
-  of tax is 0.12, not 0.13.
+- Every computed amount is rounded to those minor units. `MoneyGuard` and
+  `LineItemsGuard` (and so `UCPVerifier`) use the configured `rounding_mode`,
+  half up (`ROUND_HALF_UP`) by default: with `rounding_mode="half_even"`,
+  0.125 USD of tax is 0.12, not 0.13. The standalone Currency, Discount, Fee,
+  Refund and Tip guards take no `rounding_mode` and always round half up.
 - A claimed amount is never rounded. A subtotal of `10.005` USD is refused,
   not read as `10.01`. A line total may be the exact product (`0.125`) or
   its rounded value (`0.13`).
