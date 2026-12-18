@@ -309,8 +309,13 @@ def minor_decimal(value: object) -> int | None:
     infinity, anything out of range)."""
     if type(value) is int:
         number = value
-    elif isinstance(value, Decimal) and value.is_finite() and value.adjusted() <= 20 \
-            and value == value.to_integral_value():
+    elif not isinstance(value, Decimal) or not value.is_finite():
+        return None
+    elif value.is_zero():
+        # Any exponent: 0E+21 is zero, though its adjusted exponent is 21.
+        number = 0
+    elif value.adjusted() <= 20 and value == value.to_integral_value():
+        # The exponent bound keeps 1E+999999 from being expanded.
         number = int(value)
     else:
         return None

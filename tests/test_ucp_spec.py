@@ -339,6 +339,13 @@ class TestStandaloneHelpers:
         result = LineItemsGuard(amount_format=amount_format).verify_item(*args)
         assert result.details["context"]["amount_format"] == amount_format
 
+    @pytest.mark.parametrize("zero", [Decimal("0E+21"), Decimal("-0E+30"), Decimal("0E-5"), Decimal("-0")], ids=repr)
+    def test_minor_helpers_take_zero_with_any_exponent(self, zero):
+        assert MoneyGuard().verify_tax_rate(zero, zero, Decimal("0.1"), currency="USD").verified
+        assert MoneyGuard().verify_tax_rate(Decimal(0), zero, Decimal("0.1"), currency="USD").verified
+        assert MoneyGuard().verify_tax_rate(zero, Decimal(0), Decimal("0.1"), currency="USD").verified
+        assert not MoneyGuard().verify_tax_rate(zero, Decimal(1), Decimal("0.1"), currency="USD").verified
+
     def test_minor_helpers_take_integer_valued_decimals_and_ints(self):
         assert MoneyGuard().verify_tax_rate(Decimal("1E+2"), Decimal("10.0"), Decimal("0.1"), currency="USD").verified
         assert MoneyGuard().verify_tax_rate(100, 10, Decimal("0.1"), currency="USD").verified
