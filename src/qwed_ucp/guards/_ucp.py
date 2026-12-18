@@ -301,7 +301,12 @@ def allocation_target(path: str, line_count: int) -> str:
     index = _ONE_LINE.match(rest)
     if not index:
         return "unknown"
-    return "lines" if int(index.group(1)) < line_count else "none"
+    # Compared as text first: int() refuses more than 4300 digits, and an
+    # index longer than the line count is past the last line anyway.
+    digits = index.group(1)
+    if len(digits) > len(str(line_count)):
+        return "none"
+    return "lines" if int(digits) < line_count else "none"
 
 
 def _read_applied(applied: object, line_count: int) -> tuple[_Applied | None, list[Finding]]:
@@ -647,7 +652,9 @@ def _line_totals(line: dict[str, Any], where: str, amount: int | None) -> _LineT
         errors.append(f"{where}: price × quantity is {amount}, but the line subtotal is {sum_of(entries, 'subtotal')}")
     # The line's subtotal is its price × quantity, stated or not; without a
     # price, the stated subtotal (and the total is not checked without one).
-    subtotal = amount if amount is not None else (sum_of(entries, "subtotal") if count_of(entries, "subtotal") else None)
+    subtotal = amount
+    if subtotal is None and count_of(entries, "subtotal"):
+        subtotal = sum_of(entries, "subtotal")
     if subtotal is not None and count_of(entries, "total"):
         parts = subtotal + sum(e.amount for e in entries if e.type not in ("subtotal", "total"))
         if parts != sum_of(entries, "total"):

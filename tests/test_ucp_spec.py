@@ -507,6 +507,7 @@ def test_the_fastapi_dependency_records_the_context():
     ("$.line_items[0:1]", "unknown"), ("$.line_items[0,1]", "unknown"), ("$.line_items[?@.id == 'li_1']", "unknown"),
     ("$.line_items[\uff11]", "unknown"), ("$.line_items[\u0661]", "unknown"), ("$.line_items[1]x", "unknown"),
     ("$.line_items.0", "unknown"), ("$.line_items[*]x", "unknown"),
+    ("$.line_items[" + "9" * 5000 + "]", "none"), ("$.line_items[1" + "0" * 4400 + "]", "none"),
 ])
 def test_allocation_target(path, target):
     from qwed_ucp.guards._ucp import allocation_target
