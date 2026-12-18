@@ -152,6 +152,18 @@ class TestStructureGuard:
     def test_other_statuses_are_not(self, status):
         assert not SchemaGuard().verify({**SPEC_CHECKOUT, "status": status}).verified
 
+    @pytest.mark.parametrize(("amount_format", "status", "valid"), [
+        ("minor", "canceled", True), ("minor", "cancelled", False), ("minor", "failed", False),
+        ("decimal", "cancelled", True), ("decimal", "canceled", False),
+    ])
+    def test_the_fallback_without_jsonschema_takes_the_status_list_of_the_format(
+            self, monkeypatch, amount_format, status, valid):
+        monkeypatch.setattr("qwed_ucp.guards.schema.HAS_JSONSCHEMA", False)
+        result = SchemaGuard(amount_format=amount_format).verify({**SPEC_CHECKOUT, "status": status})
+        assert result.details["validation_method"] == "manual"
+        assert result.details["context"]["amount_format"] == amount_format
+        assert result.verified is valid
+
     @pytest.mark.parametrize("amount", [100.5, "100", True, None, 2**53])
     def test_an_amount_must_be_a_safe_integer(self, amount):
         totals = [{"type": "subtotal", "amount": amount}, {"type": "total", "amount": 100}]

@@ -188,7 +188,8 @@ UCPVerifier(amount_format="decimal")     # the format before 0.7.0 (deprecated)
 - **Version.** A checkout's `ucp.version` must be the configured
   `spec_version`; another supported or an unknown version is `UNVERIFIABLE`,
   a malformed one `FAILED`. A checkout with no `ucp.version` is read as the
-  configured one. 2026-01-11 and 2026-01-23 (positive discounts) are not
+  configured one; `null` counts as absent, both for `ucp` and for
+  `ucp.version`, as it does for every other field. 2026-01-11 and 2026-01-23 (positive discounts) are not
   supported.
 - **Rounding.** UCP leaves rounding to the business. A computed amount (rate ×
   base, a line's price × quantity) is rounded once, with your mode; there is

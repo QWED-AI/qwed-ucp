@@ -56,6 +56,7 @@ The checkout's `ucp.version`:
 - minor format: absent, it is read as `specVersion`. A well-formed version
   that is not `specVersion`, or not supported, is `UNVERIFIABLE`; a malformed
   one (`2026-1-23`, a number, `ucp` that is not an object) is `FAILED`.
+  `null` counts as absent, for `ucp` and for `ucp.version`.
 - decimal format: only for checkouts that declare no `ucp.version`. One that
   declares any version, even `specVersion`, is `UNVERIFIABLE`, because a UCP
   checkout's amounts are minor units. Every `verifyCheckoutLocally` result carries
