@@ -188,9 +188,14 @@ UCPVerifier(amount_format="decimal")     # the format before 0.7.0 (deprecated)
 - **Version.** A checkout's `ucp.version` must be the configured
   `spec_version`; another supported or an unknown version is `UNVERIFIABLE`,
   a malformed one `FAILED`. A checkout with no `ucp.version` is read as the
-  configured one; `null` counts as absent, both for `ucp` and for
-  `ucp.version`, as it does for every other field. 2026-01-11 and 2026-01-23 (positive discounts) are not
+  configured one; `null` counts as absent, for `ucp` and for
+  `ucp.version`. 2026-01-11 and 2026-01-23 (positive discounts) are not
   supported.
+- **Amounts as parsed.** Amounts are checked after JSON parsing. A JSON
+  number that a standard parser (Python's `json`, JavaScript's `JSON.parse`)
+  reads as an integer, such as `100.0`, `1e2` or `100.0000000000000001`, is
+  read as that integer. To refuse those spellings, check the raw JSON before
+  it is parsed.
 - **Rounding.** UCP leaves rounding to the business. A computed amount (rate ×
   base, a line's price × quantity) is rounded once, with your mode; there is
   no tolerance, and a claimed amount is never rounded.
@@ -216,8 +221,8 @@ The specification's totals rules (Checkout, "Total"), all enforced:
   a line's `totals` only `subtotal`, `items_discount` and `total` can be
   checked; any other entry (a line tax, a business-defined line charge) is
   `UNVERIFIABLE`, and a business-defined one without `display_text` is
-  `FAILED`. A line's `totals` are checked for shape and sign even when the
-  line has no price.
+  `FAILED`. A line's `totals` are checked for shape, sign and sum even when
+  the line has no price (the sum then starts from the stated subtotal).
 - Every amount is an integer within ±(2^53 − 1) (Overview, "Integer range and
   ingestion"): `100.5`, `"100"`, `true`, NaN or a larger number is `FAILED`.
   `100.0` is read as 100.
@@ -234,9 +239,9 @@ under-claimed amount.
 |-----------|-------|------------|
 | `tax` | `tax_rate` | tax = rate × tax base |
 | `tax` | `tax_lines` or `tax_breakdown`: `[{"rate", "amount"}, ...]` | each amount = its rate × tax base; amounts add up to the tax |
-| tax base | `tax_basis`: `"subtotal"`, `"subtotal_after_discount"` or `"subtotal_after_discount_plus_fulfillment"` | names the amount tax is charged on; the amount itself comes from `totals`. Only these exact spellings are accepted. Without `tax_basis` the base is the subtotal, but only when discount, fulfillment and fee are all zero |
+| tax base | `tax_basis`: `"subtotal"`, `"subtotal_after_discount"` or `"subtotal_after_discount_plus_fulfillment"` | names the amount tax is charged on; the amount itself comes from `totals`. Only these exact spellings are accepted. Without `tax_basis` the base is the subtotal, but only when discount, fulfillment and fee are all zero; otherwise the rates are `UNVERIFIABLE`, and the tax lines' shapes, signs and sum are still checked |
 | `discount` | `discount_rate` | discount = rate × subtotal |
-| `discount`, `items_discount` | `discounts.applied`: `[{"amount", "allocations"}, ...]` (Discount extension) | amounts are positive; an entry whose allocations all select `line_items` or something in it (`$.line_items[0]`, `$['line_items'][0]`, `$.line_items[*]`) counts towards `items_discount`, one whose allocations select other members (`$.totals[...]`) towards `discount`; an entry allocated to both, or to a path whose first segment is not one member name (a wildcard, a union, descendants), is `UNVERIFIABLE`, and a path that does not start with `$` is `FAILED`; allocations add up to their entry; each side adds up to its total |
+| `discount`, `items_discount` | `discounts.applied`: `[{"amount", "allocations"}, ...]` (Discount extension) | amounts are positive; an entry whose allocations all select line items (all of them: `$.line_items`, `$['line_items'][*]`; or one by its index: `$.line_items[0]`, `$['line_items'][0]`) counts towards `items_discount`, one whose allocations select other members (`$.totals[...]`) towards `discount`; an entry allocated to both, or to a path of another shape (a wildcard, a union or descendants first; a filter, a slice or a negative index on `line_items`), is `UNVERIFIABLE`; a path that does not start with `$`, or that selects no line (an index past the last line), is `FAILED`; allocations add up to their entry; each side adds up to its total |
 | `items_discount` | the line items' own `items_discount` entries | when every line has `totals`, they add up to the checkout's `items_discount` (a line without one adds 0); when some line has none, those that are given may not exceed it |
 | `fee` | `fees`: `[{"amount"}, ...]` or one `{"amount"}` | amounts add up to the fee |
 | `fulfillment` | `shipping`: `[{"amount"}, ...]` or one `{"amount"}` | amounts add up to the fulfillment amount |
@@ -703,12 +708,17 @@ containing PII, PCI-DSS compliant environments.
 > Upgrading:
 > - If your checkouts follow UCP (`ucp.version` 2026-04-08 or later), there is
 >   nothing to convert. Their discounts are negative, as UCP writes them, and
->   are now read that way (0.6.1 refused them).
+>   are now read that way (0.6.1 refused them). The verifier reads one
+>   version, 2026-08-25 by default: for checkouts tagged 2026-04-08, set
+>   `spec_version="2026-04-08"` (`specVersion`, `spec-version`), or they are
+>   `UNVERIFIABLE`.
 > - If you send decimal amounts, convert them to minor units (`108.25` USD →
 >   `10825`, `1.235` KWD → `1235`), or pass `amount_format="decimal"`
 >   (`amountFormat: 'decimal'`, `amount-format: decimal`) to keep the old
->   reading. The decimal format is to be deprecated in 0.8.0 and removed in
->   1.0.0.
+>   reading. The decimal format reads only checkouts with no `ucp.version`:
+>   a decimal checkout that carries one is `UNVERIFIABLE`, so drop the tag or
+>   convert the amounts. The decimal format is to be deprecated in 0.8.0 and
+>   removed in 1.0.0.
 > - Statuses are UCP's: `canceled` (not `cancelled`); `failed` is gone. A
 >   checkout must have a status.
 > - Line items carry their price in `item.price`. A top-level `price` is no

@@ -265,15 +265,22 @@ class _Applied(NamedTuple):
 # \w would also match letters from other scripts.
 _DOT_SEGMENT = re.compile(r"\$\.([A-Za-z_]\w*)", re.ASCII)
 _BRACKET_SEGMENT = re.compile(r"\$\[[ \t\n\r]*('[^'\\]*'|\"[^\"\\]*\")[ \t\n\r]*\]")
+# After line_items: every line ([*] or .*), or one line by its index (an
+# RFC 9535 index: no sign, no leading zero), then anything inside that line.
+_ALL_LINES = re.compile(r"(?:\[[ \t\n\r]*\*[ \t\n\r]*\]|\.\*)(?=[.\[]|\Z)")
+_ONE_LINE = re.compile(r"\[[ \t\n\r]*(0|[1-9]\d*)[ \t\n\r]*\](?=[.\[]|\Z)", re.ASCII)
 
 
-def allocation_target(path: str) -> str:
-    """Where an allocation path points: "lines", "other", "unknown" or "invalid".
+def allocation_target(path: str, line_count: int) -> str:
+    """Where an allocation path points: "lines", "none", "other", "unknown" or "invalid".
 
-    "lines" when the path selects ``line_items`` or something in it, however
-    the first segment is spelled; "other" for any other member of the
-    checkout (or the checkout itself); "unknown" when its first segment is
-    not one plain member name; "invalid" when it is not a JSONPath query.
+    "lines" when the path selects line items, however the first segment is
+    spelled: all of them (``$.line_items``, ``[*]``) or one by an index below
+    ``line_count``; "none" when such a path selects no line (an index past
+    the last line, or no lines at all); "other" for any other member of the
+    checkout (or the checkout itself); "unknown" when the path is not one of
+    these shapes (a wildcard or union first, a filter, a slice, a negative
+    index); "invalid" when it is not a JSONPath query.
     """
     if not path.startswith("$"):
         return "invalid"
@@ -287,10 +294,17 @@ def allocation_target(path: str) -> str:
     if rest and rest[0] not in ".[":
         return "unknown"
     name = match.group(1) if dot else match.group(1)[1:-1]
-    return "lines" if name == "line_items" else "other"
+    if name != "line_items":
+        return "other"
+    if not rest or _ALL_LINES.match(rest):
+        return "lines" if line_count else "none"
+    index = _ONE_LINE.match(rest)
+    if not index:
+        return "unknown"
+    return "lines" if int(index.group(1)) < line_count else "none"
 
 
-def _read_applied(applied: object) -> tuple[_Applied | None, list[Finding]]:
+def _read_applied(applied: object, line_count: int) -> tuple[_Applied | None, list[Finding]]:
     """``discounts.applied``: positive magnitudes, split by their allocations.
 
     An entry whose allocations all point to line items counts towards
@@ -325,9 +339,11 @@ def _read_applied(applied: object) -> tuple[_Applied | None, list[Finding]]:
             if type(path) is not str or share is None or share < 0:
                 return None, [failed("discount", f"{where}.allocations[{j}] needs a text path and an amount of 0 or more")]
             allocated += share
-            target = allocation_target(path)
+            target = allocation_target(path, line_count)
             if target == "invalid":
                 return None, [failed("discount", f"{where}.allocations[{j}]: path {_show(path)} is not a JSONPath query")]
+            if target == "none":
+                return None, [failed("discount", f"{where}.allocations[{j}]: path {_show(path)} selects no line item")]
             if target == "lines":
                 to_lines += 1
             elif target == "other":
@@ -399,7 +415,8 @@ def check_discounts(checkout: dict[str, Any], subtotal: int, discount: int, item
 
     discounts = checkout.get("discounts")
     if _given(discounts, "applied"):
-        applied, problems = _read_applied(discounts["applied"])
+        lines = checkout.get("line_items")
+        applied, problems = _read_applied(discounts["applied"], len(lines) if isinstance(lines, list) else 0)
         findings.extend(problems)
         if applied is not None:
             if applied.total != discount + items:
@@ -463,11 +480,11 @@ def check_tax(checkout: dict[str, Any], subtotal: int, discounts: int, fulfillme
     sources = [key for key in ("tax_rate", "tax_lines", "tax_breakdown") if _given(checkout, key)]
     if not sources:
         return [unverifiable("tax", f"tax {tax} has no tax_rate or tax_lines to check it against")] if tax else []
+    # Without a basis, the rates cannot be checked (UNVERIFIABLE), but the tax
+    # lines' shapes, signs and sum still are.
     base, problem = _tax_base(checkout, subtotal, discounts, fulfillment, fee)
-    if problem:
-        return [problem]
-    findings = []
-    if "tax_rate" in sources:
+    findings = [problem] if problem else []
+    if "tax_rate" in sources and base is not None:
         rate = parse_rate(checkout["tax_rate"])
         if rate is None:
             findings.append(unverifiable("tax", f"tax_rate {_show(checkout['tax_rate'])} is not a rate from 0 to 1"))
@@ -481,7 +498,8 @@ def check_tax(checkout: dict[str, Any], subtotal: int, discounts: int, fulfillme
     return findings
 
 
-def _check_tax_lines(key: str, lines: object, base: int, tax: int, context: VerificationContext) -> list[Finding]:
+def _check_tax_lines(key: str, lines: object, base: int | None, tax: int,
+                     context: VerificationContext) -> list[Finding]:
     if not isinstance(lines, list):
         return [failed("tax", f"{key} must be a list of objects with a rate and an amount")]
     # Every line is checked, so a wrong line is reported even beside one
@@ -500,6 +518,8 @@ def _check_tax_lines(key: str, lines: object, base: int, tax: int, context: Veri
             summable = False
             continue
         line_sum += amount
+        if base is None:
+            continue
         rate = parse_rate(line.get("rate"))
         if rate is None:
             findings.append(unverifiable("tax", f"{key}[{i}] rate {_show(line.get('rate'))} is not a rate from 0 to 1"))
@@ -610,8 +630,8 @@ class _LineTotals(NamedTuple):
 
 
 def _line_totals(line: dict[str, Any], where: str, amount: int | None) -> _LineTotals:
-    """A line's own totals: their shape, signs and sub-lines always; with the
-    line amount (``amount`` not None), the subtotal and total against it."""
+    """A line's own totals: their shape, signs, sub-lines and sum always; with
+    the line amount (``amount`` not None), the subtotal against it too."""
     if line.get("totals") is None:
         return _LineTotals([], [])
     entries, problem = read_entries(line["totals"], f"{where}.totals", checkout_level=False)
@@ -623,13 +643,13 @@ def _line_totals(line: dict[str, Any], where: str, amount: int | None) -> _LineT
         return _LineTotals(errors, [])
     unproven = [f"{where}.totals: {_show(e.type)} {e.amount} has no basis to check at line level"
                 for e in entries if e.type not in _LINE_CHECKED_TYPES]
-    if amount is None:
-        return _LineTotals([], unproven)
-    if count_of(entries, "subtotal") and sum_of(entries, "subtotal") != amount:
+    if amount is not None and count_of(entries, "subtotal") and sum_of(entries, "subtotal") != amount:
         errors.append(f"{where}: price × quantity is {amount}, but the line subtotal is {sum_of(entries, 'subtotal')}")
-    if count_of(entries, "total"):
-        # The line's subtotal is its price × quantity, stated or not.
-        parts = amount + sum(e.amount for e in entries if e.type not in ("subtotal", "total"))
+    # The line's subtotal is its price × quantity, stated or not; without a
+    # price, the stated subtotal (and the total is not checked without one).
+    subtotal = amount if amount is not None else (sum_of(entries, "subtotal") if count_of(entries, "subtotal") else None)
+    if subtotal is not None and count_of(entries, "total"):
+        parts = subtotal + sum(e.amount for e in entries if e.type not in ("subtotal", "total"))
         if parts != sum_of(entries, "total"):
             errors.append(f"{where}: line totals add up to {parts}, but the line total is {sum_of(entries, 'total')}")
     return _LineTotals(errors, unproven)

@@ -311,6 +311,12 @@ class LineItemsGuard:
         Returns:
             LineItemsGuardResult
         """
+        result = self._verify_item(price, quantity, expected_total, currency)
+        result.details["context"] = self.context.as_dict()
+        return result
+
+    def _verify_item(self, price: Decimal, quantity: int, expected_total: Decimal,
+                     currency: str | None) -> LineItemsGuardResult:
         if self.context.minor:
             for name, value, least in (("price", price, 0), ("quantity", quantity, 1),
                                        ("expected_total", expected_total, 0)):
@@ -319,7 +325,7 @@ class LineItemsGuard:
                     return LineItemsGuardResult(
                         verified=False,
                         error=f"{name} {value!r} is not an integer from {least} to {MAX_SAFE_INTEGER}",
-                        details={name: str(value), "context": self.context.as_dict()},
+                        details={name: str(value)},
                     )
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
         if units is not None and self.context.minor:

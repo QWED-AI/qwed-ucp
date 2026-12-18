@@ -543,7 +543,7 @@ class AttestationGuard:
             previous_receipt_id: Optional audit-chain predecessor
 
         Returns:
-            Receipt dictionary
+            Receipt dictionary, with the ``context`` the checkout was read in
         """
         try:
             _, derived, checkout_verified = self._verify_snapshot(checkout)
@@ -574,6 +574,7 @@ class AttestationGuard:
             "verified": verified,
             "engine": "QWED-Deterministic-v1",
             "verification_mode": "deterministic",
+            "context": self.context.as_dict(),
             "errors": errors,
         }
 

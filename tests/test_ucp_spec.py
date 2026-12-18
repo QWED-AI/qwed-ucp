@@ -330,6 +330,15 @@ class TestStandaloneHelpers:
         assert not LineItemsGuard().verify_item(value, 1, Decimal(100), currency="USD").verified
         assert not LineItemsGuard().verify_item(Decimal(100), 1, value, currency="USD").verified
 
+    @pytest.mark.parametrize("args", [
+        (Decimal(2500), 2, Decimal(5000)), (Decimal(2500), 2, Decimal(4999)), (Decimal("0.5"), 2, Decimal(1)),
+        (Decimal(2500), 2, Decimal(5000), "XYZ"),
+    ], ids=["verified", "failed", "refused", "unknown currency"])
+    @pytest.mark.parametrize("amount_format", ["minor", "decimal"])
+    def test_every_verify_item_result_records_the_context(self, args, amount_format):
+        result = LineItemsGuard(amount_format=amount_format).verify_item(*args)
+        assert result.details["context"]["amount_format"] == amount_format
+
     def test_minor_helpers_take_integer_valued_decimals_and_ints(self):
         assert MoneyGuard().verify_tax_rate(Decimal("1E+2"), Decimal("10.0"), Decimal("0.1"), currency="USD").verified
         assert MoneyGuard().verify_tax_rate(100, 10, Decimal("0.1"), currency="USD").verified
@@ -430,6 +439,13 @@ class TestAttestationSignsOnlyItsContext:
         assert (signed.verified, signed.token) == (False, None)
 
 
+@pytest.mark.parametrize("amount_format", ["minor", "decimal"])
+def test_a_receipt_records_the_context(amount_format):
+    guard = AttestationGuard(secret_key=SECRET, amount_format=amount_format)
+    receipt = guard.create_receipt(SPEC_CHECKOUT, None, attestation_id="a", transaction_attempt_id="t")
+    assert receipt["context"] == guard.context.as_dict()
+
+
 def test_a_token_is_refused_by_a_reader_from_before_0_7_0():
     """0.6.1 checked the issuer "qwed-ucp-attestation" and no context: a 0.7.0
     token must not pass that check."""
@@ -483,11 +499,26 @@ def test_the_fastapi_dependency_records_the_context():
     ("$['line_items',0]", "unknown"), ("$[*]", "unknown"), ("$..line_items", "unknown"),
     ("$['line\\u005fitems']", "unknown"), ("$.l\u0456ne_items", "unknown"), ("$.line_items-1", "unknown"),
     (" $.line_items", "invalid"), ("line_items", "invalid"), ("", "invalid"),
+    # what a line_items path selects, with two lines
+    ("$.line_items[1]", "lines"), ("$.line_items[ 1 ]", "lines"), ("$.line_items.*", "lines"),
+    ("$['line_items'][*]", "lines"), ("$.line_items[0].quantity", "lines"),
+    ("$.line_items[2]", "none"), ("$.line_items[99999999999999999999]", "none"), ("$['line_items'][2].item", "none"),
+    ("$.line_items[01]", "unknown"), ("$.line_items[-1]", "unknown"), ("$.line_items[+1]", "unknown"),
+    ("$.line_items[0:1]", "unknown"), ("$.line_items[0,1]", "unknown"), ("$.line_items[?@.id == 'li_1']", "unknown"),
+    ("$.line_items[\uff11]", "unknown"), ("$.line_items[\u0661]", "unknown"), ("$.line_items[1]x", "unknown"),
+    ("$.line_items.0", "unknown"), ("$.line_items[*]x", "unknown"),
 ])
 def test_allocation_target(path, target):
     from qwed_ucp.guards._ucp import allocation_target
 
-    assert allocation_target(path) == target
+    assert allocation_target(path, 2) == target
+
+
+@pytest.mark.parametrize("path", ["$.line_items", "$.line_items[*]", "$.line_items[0]"])
+def test_a_line_items_path_selects_nothing_without_lines(path):
+    from qwed_ucp.guards._ucp import allocation_target
+
+    assert allocation_target(path, 0) == "none"
 
 
 def test_the_fixture_holds_the_specifications_examples():

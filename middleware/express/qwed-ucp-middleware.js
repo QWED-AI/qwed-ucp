@@ -1115,9 +1115,17 @@ function checkItemisedMinor(checkout, component, field, claimed) {
 // quoted name in brackets. \w is ASCII [A-Za-z0-9_] here (no u flag).
 const DOT_SEGMENT = /^\$\.([A-Za-z_]\w*)/;
 const BRACKET_SEGMENT = /^\$\[[ \t\n\r]*('[^'\\]*'|"[^"\\]*")[ \t\n\r]*\]/;
+// After line_items, as the Python _ALL_LINES and _ONE_LINE: every line, or
+// one line by its RFC 9535 index, then anything inside that line.
+const ALL_LINES = /^(?:\[[ \t\n\r]*\*[ \t\n\r]*\]|\.\*)(?=[.[]|$)/;
+const ONE_LINE = /^\[[ \t\n\r]*(0|[1-9]\d*)[ \t\n\r]*\](?=[.[]|$)/;
 
-/** Where an allocation path points: 'lines', 'other', 'unknown' or 'invalid' (as the Python allocation_target). */
-function allocationTarget(path) {
+/**
+ * Where an allocation path points: 'lines', 'none', 'other', 'unknown' or
+ * 'invalid' (as the Python allocation_target). 'none' is a line_items path
+ * that selects no line.
+ */
+function allocationTarget(path, lineCount) {
     if (!path.startsWith('$')) return 'invalid';
     if (path === '$') return 'other';
     const dot = DOT_SEGMENT.exec(path);
@@ -1126,11 +1134,15 @@ function allocationTarget(path) {
     const rest = path.slice(match[0].length);
     if (rest !== '' && rest[0] !== '.' && rest[0] !== '[') return 'unknown';
     const name = dot ? match[1] : match[1].slice(1, -1);
-    return name === 'line_items' ? 'lines' : 'other';
+    if (name !== 'line_items') return 'other';
+    if (rest === '' || ALL_LINES.test(rest)) return lineCount > 0 ? 'lines' : 'none';
+    const index = ONE_LINE.exec(rest);
+    if (!index) return 'unknown';
+    return BigInt(index[1]) < BigInt(lineCount) ? 'lines' : 'none';
 }
 
 /** discounts.applied: positive magnitudes, split between discount and items_discount by their allocations. */
-function readApplied(applied) {
+function readApplied(applied, lineCount) {
     if (!Array.isArray(applied)) return { problems: [failedOn('discount', 'discounts.applied must be a list')] };
     let discountSide = 0n;
     let itemsSide = 0n;
@@ -1162,9 +1174,12 @@ function readApplied(applied) {
                 return { problems: [failedOn('discount', `${where}.allocations[${j}] needs a text path and an amount of 0 or more`)] };
             }
             allocated += share;
-            const target = allocationTarget(path);
+            const target = allocationTarget(path, lineCount);
             if (target === 'invalid') {
                 return { problems: [failedOn('discount', `${where}.allocations[${j}]: path ${describe(path)} is not a JSONPath query`)] };
+            }
+            if (target === 'none') {
+                return { problems: [failedOn('discount', `${where}.allocations[${j}]: path ${describe(path)} selects no line item`)] };
             }
             if (target === 'lines') toLines++;
             else if (target === 'other') elsewhere++;
@@ -1234,7 +1249,8 @@ function checkDiscountsMinor(checkout, subtotal, discount, items, context) {
 
     const discounts = own(checkout, 'discounts');
     if (given(discounts, 'applied')) {
-        const { applied, problems } = readApplied(discounts.applied);
+        const lines = own(checkout, 'line_items');
+        const { applied, problems } = readApplied(discounts.applied, Array.isArray(lines) ? lines.length : 0);
         findings.push(...problems);
         if (applied) {
             if (applied.total !== discount + items) {
@@ -1297,10 +1313,11 @@ function checkTaxMinor(checkout, subtotal, discounts, fulfillment, fee, tax, con
     if (!sources.length) {
         return tax !== 0n ? [unprovenOn('tax', `tax ${tax} has no tax_rate or tax_lines to check it against`)] : [];
     }
+    // Without a basis the rates cannot be checked, but the tax lines' shapes,
+    // signs and sum still are (as the Python check_tax).
     const { base, problem } = taxBaseMinor(checkout, subtotal, discounts, fulfillment, fee);
-    if (problem) return [problem];
-    const findings = [];
-    if (sources.includes('tax_rate')) {
+    const findings = problem ? [problem] : [];
+    if (sources.includes('tax_rate') && !problem) {
         const rate = parseRate(checkout.tax_rate);
         if (rate === null) {
             findings.push(unprovenOn('tax', `tax_rate ${describe(checkout.tax_rate)} is not a rate from 0 to 1`));
@@ -1335,6 +1352,7 @@ function checkTaxLinesMinor(key, lines, base, tax, context) {
             continue;
         }
         sum += amount;
+        if (base === undefined) continue;
         const rate = parseRate(own(line, 'rate'));
         if (rate === null) {
             findings.push(unprovenOn('tax', `${key}[${i}] rate ${describe(own(line, 'rate'))} is not a rate from 0 to 1`));
@@ -1437,8 +1455,8 @@ const LINE_CHECKED_TYPES = new Set(['subtotal', 'items_discount', 'total']);
 
 /**
  * A line's own totals, as the Python _line_totals: { errors, unproven }.
- * Shape, signs and sub-lines always; with the line amount (not null), the
- * subtotal and total against it.
+ * Shape, signs, sub-lines and sum always; with the line amount (not null),
+ * the subtotal against it too.
  */
 function lineTotals(line, where, amount) {
     const totals = own(line, 'totals');
@@ -1452,13 +1470,15 @@ function lineTotals(line, where, amount) {
     const unproven = entries
         .filter(e => !LINE_CHECKED_TYPES.has(e.type))
         .map(e => `${where}.totals: ${describe(e.type)} ${e.amount} has no basis to check at line level`);
-    if (amount === null) return { errors, unproven };
-    if (countOf(entries, 'subtotal') && sumOfType(entries, 'subtotal') !== amount) {
+    if (amount !== null && countOf(entries, 'subtotal') && sumOfType(entries, 'subtotal') !== amount) {
         errors.push(`${where}: price x quantity is ${amount}, but the line subtotal is ${sumOfType(entries, 'subtotal')}`);
     }
-    if (countOf(entries, 'total')) {
-        // The line's subtotal is its price x quantity, stated or not.
-        const parts = entries.filter(e => e.type !== 'subtotal' && e.type !== 'total').reduce((a, e) => a + e.amount, amount);
+    // The line's subtotal is its price x quantity, stated or not; without a
+    // price, the stated subtotal (and the total is not checked without one).
+    let subtotal = amount;
+    if (subtotal === null && countOf(entries, 'subtotal')) subtotal = sumOfType(entries, 'subtotal');
+    if (subtotal !== null && countOf(entries, 'total')) {
+        const parts = entries.filter(e => e.type !== 'subtotal' && e.type !== 'total').reduce((a, e) => a + e.amount, subtotal);
         if (parts !== sumOfType(entries, 'total')) {
             errors.push(`${where}: line totals add up to ${parts}, but the line total is ${sumOfType(entries, 'total')}`);
         }
