@@ -5,6 +5,11 @@ from qwed_ucp.context import make_context
 from qwed_ucp.core import UCPVerifier
 
 
+def _summary_path():
+    """The job summary file (summary.md outside GitHub Actions)."""
+    return os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md')
+
+
 def _safe_resolve(path: str) -> str:
     """Resolve and validate path against the sandbox base directory.
 
@@ -84,7 +89,7 @@ def main():
     # Nothing verified is not a pass: an empty list fails the step.
     if not transactions:
         print("❌ No transactions to verify: the file holds an empty list.")
-        with open(os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md'), 'a', encoding='utf-8') as f:
+        with open(_summary_path(), 'a', encoding='utf-8') as f:
             f.write("### 🛑 No transactions verified\n")
             f.write("- The transaction file holds an empty list; nothing was checked.\n")
         sys.exit(1)
@@ -98,7 +103,7 @@ def main():
     verifier = UCPVerifier(strict_mode=True, context=context)
     record = context.as_dict()
     print("Amounts read as: " + ", ".join(f"{k}={v}" for k, v in record.items()))
-    with open(os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md'), 'a', encoding='utf-8') as f:
+    with open(_summary_path(), 'a', encoding='utf-8') as f:
         f.write("### QWED-UCP verification context\n")
         for key, value in record.items():
             f.write(f"- **{key}:** {value}\n")
@@ -121,7 +126,7 @@ def main():
             failures += 1
             
             # Write failure detail to GitHub Output
-            with open(os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md'), 'a', encoding='utf-8') as f:
+            with open(_summary_path(), 'a', encoding='utf-8') as f:
                  f.write(f"### 🛑 Blocked Transaction: {txn_id}\n")
                  f.write(f"- **Reason:** {result.error}\n")
                  f.write(f"- **Guards:** {result}\n")

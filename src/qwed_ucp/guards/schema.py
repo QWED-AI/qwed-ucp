@@ -35,10 +35,13 @@ class SchemaGuardResult:
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
 
 
+_SCHEMA_KEY = "$schema"
+_DRAFT_07 = "http://json-schema.org/draft-07/schema#"
+
 # Minimal checkout schema (subset of UCP spec)
 # Full schema available at: https://github.com/Universal-Commerce-Protocol/ucp
 CHECKOUT_SCHEMA = {
-    "$schema": "http://json-schema.org/draft-07/schema#",
+    _SCHEMA_KEY: _DRAFT_07,
     "type": "object",
     "required": ["currency"],
     "properties": {
@@ -97,7 +100,7 @@ _UCP_INTEGER = {"type": "integer", "minimum": -MAX_SAFE_INTEGER, "maximum": MAX_
 # the minor format: amounts are integers in minor units. Validating against
 # the specification's full JSON Schema is a follow-up.
 UCP_CHECKOUT_SCHEMA = {
-    "$schema": "http://json-schema.org/draft-07/schema#",
+    _SCHEMA_KEY: _DRAFT_07,
     "type": "object",
     "required": ["currency"],
     "properties": {
@@ -192,7 +195,7 @@ class SchemaGuard:
                 verified=True,
                 details={
                     "validation_method": "jsonschema",
-                    "schema_version": self.schema.get("$schema", "unknown")
+                    "schema_version": self.schema.get(_SCHEMA_KEY, "unknown")
                 }
             )
         except jsonschema.ValidationError as e:

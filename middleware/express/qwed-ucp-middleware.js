@@ -588,7 +588,7 @@ function verifyTotalsDecimal(checkout, context) {
         ...checkDiscount(checkout, subtotal, discount, units, context),
         ...checkItemised(checkout, 'fulfillment', 'shipping', fulfillment, units),
         ...checkItemised(checkout, 'fee', 'fees', fee, units),
-        ...checkTax(checkout, subtotal, discount, fulfillment, fee, tax, units, context),
+        ...checkTax(checkout, { subtotal, discount, fulfillment, fee, tax }, units, context),
     ];
 
     // Formula: Total = Subtotal - Discount + Fulfillment + Tax + Fee, worked
@@ -769,7 +769,9 @@ function taxBase(checkout, subtotal, discount, fulfillment, fee) {
     return { base: add(sub(subtotal, discount), fulfillment) };
 }
 
-function checkTax(checkout, subtotal, discount, fulfillment, fee, tax, units, context) {
+/** components: { subtotal, discount, fulfillment, fee, tax }, as read from totals. */
+function checkTax(checkout, components, units, context) {
+    const { subtotal, discount, fulfillment, fee, tax } = components;
     const sources = ['tax_rate', 'tax_lines', 'tax_breakdown'].filter(key => given(checkout, key));
     if (!sources.length) {
         return tax.coef !== 0n ? [unverifiable(`tax ${show(tax)} has no tax_rate or tax_lines to check it against`)] : [];
@@ -963,7 +965,7 @@ function subtotalErrors(checkout, calculated, units) {
 const NEGATIVE_TYPES = new Set(['discount', 'items_discount']);
 const NON_NEGATIVE_TYPES = new Set(['subtotal', 'fulfillment', 'tax', 'fee']);
 const WELL_KNOWN_TYPES = new Set([...NEGATIVE_TYPES, ...NON_NEGATIVE_TYPES, 'total']);
-const VERSION_TEXT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const VERSION_TEXT = /^\d{4}-\d{2}-\d{2}$/; // \d is ASCII 0-9 here (no u flag)
 const MAX_SCALE = 15;
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -1109,18 +1111,21 @@ function checkItemisedMinor(checkout, component, field, claimed) {
 }
 
 // The first segment of an RFC 9535 JSONPath query, as the Python
-// _FIRST_SEGMENT: a member name in dot notation, or one quoted name in brackets.
-const FIRST_SEGMENT = /^\$(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[[ \t\n\r]*(?:'([^'\\]*)'|"([^"\\]*)")[ \t\n\r]*\])/;
+// _DOT_SEGMENT and _BRACKET_SEGMENT: a member name in dot notation, or one
+// quoted name in brackets. \w is ASCII [A-Za-z0-9_] here (no u flag).
+const DOT_SEGMENT = /^\$\.([A-Za-z_]\w*)/;
+const BRACKET_SEGMENT = /^\$\[[ \t\n\r]*('[^'\\]*'|"[^"\\]*")[ \t\n\r]*\]/;
 
 /** Where an allocation path points: 'lines', 'other', 'unknown' or 'invalid' (as the Python allocation_target). */
 function allocationTarget(path) {
     if (!path.startsWith('$')) return 'invalid';
     if (path === '$') return 'other';
-    const match = FIRST_SEGMENT.exec(path);
+    const dot = DOT_SEGMENT.exec(path);
+    const match = dot || BRACKET_SEGMENT.exec(path);
     if (!match) return 'unknown';
     const rest = path.slice(match[0].length);
     if (rest !== '' && rest[0] !== '.' && rest[0] !== '[') return 'unknown';
-    const name = [match[1], match[2], match[3]].find(group => group !== undefined);
+    const name = dot ? match[1] : match[1].slice(1, -1);
     return name === 'line_items' ? 'lines' : 'other';
 }
 
@@ -1385,7 +1390,7 @@ function verifyTotalsMinor(checkout, context) {
 
 // State Guard, minor format: the UCP status values, and what each needs.
 const UCP_STATUSES = ['incomplete', 'requires_escalation', 'ready_for_complete', 'complete_in_progress', 'completed', 'canceled'];
-const NEEDS_LINES = ['ready_for_complete', 'complete_in_progress', 'completed'];
+const NEEDS_LINES = new Set(['ready_for_complete', 'complete_in_progress', 'completed']);
 
 function verifyStateMinor(checkout) {
     const status = own(checkout, 'status');
@@ -1402,7 +1407,7 @@ function verifyStateMinor(checkout) {
         return failed("Status is 'complete_in_progress' but an 'order' is present");
     }
     const lines = own(checkout, 'line_items');
-    if (NEEDS_LINES.includes(status) && !(Array.isArray(lines) && lines.length > 0)) {
+    if (NEEDS_LINES.has(status) && !(Array.isArray(lines) && lines.length > 0)) {
         return failed(`Status is '${status}' but 'line_items' is empty`);
     }
     return passed();

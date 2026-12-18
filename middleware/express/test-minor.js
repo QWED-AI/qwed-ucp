@@ -9,6 +9,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { inspect } = require('node:util');
 const m = require('./qwed-ucp-middleware');
 const { version } = require('./package.json');
 
@@ -81,14 +82,14 @@ test('the format is never guessed', () => {
 });
 
 test('a minor amount is an integer within +-(2^53 - 1), never NaN, infinity, a BigInt or text', () => {
-    const values = [NaN, Infinity, -Infinity, 2 ** 53, -(2 ** 53), 1e300, 100.5, '100', 100n, true, null, undefined,
+    const values = [Number.NaN, Infinity, -Infinity, 2 ** 53, -(2 ** 53), 1e300, 100.5, '100', 100n, true, null, undefined,
         [100], { amount: 100 }, Number.MIN_VALUE];
     for (const value of values) {
         for (let slot = 0; slot < 3; slot++) {
             const totals = [{ type: 'subtotal', amount: 100 }, { type: 'tax', amount: 0 }, { type: 'total', amount: 100 }];
             totals[slot].amount = value;
             const result = m.verifyTotalsMath({ ucp: { version: '2026-08-25' }, currency: 'USD', totals });
-            assert.equal(result.status, 'FAILED', `${String(value)} at ${slot}`);
+            assert.equal(result.status, 'FAILED', `${inspect(value)} at ${slot}`);
         }
     }
     for (const value of [0, 100, 100.0, -0, Number.MAX_SAFE_INTEGER]) {

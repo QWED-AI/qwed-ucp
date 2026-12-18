@@ -51,7 +51,8 @@ TAX_BASES = (
     "subtotal_after_discount_plus_fulfillment",
 )
 
-# ASCII digits only: \d would also match digits from other scripts.
+# ASCII digits only, on purpose: in Python \d would also match digits from
+# other scripts (Arabic-Indic, fullwidth).
 _VERSION = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 # The largest quantity_unit scale (Overview, "Quantities and units").
@@ -260,9 +261,10 @@ class _Applied(NamedTuple):
 # The first segment of an RFC 9535 JSONPath query: a member name in dot
 # notation, or one quoted name in brackets ($.line_items, $['line_items'],
 # $["line_items"]). Anything else there (a wildcard, a union, an index, a
-# filter, descendants, an escape) is not read.
-_FIRST_SEGMENT = re.compile(
-    r"\$(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[[ \t\n\r]*(?:'([^'\\]*)'|\"([^\"\\]*)\")[ \t\n\r]*\])")
+# filter, descendants, an escape) is not read. ASCII classes on purpose: in
+# Python \w would also match letters from other scripts.
+_DOT_SEGMENT = re.compile(r"\$\.([A-Za-z_][A-Za-z0-9_]*)")
+_BRACKET_SEGMENT = re.compile(r"\$\[[ \t\n\r]*('[^'\\]*'|\"[^\"\\]*\")[ \t\n\r]*\]")
 
 
 def allocation_target(path: str) -> str:
@@ -277,13 +279,14 @@ def allocation_target(path: str) -> str:
         return "invalid"
     if path == "$":
         return "other"
-    match = _FIRST_SEGMENT.match(path)
+    dot = _DOT_SEGMENT.match(path)
+    match = dot or _BRACKET_SEGMENT.match(path)
     if not match:
         return "unknown"
     rest = path[match.end():]
     if rest and rest[0] not in ".[":
         return "unknown"
-    name = next(group for group in match.groups() if group is not None)
+    name = match.group(1) if dot else match.group(1)[1:-1]
     return "lines" if name == "line_items" else "other"
 
 

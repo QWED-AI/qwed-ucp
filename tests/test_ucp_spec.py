@@ -200,10 +200,12 @@ class TestFastAPIMiddleware:
             pass
 
         minor = QWEDUCPMiddleware(app)
-        assert minor.discount_guard is None and minor.currency_guard is None
+        assert minor.discount_guard is None
+        assert minor.currency_guard is None
         assert minor._verify_checkout(SPEC_CHECKOUT)["context"] == VerificationContext().as_dict()
         decimal = QWEDUCPMiddleware(app, amount_format="decimal")
-        assert decimal.discount_guard is not None and decimal.currency_guard is not None
+        assert decimal.discount_guard is not None
+        assert decimal.currency_guard is not None
 
     def test_an_unknown_option_raises(self):
         async def app(scope, receive, send):

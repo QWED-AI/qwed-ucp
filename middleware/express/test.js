@@ -445,7 +445,7 @@ const path = require('node:path');
 // basis_parity.json and basis_parity_ucp_*.json, as tests/test_basis_parity.py reads them.
 const FIXTURES = path.join(__dirname, '..', '..', 'tests', 'fixtures');
 const PARITY = fs.readdirSync(FIXTURES)
-    .filter(name => /^basis_parity(_ucp_[0-9]+)?\.json$/.test(name))
+    .filter(name => /^basis_parity(_ucp_\d+)?\.json$/.test(name))
     .sort()
     .flatMap(name => JSON.parse(fs.readFileSync(path.join(FIXTURES, name), 'utf8')).cases);
 

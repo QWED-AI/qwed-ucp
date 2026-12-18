@@ -39,6 +39,8 @@ UCP_TRANSITIONS = {
     "canceled": frozenset(),
 }
 
+_COMPLETED_NEEDS_ORDER = "completed -> order exists"
+
 # Statuses at which the buyer has committed to the lines.
 _NEEDS_LINES = ("ready_for_complete", "complete_in_progress", "completed")
 
@@ -129,7 +131,7 @@ class StateGuard:
                 "Status is 'requires_escalation' but 'continue_url' is missing",
             ),
             "completed": (
-                "completed -> order exists",
+                _COMPLETED_NEEDS_ORDER,
                 lambda: isinstance(checkout.get("order"), dict),
                 "Status is 'completed' but 'order' object is missing",
             ),
@@ -183,7 +185,7 @@ class StateGuard:
                 return StateGuardResult(
                     verified=False,
                     error="Status is 'completed' but 'order' object is missing",
-                    details={"status": status, "order": None, "rule": "completed -> order exists"}
+                    details={"status": status, "order": None, "rule": _COMPLETED_NEEDS_ORDER}
                 )
         
         # Rule 2: ready_for_complete -> payment method should be referenced
@@ -213,7 +215,7 @@ class StateGuard:
                 "has_order": checkout.get("order") is not None,
                 "line_items_count": len(checkout.get("line_items", [])),
                 "rules_checked": [
-                    "completed -> order exists",
+                    _COMPLETED_NEEDS_ORDER,
                     "non-incomplete -> line_items exist"
                 ]
             }
