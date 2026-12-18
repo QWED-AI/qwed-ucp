@@ -23,6 +23,22 @@ UCP_STATUSES = (
     "canceled",
 )
 
+# The checkout lifecycle (Checkout, "Checkout Status Lifecycle"). A status
+# may stay as it is while the session is updated or polled; Complete
+# Checkout may finish at once (completed), go on asynchronously
+# (complete_in_progress) or hand off to the buyer (requires_escalation); an
+# update can send a ready checkout back to incomplete; and any active session
+# can be canceled. completed and canceled are terminal.
+UCP_TRANSITIONS = {
+    "incomplete": frozenset({"incomplete", "requires_escalation", "ready_for_complete", "canceled"}),
+    "requires_escalation": frozenset({"requires_escalation", "incomplete", "completed", "canceled"}),
+    "ready_for_complete": frozenset({"ready_for_complete", "incomplete", "requires_escalation",
+                                     "complete_in_progress", "completed", "canceled"}),
+    "complete_in_progress": frozenset({"complete_in_progress", "requires_escalation", "completed", "canceled"}),
+    "completed": frozenset(),
+    "canceled": frozenset(),
+}
+
 # Statuses at which the buyer has committed to the lines.
 _NEEDS_LINES = ("ready_for_complete", "complete_in_progress", "completed")
 
@@ -210,14 +226,15 @@ class StateGuard:
     ) -> StateGuardResult:
         """
         Verify that a state transition is valid.
-        
-        Valid transitions:
+
+        Minor format (the default): the UCP checkout lifecycle
+        (``UCP_TRANSITIONS``). Decimal format, as before 0.7.0:
         - incomplete -> ready_for_complete
         - ready_for_complete -> completed
         - ready_for_complete -> failed
         - any -> cancelled
         """
-        VALID_TRANSITIONS = {
+        VALID_TRANSITIONS = UCP_TRANSITIONS if self.context.minor else {
             "incomplete": {"ready_for_complete", "cancelled"},
             "ready_for_complete": {"completed", "failed", "cancelled"},
             "failed": {"ready_for_complete", "cancelled"},
@@ -225,25 +242,25 @@ class StateGuard:
             "completed": set(),
             "cancelled": set(),
         }
-        
-        valid_next = VALID_TRANSITIONS.get(from_status, set())
-        
-        if to_status in valid_next:
+
+        valid_next = VALID_TRANSITIONS.get(from_status, set()) if type(from_status) is str else set()
+
+        if type(to_status) is str and to_status in valid_next:
             return StateGuardResult(
                 verified=True,
                 details={
                     "from_status": from_status,
                     "to_status": to_status,
-                    "valid_transitions": list(valid_next)
+                    "valid_transitions": sorted(valid_next)
                 }
             )
         else:
             return StateGuardResult(
                 verified=False,
-                error=f"Invalid transition: '{from_status}' -> '{to_status}'. Valid: {valid_next}",
+                error=f"Invalid transition: {from_status!r} -> {to_status!r}. Valid: {sorted(valid_next)}",
                 details={
                     "from_status": from_status,
                     "to_status": to_status,
-                    "valid_transitions": list(valid_next)
+                    "valid_transitions": sorted(valid_next)
                 }
             )

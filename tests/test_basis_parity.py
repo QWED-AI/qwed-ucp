@@ -1,11 +1,14 @@
 """Shared verdicts for the Python guards and the Express middleware (GHSA-g77m).
 
-tests/fixtures/basis_parity.json lists checkouts with the verdict the Money
+tests/fixtures/basis_parity*.json list checkouts with the verdict the Money
 Guard and the Line Items Guard (and, where a case gives one, the State Guard)
 must reach, read in the case's context: ``amount_format`` and, where given,
 ``spec_version`` and ``rounding_mode``. middleware/express/test.js asserts the
-same file against the Express guards, so the two implementations agree on
-every case. The expected verdicts are written by hand.
+same files against the Express guards, so the two implementations agree on
+every case. The expected verdicts are written by hand. The cases are split
+into files of under 100,000 characters (basis_parity.json, the decimal
+format; basis_parity_ucp_*.json, the minor format) so that size-limited
+scanners read all of them.
 """
 
 import json
@@ -17,8 +20,14 @@ from qwed_ucp.guards.line_items import LineItemsGuard
 from qwed_ucp.guards.money import MoneyGuard
 from qwed_ucp.guards.state import StateGuard
 
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "basis_parity.json"
-CASES = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
+FIXTURES = sorted((Path(__file__).resolve().parent / "fixtures").glob("basis_parity*.json"))
+CASES = [case for fixture in FIXTURES for case in json.loads(fixture.read_text(encoding="utf-8"))["cases"]]
+
+
+def test_every_fixture_file_is_read_and_small_enough_to_scan():
+    assert [f.name for f in FIXTURES][:2] == ["basis_parity.json", "basis_parity_ucp_1.json"]
+    for fixture in FIXTURES:
+        assert len(fixture.read_text(encoding="utf-8")) < 100_000, fixture.name
 
 
 def test_case_names_are_unique():

@@ -21,7 +21,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from qwed_ucp.context import make_context
+from qwed_ucp.context import VerificationContext, make_context
 from qwed_ucp.core import UCPVerifier
 from qwed_ucp.guards.currency import CurrencyGuard
 from qwed_ucp.guards.discount import DiscountGuard
@@ -392,6 +392,7 @@ def create_verification_dependency(
         amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
     _context = getattr(_verifier, "context", None)
     _decimal = _context is not None and not _context.minor
+    _record = _context.as_dict() if isinstance(_context, VerificationContext) else None
     _disc_guard = DiscountGuard() if use_advanced_guards and _decimal else None
     _curr_guard = CurrencyGuard() if use_advanced_guards and _decimal else None
     
@@ -399,14 +400,15 @@ def create_verification_dependency(
         try:
             body = await request.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
-            return {"verified": False, "error": "Malformed request body: expected JSON", "guards": []}
+            return {"verified": False, "error": "Malformed request body: expected JSON", "guards": [],
+                    "context": _record}
         
         if not isinstance(body, dict):
-            return {"verified": False, "error": "Invalid request body: expected JSON object", "guards": []}
-        
-        result = {"verified": True, "guards": []}
+            return {"verified": False, "error": "Invalid request body: expected JSON object", "guards": [],
+                    "context": _record}
         
         core = _verifier.verify_checkout(body)
+        result = {"verified": True, "guards": [], "context": getattr(core, "context", _record)}
         if not core.verified:
             result["verified"] = False
             result["error"] = "Core verification failed"

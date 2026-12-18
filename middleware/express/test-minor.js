@@ -2,15 +2,13 @@
 /**
  * Checkouts as UCP 2026-08-25 defines them (#77): the verification context.
  * The per-case verdicts shared with the Python guards are in
- * tests/fixtures/basis_parity.json (asserted in test.js).
+ * tests/fixtures/basis_parity*.json (asserted in test.js).
  *
  * Run: npm test.
  */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const http = require('node:http');
-const express = require('express');
 const m = require('./qwed-ucp-middleware');
 const { version } = require('./package.json');
 
@@ -97,6 +95,9 @@ test('a minor amount is an integer within +-(2^53 - 1), never NaN, infinity, a B
         const totals = [{ type: 'subtotal', amount: value }, { type: 'total', amount: value }];
         assert.equal(m.verifyTotalsMath({ currency: 'USD', totals }).status, 'VERIFIED', String(value));
     }
+    // Balanced, so only the range check can refuse it.
+    const over = [{ type: 'subtotal', amount: 2 ** 53 }, { type: 'total', amount: 2 ** 53 }];
+    assert.equal(m.verifyTotalsMath({ currency: 'USD', totals: over }).status, 'FAILED');
 });
 
 test('rounding modes, on a tie of 12.5', () => {
@@ -119,46 +120,38 @@ test('a payload declaring another version than the verifier reads is UNVERIFIABL
 });
 
 test('a checkout that is not an object is refused by every guard', () => {
-    for (const checkout of [null, [], 'x', 1]) {
+    for (const checkout of [null, undefined, [], 'x', 1]) {
         for (const guard of [m.verifyTotalsMath, m.verifyLineItems, m.verifyState]) {
             assert.equal(guard(checkout).status, 'FAILED');
+        }
+        for (const options of [undefined, { amountFormat: 'decimal' }]) {
+            const result = m.verifyCheckoutLocally(checkout, options);
+            assert.equal(result.status, 'FAILED', String(checkout));
+            assert.equal(result.context.amount_format, options ? 'decimal' : 'minor');
         }
     }
 });
 
-async function post(app, body) {
-    const server = http.createServer(app);
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    try {
-        const { port } = server.address();
-        return await new Promise((resolve, reject) => {
-            const text = JSON.stringify(body);
-            const req = http.request({
-                host: '127.0.0.1', port, method: 'POST', path: '/checkout',
-                headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) },
-            }, res => {
-                res.resume();
-                res.on('end', () => resolve(res.statusCode));
-            });
-            req.on('error', reject);
-            req.end(text);
-        });
-    } finally {
-        server.close();
-    }
-}
-
-function app(options) {
-    const a = express();
-    a.use(express.json());
-    a.use(m.createQWEDUCPMiddleware(options));
-    a.post('/checkout', (req, res) => res.json({ ok: true }));
-    return a;
+/** The status the middleware answers a POST /checkout of `body` with (200 when it calls next). */
+async function post(options, body) {
+    const middleware = m.createQWEDUCPMiddleware(options);
+    const req = {
+        method: 'POST', originalUrl: '/checkout', url: '/checkout', baseUrl: '', path: '/checkout', body,
+        is: type => type === 'application/json',
+    };
+    let status = null;
+    const res = {
+        set() { return res; },
+        status(code) { status = code; return res; },
+        json() { return res; },
+    };
+    await middleware(req, res, () => { status = 200; });
+    return status;
 }
 
 test('the middleware reads minor units by default, decimals only when told', async () => {
-    assert.equal(await post(app(), SPEC_CHECKOUT), 200);
-    assert.equal(await post(app(), DECIMAL_CHECKOUT), 422);
-    assert.equal(await post(app({ amountFormat: 'decimal' }), DECIMAL_CHECKOUT), 200);
-    assert.equal(await post(app({ amountFormat: 'decimal' }), SPEC_CHECKOUT), 422);
+    assert.equal(await post(undefined, SPEC_CHECKOUT), 200);
+    assert.equal(await post(undefined, DECIMAL_CHECKOUT), 422);
+    assert.equal(await post({ amountFormat: 'decimal' }, DECIMAL_CHECKOUT), 200);
+    assert.equal(await post({ amountFormat: 'decimal' }, SPEC_CHECKOUT), 422);
 });

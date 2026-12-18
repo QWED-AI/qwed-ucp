@@ -442,11 +442,15 @@ test('money: totals are compared exactly, with no tolerance', () => {
 const fs = require('node:fs');
 const path = require('node:path');
 
-const PARITY = JSON.parse(fs.readFileSync(
-    path.join(__dirname, '..', '..', 'tests', 'fixtures', 'basis_parity.json'), 'utf8')).cases;
+// basis_parity.json and basis_parity_ucp_*.json, as tests/test_basis_parity.py reads them.
+const FIXTURES = path.join(__dirname, '..', '..', 'tests', 'fixtures');
+const PARITY = fs.readdirSync(FIXTURES)
+    .filter(name => /^basis_parity(_ucp_[0-9]+)?\.json$/.test(name))
+    .sort()
+    .flatMap(name => JSON.parse(fs.readFileSync(path.join(FIXTURES, name), 'utf8')).cases);
 
 test('basis: every shared case reaches the verdict the Python guards reach', () => {
-    assert.ok(PARITY.length > 100);
+    assert.ok(PARITY.length > 300);
     for (const c of PARITY) {
         const options = {
             amountFormat: c.context.amount_format,

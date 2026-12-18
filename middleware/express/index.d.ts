@@ -94,6 +94,8 @@ export interface Checkout {
     totals?: Total[];
     line_items?: LineItem[];
     order?: any;
+    /** Required (non-empty) when status is 'requires_escalation' */
+    continue_url?: string;
     /** tax = tax_rate x the tax base */
     tax_rate?: Rate;
     /** Each line's amount = its rate x the tax base; the amounts add up to the tax */

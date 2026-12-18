@@ -32,6 +32,7 @@ from qwed_ucp.context import SPEC_VERSIONS, VerificationContext
 from qwed_ucp.guards._money import (
     MAX_SAFE_INTEGER,
     exact_mul,
+    exact_scaled,
     parse_rate,
     round_money,
     to_minor,
@@ -165,9 +166,9 @@ def _lines_error(label: str, entry: dict[str, Any], amount: int) -> str | None:
 def read_entries(entries: object, label: str, *, checkout_level: bool) -> tuple[list[Entry], str | None]:
     """Read a ``totals`` array: (entries, None) or ([], why it is refused).
 
-    At checkout level the array may not be empty, a business-defined type
-    needs ``display_text`` and ``lines`` must add up; a line's own totals
-    are checked for shape, amount and sign only.
+    At checkout level the array may not be empty and a business-defined type
+    needs ``display_text``. At both levels every entry's ``lines`` must add
+    up to it.
     """
     if not isinstance(entries, list) or (checkout_level and not entries):
         return [], f"{label} must be a {'non-empty ' if checkout_level else ''}list"
@@ -185,11 +186,10 @@ def read_entries(entries: object, label: str, *, checkout_level: bool) -> tuple[
         display_text = entry.get("display_text")
         if problem is None and display_text is not None and type(display_text) is not str:
             problem = f"{where}: display_text must be text"
-        if problem is None and checkout_level:
-            if total_type not in WELL_KNOWN_TYPES and display_text is None:
-                problem = f"{where}: a business-defined type needs display_text"
-            else:
-                problem = _lines_error(where, entry, amount)
+        if problem is None and checkout_level and total_type not in WELL_KNOWN_TYPES and display_text is None:
+            problem = f"{where}: a business-defined type needs display_text"
+        if problem is None:
+            problem = _lines_error(where, entry, amount)
         if problem:
             return [], problem
         read.append(Entry(total_type, amount))
@@ -252,7 +252,39 @@ class _Applied(NamedTuple):
     discount_side: int
     items_side: int
     total: int
-    split: bool  # False when an entry's allocations point both to line items and elsewhere
+    # False when an entry's allocations point both to line items and
+    # elsewhere, or to a path whose target cannot be placed.
+    split: bool
+
+
+# The first segment of an RFC 9535 JSONPath query: a member name in dot
+# notation, or one quoted name in brackets ($.line_items, $['line_items'],
+# $["line_items"]). Anything else there (a wildcard, a union, an index, a
+# filter, descendants, an escape) is not read.
+_FIRST_SEGMENT = re.compile(
+    r"\$(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[[ \t\n\r]*(?:'([^'\\]*)'|\"([^\"\\]*)\")[ \t\n\r]*\])")
+
+
+def allocation_target(path: str) -> str:
+    """Where an allocation path points: "lines", "other", "unknown" or "invalid".
+
+    "lines" when the path selects ``line_items`` or something in it, however
+    the first segment is spelled; "other" for any other member of the
+    checkout (or the checkout itself); "unknown" when its first segment is
+    not one plain member name; "invalid" when it is not a JSONPath query.
+    """
+    if not path.startswith("$"):
+        return "invalid"
+    if path == "$":
+        return "other"
+    match = _FIRST_SEGMENT.match(path)
+    if not match:
+        return "unknown"
+    rest = path[match.end():]
+    if rest and rest[0] not in ".[":
+        return "unknown"
+    name = next(group for group in match.groups() if group is not None)
+    return "lines" if name == "line_items" else "other"
 
 
 def _read_applied(applied: object) -> tuple[_Applied | None, list[Finding]]:
@@ -261,7 +293,8 @@ def _read_applied(applied: object) -> tuple[_Applied | None, list[Finding]]:
     An entry whose allocations all point to line items counts towards
     ``items_discount``; one with no allocations, or none to line items,
     towards ``discount`` (Discount extension). Allocations add up to the
-    entry's amount.
+    entry's amount. A path is placed by the member it selects, not by its
+    spelling (see ``allocation_target``).
     """
     if not isinstance(applied, list):
         return None, [failed("discount", "discounts.applied must be a list")]
@@ -282,20 +315,25 @@ def _read_applied(applied: object) -> tuple[_Applied | None, list[Finding]]:
             continue
         if not isinstance(allocations, list):
             return None, [failed("discount", f"{where}.allocations must be a list")]
-        allocated, to_lines, elsewhere = 0, 0, 0
+        allocated, to_lines, elsewhere, unplaced = 0, 0, 0, 0
         for j, allocation in enumerate(allocations):
             path = allocation.get("path") if isinstance(allocation, dict) else None
             share = to_minor(allocation.get("amount")) if isinstance(allocation, dict) else None
             if type(path) is not str or share is None or share < 0:
                 return None, [failed("discount", f"{where}.allocations[{j}] needs a text path and an amount of 0 or more")]
             allocated += share
-            if path == "$.line_items" or path.startswith("$.line_items["):
+            target = allocation_target(path)
+            if target == "invalid":
+                return None, [failed("discount", f"{where}.allocations[{j}]: path {_show(path)} is not a JSONPath query")]
+            if target == "lines":
                 to_lines += 1
-            else:
+            elif target == "other":
                 elsewhere += 1
+            else:
+                unplaced += 1
         if allocated != amount:
             return None, [failed("discount", f"{where}: allocations add up to {allocated}, not {amount}")]
-        if to_lines and elsewhere:
+        if unplaced or (to_lines and elsewhere):
             split = False
         elif to_lines:
             items_side += amount
@@ -304,21 +342,28 @@ def _read_applied(applied: object) -> tuple[_Applied | None, list[Finding]]:
     return _Applied(discount_side, items_side, total, split), []
 
 
-def _line_rollup(checkout: dict[str, Any]) -> tuple[int | None, list[Finding]]:
-    """The line items' own items_discount entries, as a magnitude.
+class _Rollup(NamedTuple):
+    known: int  # the lines' items_discount entries, as a magnitude
+    complete: bool  # every line has a totals list, so known is the whole sum
 
-    None when some line has no ``totals`` list or no line has an
-    ``items_discount`` entry (then the lines prove nothing); an entry that is
-    not a negative integer is FAILED.
+
+def _line_rollup(checkout: dict[str, Any]) -> tuple[_Rollup | None, list[Finding]]:
+    """The line items' own items_discount entries (Discount extension:
+    ``totals[type=items_discount]`` equals their sum).
+
+    None when there are no lines. A line without ``totals`` makes the sum
+    incomplete; a line with ``totals`` but no ``items_discount`` adds 0. An
+    entry that is not a negative integer is FAILED.
     """
     lines = checkout.get("line_items")
     if not isinstance(lines, list) or not lines:
         return None, []
-    rollup, found = 0, False
+    known, complete = 0, True
     for i, line in enumerate(lines):
         totals = line.get("totals") if isinstance(line, dict) else None
         if not isinstance(totals, list):
-            return None, []
+            complete = False
+            continue
         for j, entry in enumerate(totals):
             if not (isinstance(entry, dict) and entry.get("type") == "items_discount"):
                 continue
@@ -326,9 +371,8 @@ def _line_rollup(checkout: dict[str, Any]) -> tuple[int | None, list[Finding]]:
             if amount is None or amount >= 0:
                 return None, [failed("items_discount",
                                      f"line_items[{i}].totals[{j}]: items_discount must be a negative integer")]
-            rollup -= amount
-            found = True
-    return (rollup if found else None), []
+            known -= amount
+    return _Rollup(known, complete), []
 
 
 def check_discounts(checkout: dict[str, Any], subtotal: int, discount: int, items: int,
@@ -360,7 +404,8 @@ def check_discounts(checkout: dict[str, Any], subtotal: int, discount: int, item
                     "discount", f"discounts.applied add up to {applied.total}, but the discounts are {discount + items}"))
             elif not applied.split:
                 findings.append(unverifiable(
-                    "discount", "discounts.applied has an entry allocated both to line items and elsewhere"))
+                    "discount", "discounts.applied has an entry allocated both to line items and elsewhere, "
+                    "or to a path whose target cannot be placed"))
             else:
                 if applied.discount_side != discount:
                     findings.append(failed(
@@ -375,10 +420,15 @@ def check_discounts(checkout: dict[str, Any], subtotal: int, discount: int, item
     rollup, problems = _line_rollup(checkout)
     findings.extend(problems)
     if rollup is not None:
-        if rollup != items:
+        if rollup.complete and rollup.known != items:
             findings.append(failed(
-                "items_discount", f"the line items' items_discount add up to {rollup}, but items_discount is {items}"))
-        items_proven = True
+                "items_discount",
+                f"the line items' items_discount add up to {rollup.known}, but items_discount is {items}"))
+        elif rollup.known > items:
+            findings.append(failed(
+                "items_discount",
+                f"the line items' items_discount add up to at least {rollup.known}, but items_discount is {items}"))
+        items_proven = items_proven or rollup.complete
 
     if discount and not discount_proven:
         findings.append(unverifiable("discount", f"discount {discount} has no discount_rate or discounts.applied"))
@@ -431,21 +481,30 @@ def check_tax(checkout: dict[str, Any], subtotal: int, discounts: int, fulfillme
 def _check_tax_lines(key: str, lines: object, base: int, tax: int, context: VerificationContext) -> list[Finding]:
     if not isinstance(lines, list):
         return [failed("tax", f"{key} must be a list of objects with a rate and an amount")]
-    findings, line_sum = [], 0
+    # Every line is checked, so a wrong line is reported even beside one
+    # whose rate cannot be read.
+    findings: list[Finding] = []
+    line_sum, summable = 0, True
     for i, line in enumerate(lines):
         if not isinstance(line, dict):
-            return [failed("tax", f"{key}[{i}] is not an object with a rate and an amount")]
-        rate = parse_rate(line.get("rate"))
-        if rate is None:
-            return [unverifiable("tax", f"{key}[{i}] rate {_show(line.get('rate'))} is not a rate from 0 to 1")]
+            findings.append(failed("tax", f"{key}[{i}] is not an object with a rate and an amount"))
+            summable = False
+            continue
         amount = to_minor(line.get("amount"))
         if amount is None or amount < 0:
-            return [failed("tax", f"{key}[{i}]: amount {_show(line.get('amount'))} is not an integer of 0 or more")]
+            findings.append(failed(
+                "tax", f"{key}[{i}]: amount {_show(line.get('amount'))} is not an integer of 0 or more"))
+            summable = False
+            continue
+        line_sum += amount
+        rate = parse_rate(line.get("rate"))
+        if rate is None:
+            findings.append(unverifiable("tax", f"{key}[{i}] rate {_show(line.get('rate'))} is not a rate from 0 to 1"))
+            continue
         expected = _round(exact_mul(Decimal(base), rate), context)
         if expected != amount:
             findings.append(failed("tax", f"{key}[{i}] at rate {rate} of {base} is {expected}, not {amount}"))
-        line_sum += amount
-    if line_sum != tax:
+    if summable and line_sum != tax:
         findings.append(failed("tax", f"{key} add up to {line_sum}, but tax is {tax}"))
     return findings
 
@@ -550,7 +609,8 @@ def _line_totals_errors(line: dict[str, Any], where: str, amount: int) -> list[s
     if count_of(entries, "subtotal") and sum_of(entries, "subtotal") != amount:
         errors.append(f"{where}: price × quantity is {amount}, but the line subtotal is {sum_of(entries, 'subtotal')}")
     if count_of(entries, "total"):
-        parts = sum(e.amount for e in entries if e.type != "total")
+        # The line's subtotal is its price × quantity, stated or not.
+        parts = amount + sum(e.amount for e in entries if e.type not in ("subtotal", "total"))
         if parts != sum_of(entries, "total"):
             errors.append(f"{where}: line totals add up to {parts}, but the line total is {sum_of(entries, 'total')}")
     return errors
@@ -575,7 +635,7 @@ def _check_line(index: int, line: object, context: VerificationContext) -> tuple
     scale, error, unproven = _scale(item, where, context)
     if error or unproven:
         return None, [error] if error else [], unproven, {}
-    exact = Decimal(price * quantity).scaleb(-scale)
+    exact = exact_scaled(price * quantity, scale)
     amount = _round(exact, context)
     detail = {"id": line.get("id"), "price": price, "quantity": quantity, "scale": scale,
               "exact": str(exact), "amount": amount}

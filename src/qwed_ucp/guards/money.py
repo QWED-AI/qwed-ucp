@@ -617,7 +617,7 @@ class MoneyGuard:
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
                 error=f"Unknown currency code: {currency!r}",
-                details={"currency": currency}
+                details={"currency": currency, "context": self.context.as_dict()}
             )
         expected_tax = round_money(exact_mul(subtotal, expected_rate), units, self.context.rounding_mode)
         
@@ -628,7 +628,8 @@ class MoneyGuard:
                     "subtotal": str(subtotal),
                     "tax_rate": str(expected_rate),
                     "expected_tax": str(expected_tax),
-                    "claimed_tax": str(tax_amount)
+                    "claimed_tax": str(tax_amount),
+                    "context": self.context.as_dict(),
                 }
             )
         else:
@@ -640,6 +641,7 @@ class MoneyGuard:
                     "tax_rate": str(expected_rate),
                     "expected_tax": str(expected_tax),
                     "claimed_tax": str(tax_amount),
-                    "difference": str(abs(expected_tax - tax_amount))
+                    "difference": str(abs(expected_tax - tax_amount)),
+                    "context": self.context.as_dict(),
                 }
             )

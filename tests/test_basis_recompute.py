@@ -3,7 +3,7 @@
 A basis field that is present proves nothing by itself: the tax must equal
 rate × base, the discount rate × subtotal, the fees and shipping their
 itemised amounts, the subtotal its line items. The per-case verdicts shared
-with the Express middleware are in tests/fixtures/basis_parity.json; this
+with the Express middleware are in tests/fixtures/basis_parity*.json; this
 file covers the core pipeline, the attestation, the FastAPI middleware and
 property tests against an independent integer oracle.
 """
@@ -442,9 +442,15 @@ def test_a_wrong_sign_is_failed_never_repaired(signed, magnitude, subtotal, tota
                    {"type": "total", "amount": total}],
         "discount_rate": "0.1", "tax_rate": "0.1",
         "discounts": {"applied": [{"amount": magnitude}]},
-        "shipping": [{"amount": magnitude}], "fees": [{"amount": magnitude}],
     }
-    assert MoneyGuard().verify(co).status == TrustStatus.FAILED
+    # Each type gets only its own basis, and the verdict must be the sign's.
+    if total_type == "fulfillment":
+        co["shipping"] = [{"amount": magnitude}]
+    if total_type == "fee":
+        co["fees"] = [{"amount": magnitude}]
+    result = MoneyGuard().verify(co)
+    assert result.status == TrustStatus.FAILED
+    assert f"{total_type} {'must be negative' if sign < 0 else 'cannot be negative'}" in result.error, result.error
 
 
 @given(st.one_of(

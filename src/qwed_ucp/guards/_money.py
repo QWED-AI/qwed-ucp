@@ -130,6 +130,11 @@ def exact_mul(*factors: Decimal) -> Decimal:
     return product
 
 
+def exact_scaled(value: int, scale: int) -> Decimal:
+    """value × 10^-scale, exactly, whatever the caller's decimal context."""
+    return _EXACT.scaleb(Decimal(value), -scale)
+
+
 def percent_of(amount: Decimal, percentage: Decimal) -> Decimal:
     """amount × percentage / 100, exactly."""
     return _EXACT.divide(_EXACT.multiply(amount, percentage), Decimal(100))

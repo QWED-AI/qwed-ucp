@@ -230,8 +230,8 @@ under-claimed amount.
 | `tax` | `tax_lines` or `tax_breakdown`: `[{"rate", "amount"}, ...]` | each amount = its rate × tax base; amounts add up to the tax |
 | tax base | `tax_basis`: `"subtotal"`, `"subtotal_after_discount"` or `"subtotal_after_discount_plus_fulfillment"` | names the amount tax is charged on; the amount itself comes from `totals`. Only these exact spellings are accepted. Without `tax_basis` the base is the subtotal, but only when discount, fulfillment and fee are all zero |
 | `discount` | `discount_rate` | discount = rate × subtotal |
-| `discount`, `items_discount` | `discounts.applied`: `[{"amount", "allocations"}, ...]` (Discount extension) | amounts are positive; an entry whose allocations all point to `$.line_items` counts towards `items_discount`, any other towards `discount`; allocations add up to their entry; each side adds up to its total |
-| `items_discount` | the line items' own `items_discount` entries | they add up to the checkout's `items_discount` |
+| `discount`, `items_discount` | `discounts.applied`: `[{"amount", "allocations"}, ...]` (Discount extension) | amounts are positive; an entry whose allocations all select `line_items` or something in it (`$.line_items[0]`, `$['line_items'][0]`, `$.line_items[*]`) counts towards `items_discount`, one whose allocations select other members (`$.totals[...]`) towards `discount`; an entry allocated to both, or to a path whose first segment is not one member name (a wildcard, a union, descendants), is `UNVERIFIABLE`, and a path that does not start with `$` is `FAILED`; allocations add up to their entry; each side adds up to its total |
+| `items_discount` | the line items' own `items_discount` entries | when every line has `totals`, they add up to the checkout's `items_discount` (a line without one adds 0); when some line has none, those that are given may not exceed it |
 | `fee` | `fees`: `[{"amount"}, ...]` or one `{"amount"}` | amounts add up to the fee |
 | `fulfillment` | `shipping`: `[{"amount"}, ...]` or one `{"amount"}` | amounts add up to the fulfillment amount |
 | `subtotal` | `line_items` | price × quantity per line, lines add up to the subtotal |
@@ -421,7 +421,7 @@ example with rate limiting and security hardening.
 
 The Express Money and Line Items guards apply the same basis rules as the
 Python guards, and reach the same verdict on every case in
-[`tests/fixtures/basis_parity.json`](tests/fixtures/basis_parity.json). Each
+[`tests/fixtures/basis_parity*.json`](tests/fixtures/). Each
 guard result, and the result of `verifyCheckoutLocally()`, carries a `status`
 of `VERIFIED`, `FAILED` or `UNVERIFIABLE`. `verifyCheckoutLocally(checkout,
 options)` and the guards take the options as their second argument, and the
@@ -448,11 +448,15 @@ def create_payment_intent(ucp_checkout):
     )
     if total is None:
         raise ValueError("Missing required 'total' entry in checkout.totals")
-    # UCP amounts are already in minor units, as Stripe's are: pass them as
-    # they are (no "* 100").
+    # UCP amounts are ISO 4217 minor units; Stripe's are the same for most
+    # currencies (no "* 100"). Stripe still writes ISK and UGX with two
+    # decimals, so 5400 ISK is sent as 540000. See https://docs.stripe.com/currencies
+    # for the currencies where Stripe differs from ISO 4217.
+    currency = ucp_checkout["currency"]
+    amount = total * 100 if currency in {"ISK", "UGX"} else total
     return stripe.PaymentIntent.create(
-        amount=total,
-        currency=ucp_checkout["currency"].lower()
+        amount=amount,
+        currency=currency.lower()
     )
 ```
 
@@ -723,7 +727,7 @@ containing PII, PCI-DSS compliant environments.
 - [x] GitHub Action inputs `amount-format`, `spec-version` and
       `rounding-mode`
 - [x] Python and Express reach the same verdict on every case in
-      `tests/fixtures/basis_parity.json`, now including the specification's
+      `tests/fixtures/basis_parity*.json`, now including the specification's
       own examples
 
 ### v0.6.1
@@ -863,7 +867,9 @@ In the decimal format (`amount_format="decimal"`):
   with no currency is checked at 2 places. An unknown code (or a look-alike
   such as Cyrillic `КWD`) cannot be verified.
 - Every computed amount (a percentage fee, a converted amount, a line total)
-  is rounded half up (`ROUND_HALF_UP`) to those minor units.
+  is rounded to those minor units with the configured `rounding_mode`: half
+  up (`ROUND_HALF_UP`) by default. With `rounding_mode="half_even"`, 0.125 USD
+  of tax is 0.12, not 0.13.
 - A claimed amount is never rounded. A subtotal of `10.005` USD is refused,
   not read as `10.01`. A line total may be the exact product (`0.125`) or
   its rounded value (`0.13`).

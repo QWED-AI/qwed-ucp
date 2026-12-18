@@ -240,7 +240,9 @@ class AttestationGuard:
             allow_insecure: Allow dev mode with insecure default secret
             verifier: Verifier whose ``verify_checkout`` decides what is signed
                 (default: ``UCPVerifier()``). It is trusted completely: a
-                verifier that verifies everything gets everything signed.
+                verifier that verifies everything gets everything signed. Its
+                result must record this guard's context (``result.context``,
+                as a ``UCPVerifier`` result does), or nothing is signed.
             consumed_registry: Where consumed token ids are kept (default: a
                 new ``InMemoryConsumedAttestationRegistry``, this guard's
                 alone). Guards that verify tokens of the same key must share
@@ -329,12 +331,14 @@ class AttestationGuard:
             canonical, derived, checkout_verified = self._verify_snapshot(checkout)
             if not checkout_verified:
                 status = getattr(derived, "status", None)
+                reason = getattr(derived, "error", None) or getattr(status, "name", status)
+                if status is TrustStatus.VERIFIED and getattr(derived, "verified", None) is True:
+                    reason = "the verifier's result does not record this guard's context"
                 return AttestationResult(
                     verified=False,
                     status=status if isinstance(status, TrustStatus) and status is not TrustStatus.VERIFIED
                     else TrustStatus.FAILED,
-                    error="Checkout did not verify; no attestation issued: "
-                    f"{getattr(derived, 'error', None) or getattr(status, 'name', status)}",
+                    error=f"Checkout did not verify; no attestation issued: {reason}",
                 )
             if verification_result is not None and not _caller_marked_verified(verification_result):
                 return AttestationResult(
@@ -598,9 +602,13 @@ class AttestationGuard:
         """
         canonical = _canonical_checkout(checkout)
         derived = self._get_verifier().verify_checkout(json.loads(canonical))
+        # The token claims this guard's context, so the verdict must have
+        # been reached in it: a verifier (or a wrapper around one) that read
+        # the amounts another way, or does not say how, gets nothing signed.
         checkout_verified = (
             getattr(derived, "status", None) is TrustStatus.VERIFIED
             and getattr(derived, "verified", None) is True
+            and context_matches(getattr(derived, "context", None), self.context)
         )
         return canonical, derived, checkout_verified
 

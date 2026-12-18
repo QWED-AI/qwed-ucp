@@ -2,7 +2,7 @@
 
 The per-case verdicts shared with the Express middleware, cases A to J of
 #77 and the specification's own examples among them, are in
-tests/fixtures/basis_parity.json, and the property tests in
+tests/fixtures/basis_parity*.json, and the property tests in
 tests/test_basis_recompute.py. This file covers the verification context:
 the options, what results and tokens record, and the parts that run only in
 Python (the full pipeline, the Structure Guard, the FastAPI middleware and the
@@ -305,12 +305,134 @@ class TestStandaloneHelpers:
         assert LineItemsGuard().verify_item(Decimal(2500), 2, Decimal(5000), currency="USD").verified
         assert not LineItemsGuard().verify_item(Decimal(2500), 2, Decimal(50), currency="USD").verified
 
+    def test_verify_tax_rate_records_the_context(self):
+        from decimal import Decimal
+
+        guard = MoneyGuard(rounding_mode="half_even")
+        for tax, currency in ((Decimal(82), "USD"), (Decimal(90), "USD"), (Decimal(82), "XYZ")):
+            result = guard.verify_tax_rate(Decimal(999), tax, Decimal("0.0825"), currency=currency)
+            assert result.details["context"] == guard.context.as_dict()
+
+
+class TestCallerDecimalSettings:
+    """The caller's decimal context never changes a verdict."""
+
+    @pytest.mark.parametrize("prec", [1, 3, 5])
+    def test_a_scaled_line_is_exact_whatever_the_callers_precision(self, prec):
+        import decimal
+
+        checkout = {
+            "ucp": {"version": "2026-08-25"}, "currency": "USD",
+            "line_items": [{"id": "li_1", "quantity": 125, "item": {
+                "id": "f", "price": 1299, "quantity_unit": {"unit": "KGM", "scale": 2, "display_text": "kg"}}}],
+            "totals": [{"type": "subtotal", "amount": 1624}, {"type": "total", "amount": 1624}],
+        }
+        wrong = {**checkout, "totals": [{"type": "subtotal", "amount": 1620}, {"type": "total", "amount": 1620}]}
+        with decimal.localcontext() as ctx:
+            ctx.prec = prec
+            ctx.rounding = decimal.ROUND_DOWN
+            assert LineItemsGuard().verify(checkout).status is TrustStatus.VERIFIED
+            assert LineItemsGuard().verify(wrong).status is TrustStatus.FAILED
+
+
+class TestTransitions:
+    """verify_transition follows the UCP lifecycle in the minor format."""
+
+    @pytest.mark.parametrize("from_status,to_status", [
+        ("incomplete", "ready_for_complete"), ("incomplete", "requires_escalation"),
+        ("requires_escalation", "incomplete"), ("requires_escalation", "completed"),
+        ("ready_for_complete", "complete_in_progress"), ("ready_for_complete", "completed"),
+        ("ready_for_complete", "incomplete"), ("complete_in_progress", "completed"),
+        ("incomplete", "canceled"), ("complete_in_progress", "canceled"), ("incomplete", "incomplete"),
+    ])
+    def test_valid(self, from_status, to_status):
+        assert StateGuard().verify_transition(from_status, to_status).verified
+
+    @pytest.mark.parametrize("from_status,to_status", [
+        ("ready_for_complete", "failed"), ("incomplete", "cancelled"), ("completed", "incomplete"),
+        ("canceled", "incomplete"), ("completed", "canceled"), ("incomplete", "completed"),
+        ("incomplete", "Canceled"), ("incomplete ", "canceled"), (None, "canceled"), ("incomplete", None),
+    ])
+    def test_invalid(self, from_status, to_status):
+        assert not StateGuard().verify_transition(from_status, to_status).verified
+
+    def test_the_decimal_format_keeps_its_table(self):
+        decimal = StateGuard(amount_format="decimal")
+        assert decimal.verify_transition("ready_for_complete", "failed").verified
+        assert not decimal.verify_transition("ready_for_complete", "complete_in_progress").verified
+
+
+class TestAttestationSignsOnlyItsContext:
+    def sign(self, guard, checkout):
+        return guard.sign_checkout(checkout, None, transaction_attempt_id="attempt-1", request_nonce="nonce-1")
+
+    def test_a_wrapper_reading_another_context_gets_nothing_signed(self):
+        class Wrapper:  # no .context of its own; delegates to a minor verifier
+            def verify_checkout(self, checkout):
+                return UCPVerifier().verify_checkout(checkout)
+
+        decimal_guard = AttestationGuard(secret_key=SECRET, amount_format="decimal", verifier=Wrapper())
+        signed = self.sign(decimal_guard, SPEC_CHECKOUT)
+        assert (signed.verified, signed.token) == (False, None)
+        assert "context" in signed.error
+
+    def test_a_wrapper_reading_the_same_context_still_signs(self):
+        class Wrapper:
+            def verify_checkout(self, checkout):
+                return UCPVerifier().verify_checkout(checkout)
+
+        assert self.sign(AttestationGuard(secret_key=SECRET, verifier=Wrapper()), SPEC_CHECKOUT).verified
+
+    def test_a_result_that_records_no_context_gets_nothing_signed(self):
+        class Bare:
+            def verify_checkout(self, checkout):
+                result = UCPVerifier().verify_checkout(checkout)
+                result.context = {}
+                return result
+
+        signed = self.sign(AttestationGuard(secret_key=SECRET, verifier=Bare()), SPEC_CHECKOUT)
+        assert (signed.verified, signed.token) == (False, None)
+
+
+def test_the_fastapi_dependency_records_the_context():
+    import asyncio
+
+    verify = create_verification_dependency(amount_format="decimal")
+
+    class Request:
+        def __init__(self, body):
+            self.body = body
+
+        async def json(self):
+            if isinstance(self.body, Exception):
+                raise self.body
+            return self.body
+
+    decimal_record = VerificationContext(amount_format="decimal").as_dict()
+    assert asyncio.run(verify(Request(DECIMAL_CHECKOUT)))["context"] == decimal_record
+    assert asyncio.run(verify(Request([1])))["context"] == decimal_record
+    assert asyncio.run(verify(Request(json.JSONDecodeError("x", "", 0))))["context"] == decimal_record
+
+
+@pytest.mark.parametrize("path,target", [
+    ("$.line_items", "lines"), ("$.line_items[0]", "lines"), ("$['line_items'][0]", "lines"),
+    ('$["line_items"]', "lines"), ("$[ 'line_items' ]", "lines"), ("$.line_items[*].totals", "lines"),
+    ("$.totals[?@.type == \"fulfillment\"]", "other"), ("$", "other"), ("$.line_itemsX", "other"),
+    ("$['line_items',0]", "unknown"), ("$[*]", "unknown"), ("$..line_items", "unknown"),
+    ("$['line\\u005fitems']", "unknown"), ("$.l\u0456ne_items", "unknown"), ("$.line_items-1", "unknown"),
+    (" $.line_items", "invalid"), ("line_items", "invalid"), ("", "invalid"),
+])
+def test_allocation_target(path, target):
+    from qwed_ucp.guards._ucp import allocation_target
+
+    assert allocation_target(path) == target
+
 
 def test_the_fixture_holds_the_specifications_examples():
     from pathlib import Path
 
-    fixture = json.loads((Path(__file__).parent / "fixtures" / "basis_parity.json").read_text(encoding="utf-8"))
-    names = [c["name"] for c in fixture["cases"]]
+    names = [c["name"] for f in sorted((Path(__file__).parent / "fixtures").glob("basis_parity*.json"))
+             for c in json.loads(f.read_text(encoding="utf-8"))["cases"]]
     for example in ("checkout/rest.md:116", "checkout/index.md:160", "checkout/index.md:310",
                     "extensions/discount.md:460", "extensions/discount.md:569", "checkout/mcp.md:212"):
         assert any(f"spec {example}" in name for name in names), example

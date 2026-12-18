@@ -49,8 +49,16 @@ app.use(createQWEDUCPMiddleware({
 }));
 ```
 
-An unknown value throws a `TypeError`. A checkout whose `ucp.version` is not
-`specVersion` is `UNVERIFIABLE`. Every `verifyCheckoutLocally` result carries
+An unknown value throws a `TypeError`.
+
+The checkout's `ucp.version`:
+
+- minor format: absent, it is read as `specVersion`. A well-formed version
+  that is not `specVersion`, or not supported, is `UNVERIFIABLE`; a malformed
+  one (`2026-1-23`, a number, `ucp` that is not an object) is `FAILED`.
+- decimal format: only for checkouts that declare no `ucp.version`. One that
+  declares any version, even `specVersion`, is `UNVERIFIABLE`, because a UCP
+  checkout's amounts are minor units. Every `verifyCheckoutLocally` result carries
 the `context` it was read in. The rules are the Python package's: see its
 README, "Amounts, spec version and rounding".
 

@@ -342,6 +342,7 @@ function contextRecord(context) {
 
 // Currency Guard
 function verifyCurrency(checkout) {
+    if (!isObject(checkout)) return failed('Checkout must be a JSON object');
     const currency = checkout.currency;
 
     if (!currency) {
@@ -1057,13 +1058,10 @@ function readEntries(entries, label, checkoutLevel) {
         let problem = signError(where, type, amount);
         const displayText = own(entry, 'display_text');
         if (!problem && !absent(displayText) && !isText(displayText)) problem = `${where}: display_text must be text`;
-        if (!problem && checkoutLevel) {
-            if (!WELL_KNOWN_TYPES.has(type) && absent(displayText)) {
-                problem = `${where}: a business-defined type needs display_text`;
-            } else {
-                problem = linesError(where, entry, amount);
-            }
+        if (!problem && checkoutLevel && !WELL_KNOWN_TYPES.has(type) && absent(displayText)) {
+            problem = `${where}: a business-defined type needs display_text`;
         }
+        if (!problem) problem = linesError(where, entry, amount);
         if (problem) return { problem };
         read.push({ type, amount });
     }
@@ -1110,6 +1108,22 @@ function checkItemisedMinor(checkout, component, field, claimed) {
     return [];
 }
 
+// The first segment of an RFC 9535 JSONPath query, as the Python
+// _FIRST_SEGMENT: a member name in dot notation, or one quoted name in brackets.
+const FIRST_SEGMENT = /^\$(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[[ \t\n\r]*(?:'([^'\\]*)'|"([^"\\]*)")[ \t\n\r]*\])/;
+
+/** Where an allocation path points: 'lines', 'other', 'unknown' or 'invalid' (as the Python allocation_target). */
+function allocationTarget(path) {
+    if (!path.startsWith('$')) return 'invalid';
+    if (path === '$') return 'other';
+    const match = FIRST_SEGMENT.exec(path);
+    if (!match) return 'unknown';
+    const rest = path.slice(match[0].length);
+    if (rest !== '' && rest[0] !== '.' && rest[0] !== '[') return 'unknown';
+    const name = [match[1], match[2], match[3]].find(group => group !== undefined);
+    return name === 'line_items' ? 'lines' : 'other';
+}
+
 /** discounts.applied: positive magnitudes, split between discount and items_discount by their allocations. */
 function readApplied(applied) {
     if (!Array.isArray(applied)) return { problems: [failedOn('discount', 'discounts.applied must be a list')] };
@@ -1134,6 +1148,7 @@ function readApplied(applied) {
         let allocated = 0n;
         let toLines = 0;
         let elsewhere = 0;
+        let unplaced = 0;
         for (let j = 0; j < allocations.length; j++) {
             const allocation = allocations[j];
             const path = isObject(allocation) ? own(allocation, 'path') : undefined;
@@ -1142,28 +1157,41 @@ function readApplied(applied) {
                 return { problems: [failedOn('discount', `${where}.allocations[${j}] needs a text path and an amount of 0 or more`)] };
             }
             allocated += share;
-            if (path === '$.line_items' || path.startsWith('$.line_items[')) toLines++;
-            else elsewhere++;
+            const target = allocationTarget(path);
+            if (target === 'invalid') {
+                return { problems: [failedOn('discount', `${where}.allocations[${j}]: path ${describe(path)} is not a JSONPath query`)] };
+            }
+            if (target === 'lines') toLines++;
+            else if (target === 'other') elsewhere++;
+            else unplaced++;
         }
         if (allocated !== amount) {
             return { problems: [failedOn('discount', `${where}: allocations add up to ${allocated}, not ${amount}`)] };
         }
-        if (toLines && elsewhere) split = false;
+        if (unplaced || (toLines && elsewhere)) split = false;
         else if (toLines) itemsSide += amount;
         else discountSide += amount;
     }
     return { applied: { discountSide, itemsSide, total, split }, problems: [] };
 }
 
-/** The line items' own items_discount entries, as a magnitude: { rollup (or null), problems }. */
+/**
+ * The line items' own items_discount entries, as the Python _line_rollup:
+ * { rollup: { known, complete } (or null when there are no lines), problems }.
+ * A line without totals makes the sum incomplete; one with totals but no
+ * items_discount adds 0.
+ */
 function lineRollup(checkout) {
     const lines = own(checkout, 'line_items');
     if (!Array.isArray(lines) || lines.length === 0) return { rollup: null, problems: [] };
-    let rollup = 0n;
-    let found = false;
+    let known = 0n;
+    let complete = true;
     for (let i = 0; i < lines.length; i++) {
         const totals = isObject(lines[i]) ? own(lines[i], 'totals') : undefined;
-        if (!Array.isArray(totals)) return { rollup: null, problems: [] };
+        if (!Array.isArray(totals)) {
+            complete = false;
+            continue;
+        }
         for (let j = 0; j < totals.length; j++) {
             const entry = totals[j];
             if (!(isObject(entry) && own(entry, 'type') === 'items_discount')) continue;
@@ -1171,11 +1199,10 @@ function lineRollup(checkout) {
             if (amount === null || amount >= 0n) {
                 return { rollup: null, problems: [failedOn('items_discount', `line_items[${i}].totals[${j}]: items_discount must be a negative integer`)] };
             }
-            rollup -= amount;
-            found = true;
+            known -= amount;
         }
     }
-    return { rollup: found ? rollup : null, problems: [] };
+    return { rollup: { known, complete }, problems: [] };
 }
 
 /** discount and items_discount (as magnitudes) against their bases. */
@@ -1208,7 +1235,8 @@ function checkDiscountsMinor(checkout, subtotal, discount, items, context) {
             if (applied.total !== discount + items) {
                 findings.push(failedOn('discount', `discounts.applied add up to ${applied.total}, but the discounts are ${discount + items}`));
             } else if (!applied.split) {
-                findings.push(unprovenOn('discount', 'discounts.applied has an entry allocated both to line items and elsewhere'));
+                findings.push(unprovenOn('discount', 'discounts.applied has an entry allocated both to line items and elsewhere, ' +
+                    'or to a path whose target cannot be placed'));
             } else {
                 if (applied.discountSide !== discount) {
                     findings.push(failedOn('discount', `discounts.applied (not on line items) add up to ${applied.discountSide}, but discount is ${discount}`));
@@ -1225,10 +1253,12 @@ function checkDiscountsMinor(checkout, subtotal, discount, items, context) {
     const { rollup, problems } = lineRollup(checkout);
     findings.push(...problems);
     if (rollup !== null) {
-        if (rollup !== items) {
-            findings.push(failedOn('items_discount', `the line items' items_discount add up to ${rollup}, but items_discount is ${items}`));
+        if (rollup.complete && rollup.known !== items) {
+            findings.push(failedOn('items_discount', `the line items' items_discount add up to ${rollup.known}, but items_discount is ${items}`));
+        } else if (rollup.known > items) {
+            findings.push(failedOn('items_discount', `the line items' items_discount add up to at least ${rollup.known}, but items_discount is ${items}`));
         }
-        itemsProven = true;
+        itemsProven = itemsProven || rollup.complete;
     }
 
     if (discount !== 0n && !discountProven) {
@@ -1282,22 +1312,33 @@ function checkTaxMinor(checkout, subtotal, discounts, fulfillment, fee, tax, con
 
 function checkTaxLinesMinor(key, lines, base, tax, context) {
     if (!Array.isArray(lines)) return [failedOn('tax', `${key} must be a list of objects with a rate and an amount`)];
+    // Every line is checked, as the Python _check_tax_lines.
     const findings = [];
     let sum = 0n;
+    let summable = true;
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        if (!isObject(line)) return [failedOn('tax', `${key}[${i}] is not an object with a rate and an amount`)];
-        const rate = parseRate(own(line, 'rate'));
-        if (rate === null) return [unprovenOn('tax', `${key}[${i}] rate ${describe(own(line, 'rate'))} is not a rate from 0 to 1`)];
+        if (!isObject(line)) {
+            findings.push(failedOn('tax', `${key}[${i}] is not an object with a rate and an amount`));
+            summable = false;
+            continue;
+        }
         const amount = toMinor(own(line, 'amount'));
         if (amount === null || amount < 0n) {
-            return [failedOn('tax', `${key}[${i}]: amount ${describe(own(line, 'amount'))} is not an integer of 0 or more`)];
+            findings.push(failedOn('tax', `${key}[${i}]: amount ${describe(own(line, 'amount'))} is not an integer of 0 or more`));
+            summable = false;
+            continue;
+        }
+        sum += amount;
+        const rate = parseRate(own(line, 'rate'));
+        if (rate === null) {
+            findings.push(unprovenOn('tax', `${key}[${i}] rate ${describe(own(line, 'rate'))} is not a rate from 0 to 1`));
+            continue;
         }
         const expected = roundWhole(times(base, rate), context);
         if (expected !== amount) findings.push(failedOn('tax', `${key}[${i}] at rate ${show(rate)} of ${base} is ${expected}, not ${amount}`));
-        sum += amount;
     }
-    if (sum !== tax) findings.push(failedOn('tax', `${key} add up to ${sum}, but tax is ${tax}`));
+    if (summable && sum !== tax) findings.push(failedOn('tax', `${key} add up to ${sum}, but tax is ${tax}`));
     return findings;
 }
 
@@ -1399,7 +1440,8 @@ function lineTotalsErrors(line, where, amount) {
         errors.push(`${where}: price x quantity is ${amount}, but the line subtotal is ${sumOfType(entries, 'subtotal')}`);
     }
     if (countOf(entries, 'total')) {
-        const parts = entries.filter(e => e.type !== 'total').reduce((a, e) => a + e.amount, 0n);
+        // The line's subtotal is its price x quantity, stated or not.
+        const parts = entries.filter(e => e.type !== 'subtotal' && e.type !== 'total').reduce((a, e) => a + e.amount, amount);
         if (parts !== sumOfType(entries, 'total')) {
             errors.push(`${where}: line totals add up to ${parts}, but the line total is ${sumOfType(entries, 'total')}`);
         }
