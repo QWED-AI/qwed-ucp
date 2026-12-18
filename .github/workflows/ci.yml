@@ -38,8 +38,10 @@ jobs:
 
   action:
     # The repository's own GitHub Action (action.yml), as a workflow uses it:
-    # its verdict is the gate. Verified checkouts must pass; a wrong tax and
-    # an empty list, which verifies nothing, must fail.
+    # its verdict is the gate. Verified checkouts must pass, in minor units by
+    # default and as decimals with amount-format: decimal; a wrong tax, an
+    # empty list (which verifies nothing), decimal amounts in the default
+    # format and an unknown amount-format must fail.
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -77,10 +79,33 @@ jobs:
         with:
           transaction-file: tests/fixtures/action/empty.json
 
-      - name: Both must have failed
+      - name: Decimal checkouts pass when amount-format is decimal
+        uses: ./
+        with:
+          transaction-file: tests/fixtures/action/verified-decimal.json
+          amount-format: decimal
+
+      - name: Decimal checkouts are blocked in the default format
+        id: decimal_default
+        continue-on-error: true
+        uses: ./
+        with:
+          transaction-file: tests/fixtures/action/verified-decimal.json
+
+      - name: An unknown amount-format is refused
+        id: unknown_format
+        continue-on-error: true
+        uses: ./
+        with:
+          transaction-file: tests/fixtures/action/verified.json
+          amount-format: cents
+
+      - name: All must have failed
         env:
           BLOCKED: ${{ steps.blocked.outcome }}
           EMPTY: ${{ steps.empty.outcome }}
+          DECIMAL_DEFAULT: ${{ steps.decimal_default.outcome }}
+          UNKNOWN_FORMAT: ${{ steps.unknown_format.outcome }}
         run: |
           set -euo pipefail
           if [ "$BLOCKED" != "failure" ]; then
@@ -89,6 +114,14 @@ jobs:
           fi
           if [ "$EMPTY" != "failure" ]; then
             echo "::error::the Action passed an empty transaction list ($EMPTY)"
+            exit 1
+          fi
+          if [ "$DECIMAL_DEFAULT" != "failure" ]; then
+            echo "::error::the Action read decimal amounts in the default (minor) format ($DECIMAL_DEFAULT)"
+            exit 1
+          fi
+          if [ "$UNKNOWN_FORMAT" != "failure" ]; then
+            echo "::error::the Action ran with an unknown amount-format ($UNKNOWN_FORMAT)"
             exit 1
           fi
 

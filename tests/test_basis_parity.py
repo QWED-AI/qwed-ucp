@@ -1,9 +1,11 @@
 """Shared verdicts for the Python guards and the Express middleware (GHSA-g77m).
 
 tests/fixtures/basis_parity.json lists checkouts with the verdict the Money
-Guard and the Line Items Guard must reach. middleware/express/test.js asserts
-the same file against the Express guards, so the two implementations agree on
-every case.
+Guard and the Line Items Guard (and, where a case gives one, the State Guard)
+must reach, read in the case's context: ``amount_format`` and, where given,
+``spec_version`` and ``rounding_mode``. middleware/express/test.js asserts the
+same file against the Express guards, so the two implementations agree on
+every case. The expected verdicts are written by hand.
 """
 
 import json
@@ -13,6 +15,7 @@ import pytest
 
 from qwed_ucp.guards.line_items import LineItemsGuard
 from qwed_ucp.guards.money import MoneyGuard
+from qwed_ucp.guards.state import StateGuard
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "basis_parity.json"
 CASES = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
@@ -25,9 +28,23 @@ def test_case_names_are_unique():
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_python_guards_match_the_fixture(case):
+    context = case["context"]
     expected = {"money": case["money"], "line_items": case.get("line_items", "VERIFIED")}
     got = {
-        "money": MoneyGuard().verify(case["checkout"]).status.name,
-        "line_items": LineItemsGuard().verify(case["checkout"]).status.name,
+        "money": MoneyGuard(**context).verify(case["checkout"]).status.name,
+        "line_items": LineItemsGuard(**context).verify(case["checkout"]).status.name,
     }
+    if "state" in case:
+        expected["state"] = case["state"]
+        got["state"] = StateGuard(**context).verify(case["checkout"]).status.name
     assert got == expected
+
+
+def test_every_case_names_its_amount_format():
+    assert all(case["context"]["amount_format"] in ("minor", "decimal") for case in CASES)
+
+
+def test_cases_a_to_i_of_issue_77_are_in_the_fixture():
+    names = {case["name"] for case in CASES}
+    for letter in "ABCDEFGHI":
+        assert any(name.startswith(f"minor: {letter}:") for name in names), letter

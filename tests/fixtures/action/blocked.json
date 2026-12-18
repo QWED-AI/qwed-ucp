@@ -1,14 +1,36 @@
 [
   {
+    "ucp": {
+      "version": "2026-08-25"
+    },
     "id": "order-2001",
     "currency": "USD",
     "status": "ready_for_complete",
     "tax_rate": 0.0825,
-    "line_items": [{"id": "bouquet_roses", "quantity": 1, "price": 100.00}],
+    "line_items": [
+      {
+        "id": "li_roses",
+        "item": {
+          "id": "bouquet_roses",
+          "title": "Roses",
+          "price": 10000
+        },
+        "quantity": 1
+      }
+    ],
     "totals": [
-      {"type": "subtotal", "amount": 100.00},
-      {"type": "tax", "amount": 8.00},
-      {"type": "total", "amount": 108.00}
+      {
+        "type": "subtotal",
+        "amount": 10000
+      },
+      {
+        "type": "tax",
+        "amount": 800
+      },
+      {
+        "type": "total",
+        "amount": 10800
+      }
     ]
   }
 ]

@@ -9,9 +9,26 @@ inputs:
   transaction-file:
     description: 'Path to JSON transaction logs'
     required: true
+  amount-format:
+    description: >-
+      How amounts are read: minor (integer minor units, as UCP defines them;
+      10000 is 100.00 USD) or decimal (the format of qwed-ucp before 0.7.0)
+    required: false
+    default: 'minor'
+  spec-version:
+    description: 'UCP version read in the minor format: 2026-08-25 or 2026-04-08'
+    required: false
+    default: '2026-08-25'
+  rounding-mode:
+    description: 'How a computed amount is rounded: half_up, half_even, down or up'
+    required: false
+    default: 'half_up'
 
 runs:
   using: 'docker'
   image: 'Dockerfile'
   args:
     - ${{ inputs.transaction-file }}
+    - ${{ inputs.amount-format }}
+    - ${{ inputs.spec-version }}
+    - ${{ inputs.rounding-mode }}

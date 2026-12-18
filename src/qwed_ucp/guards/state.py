@@ -9,7 +9,22 @@ Uses logical verification to ensure state transitions are valid:
 from dataclasses import dataclass, field
 from typing import Any
 
+from qwed_ucp.context import VerificationContext, make_context
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
+
+# The checkout statuses of UCP 2026-04-08 and 2026-08-25 (Checkout,
+# "Checkout Status Lifecycle"), compared exactly.
+UCP_STATUSES = (
+    "incomplete",
+    "requires_escalation",
+    "ready_for_complete",
+    "complete_in_progress",
+    "completed",
+    "canceled",
+)
+
+# Statuses at which the buyer has committed to the lines.
+_NEEDS_LINES = ("ready_for_complete", "complete_in_progress", "completed")
 
 
 @dataclass
@@ -38,11 +53,32 @@ class StateGuard:
     1. status == "completed" -> order must exist
     2. status == "ready_for_complete" -> payment_method must exist
     3. line_items must not be empty for non-incomplete status
+
+    That is the decimal format (``amount_format="decimal"``), with the
+    statuses qwed-ucp accepted before 0.7.0. In the minor format (the
+    default) the status is one of ``UCP_STATUSES``, required and compared
+    exactly:
+    - requires_escalation -> a non-empty text continue_url
+    - completed -> order is an object
+    - complete_in_progress -> no order yet
+    - ready_for_complete, complete_in_progress, completed -> line_items
     """
     
-    # Valid UCP checkout statuses
+    # Statuses accepted in the decimal format
     VALID_STATUSES = {"incomplete", "ready_for_complete", "completed", "failed", "cancelled"}
-    
+
+    def __init__(
+        self,
+        context: VerificationContext | None = None,
+        *,
+        amount_format: str | None = None,
+        spec_version: str | None = None,
+        rounding_mode: str | None = None,
+    ):
+        """Args: as for ``MoneyGuard``."""
+        self.context = make_context(
+            context, amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
+
     def verify(self, checkout: dict[str, Any]) -> StateGuardResult:
         """
         Verify checkout state logic.
@@ -53,6 +89,67 @@ class StateGuard:
         Returns:
             StateGuardResult with verification status
         """
+        if not isinstance(checkout, dict):
+            result = StateGuardResult(verified=False, error="Checkout must be a JSON object")
+        elif self.context.minor:
+            result = self._verify_minor(checkout)
+        else:
+            result = self._verify_decimal(checkout)
+        result.details["context"] = self.context.as_dict()
+        return result
+
+    def _verify_minor(self, checkout: dict[str, Any]) -> StateGuardResult:
+        status = checkout.get("status")
+        if type(status) is not str or status not in UCP_STATUSES:
+            return StateGuardResult(
+                verified=False,
+                error=f"Invalid status {status!r}. Valid: {', '.join(UCP_STATUSES)}",
+                details={"status": status, "valid_statuses": list(UCP_STATUSES)},
+            )
+        rules = {
+            "requires_escalation": (
+                "requires_escalation -> continue_url exists",
+                lambda: type(checkout.get("continue_url")) is str and checkout["continue_url"] != "",
+                "Status is 'requires_escalation' but 'continue_url' is missing",
+            ),
+            "completed": (
+                "completed -> order exists",
+                lambda: isinstance(checkout.get("order"), dict),
+                "Status is 'completed' but 'order' object is missing",
+            ),
+            "complete_in_progress": (
+                "complete_in_progress -> no order yet",
+                lambda: checkout.get("order") is None,
+                "Status is 'complete_in_progress' but an 'order' is present",
+            ),
+        }
+        checked = []
+        if status in rules:
+            rule, holds, error = rules[status]
+            checked.append(rule)
+            if not holds():
+                return StateGuardResult(verified=False, error=error, details={"status": status, "rule": rule})
+        lines = checkout.get("line_items")
+        if status in _NEEDS_LINES:
+            checked.append(f"{status} -> line_items exist")
+            if not isinstance(lines, list) or not lines:
+                return StateGuardResult(
+                    verified=False,
+                    error=f"Status is '{status}' but 'line_items' is empty",
+                    details={"status": status, "line_items_count": 0, "rule": checked[-1]},
+                )
+        return StateGuardResult(
+            verified=True,
+            details={
+                "status": status,
+                "has_order": checkout.get("order") is not None,
+                "line_items_count": len(lines) if isinstance(lines, list) else 0,
+                "rules_checked": checked,
+            },
+        )
+
+    def _verify_decimal(self, checkout: dict[str, Any]) -> StateGuardResult:
+        """The statuses and rules qwed-ucp applied before 0.7.0."""
         status = checkout.get("status", "").lower()
         
         # Check for valid status

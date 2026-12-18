@@ -12,6 +12,7 @@
 
 const DEFAULT_VERIFY_PATHS = ['/checkout', '/checkout-sessions', '/payment', '/cart'];
 const DEFAULT_VERIFY_METHODS = ['POST', 'PUT', 'PATCH'];
+const PACKAGE_VERSION = require('./package.json').version;
 
 /**
  * Create QWED-UCP verification middleware for Express.js
@@ -29,6 +30,12 @@ const DEFAULT_VERIFY_METHODS = ['POST', 'PUT', 'PATCH'];
  * @param {boolean} options.acknowledgeFailOpen - Required (exactly true) with blockOnFailure: false
  * @param {Function} options.onVerified - Callback when verified successfully
  * @param {Function} options.onFailed - Callback when verification fails
+ * @param {string} options.amountFormat - 'minor' (default: integer minor units,
+ *   as UCP defines them) or 'decimal' (the format before 0.7.0)
+ * @param {string} options.specVersion - UCP version read in the minor format
+ *   (default '2026-08-25')
+ * @param {string} options.roundingMode - 'half_up' (default), 'half_even',
+ *   'down' or 'up'
  */
 function createQWEDUCPMiddleware(options = {}) {
     const {
@@ -39,6 +46,7 @@ function createQWEDUCPMiddleware(options = {}) {
     } = options;
     const verifyPaths = listOption(options.verifyPaths, 'verifyPaths', DEFAULT_VERIFY_PATHS);
     const verifyMethods = listOption(options.verifyMethods, 'verifyMethods', DEFAULT_VERIFY_METHODS);
+    const context = makeContext(options);
 
     if (typeof blockOnFailure !== 'boolean') {
         throw new TypeError('blockOnFailure must be a boolean');
@@ -65,7 +73,7 @@ function createQWEDUCPMiddleware(options = {}) {
         if (rejectUnparseableBody(req, res)) return;
 
         try {
-            const result = verifyCheckoutLocally(req.body);
+            const result = verifyCheckoutLocally(req.body, context);
             res.set('X-QWED-Verified', result.verified.toString());
             res.set('X-QWED-Guards-Passed', result.guardsPassed.toString());
 
@@ -231,15 +239,21 @@ function invokeCallback(cb, result, req, name) {
 /**
  * Verify checkout data locally using JavaScript guards
  * This provides basic verification without needing the Python API
+ *
+ * @param {Object} checkout - The checkout object
+ * @param {Object} options - { amountFormat, specVersion, roundingMode }, as
+ *   for createQWEDUCPMiddleware
  */
-function verifyCheckoutLocally(checkout) {
+function verifyCheckoutLocally(checkout, options) {
+    const context = makeContext(options);
     const result = {
         verified: true,
         status: VERIFIED,
         guardsPassed: 0,
         guardsFailed: 0,
         details: [],
-        error: null
+        error: null,
+        context: contextRecord(context),
     };
 
     // Guard 1: Currency (required)
@@ -247,15 +261,15 @@ function verifyCheckoutLocally(checkout) {
     addGuardResult(result, 'Currency Guard', currencyResult);
 
     // Guard 2: Totals Math
-    const mathResult = verifyTotalsMath(checkout);
+    const mathResult = verifyTotalsMath(checkout, context);
     addGuardResult(result, 'Money Guard', mathResult);
 
     // Guard 3: State Machine
-    const stateResult = verifyState(checkout);
+    const stateResult = verifyState(checkout, context);
     addGuardResult(result, 'State Guard', stateResult);
 
     // Guard 4: Line Items
-    const lineItemsResult = verifyLineItems(checkout);
+    const lineItemsResult = verifyLineItems(checkout, context);
     addGuardResult(result, 'Line Items Guard', lineItemsResult);
 
     return result;
@@ -282,6 +296,48 @@ function addGuardResult(result, name, guardResult) {
         status,
         error: guardResult.error
     });
+}
+
+// The verification context: how a checkout's amounts are read, as
+// src/qwed_ucp/context.py. It comes from the integrator's options, never from
+// the checkout; an option with a value not listed here throws.
+const AMOUNT_FORMATS = ['minor', 'decimal'];
+const SPEC_VERSIONS = ['2026-04-08', '2026-08-25'];
+const DEFAULT_SPEC_VERSION = '2026-08-25';
+const ROUNDING_MODES = ['half_up', 'half_even', 'down', 'up'];
+const CONTEXT = Symbol('qwed-ucp context');
+
+function choice(name, value, allowed, fallback) {
+    if (value === undefined || value === null) return fallback;
+    if (typeof value !== 'string' || !allowed.includes(value)) {
+        throw new TypeError(`${name} must be one of ${allowed.join(', ')}, got ${describe(value)}`);
+    }
+    return value;
+}
+
+/** A frozen context from { amountFormat, specVersion, roundingMode } (or a context). */
+function makeContext(options) {
+    if (options === undefined || options === null) options = {};
+    if (options[CONTEXT]) return options;
+    if (typeof options !== 'object') throw new TypeError('options must be an object');
+    const amountFormat = choice('amountFormat', options.amountFormat, AMOUNT_FORMATS, 'minor');
+    return Object.freeze({
+        [CONTEXT]: true,
+        amountFormat,
+        specVersion: choice('specVersion', options.specVersion, SPEC_VERSIONS, DEFAULT_SPEC_VERSION),
+        roundingMode: choice('roundingMode', options.roundingMode, ROUNDING_MODES, 'half_up'),
+        minor: amountFormat === 'minor',
+    });
+}
+
+/** The context as results record it, as the Python VerificationContext.as_dict(). */
+function contextRecord(context) {
+    return {
+        amount_format: context.amountFormat,
+        spec_version: context.minor ? context.specVersion : null,
+        rounding_mode: context.roundingMode,
+        qwed_ucp_version: PACKAGE_VERSION,
+    };
 }
 
 // Currency Guard
@@ -434,14 +490,23 @@ function cmp(a, b) {
 const eq = (a, b) => cmp(a, b) === 0;
 const show = a => formatAmount(a.coef, a.exp);
 
-/** Round half up (away from zero on a tie) to the given minor units. */
-function roundHalfUp(a, units) {
+/**
+ * Round to the given minor units: half up (away from zero on a tie) by
+ * default, half even, down (toward zero) or up (away from zero), as the
+ * Python round_money.
+ */
+function roundTo(a, units, mode = 'half_up') {
     if (a.exp >= -units) return a;
     const divisor = 10n ** BigInt(-units - a.exp);
     const negative = a.coef < 0n;
     const abs = negative ? -a.coef : a.coef;
     let q = abs / divisor;
-    if (2n * (abs % divisor) >= divisor) q += 1n;
+    const twice = 2n * (abs % divisor);
+    if ((mode === 'half_up' && twice >= divisor) ||
+        (mode === 'half_even' && (twice > divisor || (twice === divisor && q % 2n === 1n))) ||
+        (mode === 'up' && twice > 0n)) {
+        q += 1n;
+    }
     return { coef: negative ? -q : q, exp: -units };
 }
 
@@ -469,7 +534,16 @@ function parseRate(value) {
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (obj, key) => (isObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined);
 const given = (obj, key) => own(obj, key) !== undefined && own(obj, key) !== null;
-const describe = value => quoteForError(typeof value === 'string' ? value : String(JSON.stringify(value)));
+const describe = value => quoteForError(typeof value === 'string' ? value : jsonText(value));
+
+/** JSON text for a value, or String(value) for one JSON cannot write (a BigInt, a cycle). */
+function jsonText(value) {
+    try {
+        return String(JSON.stringify(value));
+    } catch (error) {
+        return typeof value === 'bigint' ? `${value}n` : String(value);
+    }
+}
 
 // The amounts tax may be charged on, by name, as the Python TAX_BASES.
 const TAX_BASES = ['subtotal', 'subtotal_after_discount', 'subtotal_after_discount_plus_fulfillment'];
@@ -482,7 +556,18 @@ const TAX_BASES = ['subtotal', 'subtotal_after_discount', 'subtotal_after_discou
 // again from its basis (see the Python MoneyGuard docstring): one that
 // disagrees is FAILED, one with no basis this guard can check is
 // UNVERIFIABLE. Rates are fractions from 0 to 1.
-function verifyTotalsMath(checkout) {
+//
+// That is the decimal format (amountFormat: 'decimal'). The minor format (the
+// default) reads amounts as UCP defines them: see verifyTotalsMinor.
+function verifyTotalsMath(checkout, options) {
+    const context = makeContext(options);
+    if (!isObject(checkout)) return failed('Checkout must be a JSON object');
+    const version = versionFinding(checkout, context);
+    if (version) return version;
+    return context.minor ? verifyTotalsMinor(checkout, context) : verifyTotalsDecimal(checkout, context);
+}
+
+function verifyTotalsDecimal(checkout, context) {
     const read = readTotals(checkout?.totals);
     if (read.refusal) return read.refusal;
     const amounts = read.amounts;
@@ -499,10 +584,10 @@ function verifyTotalsMath(checkout) {
         ['subtotal', 'discount', 'fulfillment', 'tax', 'fee', 'total'].map(get);
 
     const findings = [
-        ...checkDiscount(checkout, subtotal, discount, units),
+        ...checkDiscount(checkout, subtotal, discount, units, context),
         ...checkItemised(checkout, 'fulfillment', 'shipping', fulfillment, units),
         ...checkItemised(checkout, 'fee', 'fees', fee, units),
-        ...checkTax(checkout, subtotal, discount, fulfillment, fee, tax, units),
+        ...checkTax(checkout, subtotal, discount, fulfillment, fee, tax, units, context),
     ];
 
     // Formula: Total = Subtotal - Discount + Fulfillment + Tax + Fee, worked
@@ -626,11 +711,11 @@ function checkItemised(checkout, component, field, claimed, units) {
     return [];
 }
 
-function checkDiscount(checkout, subtotal, discount, units) {
+function checkDiscount(checkout, subtotal, discount, units, context) {
     if (cmp(discount, subtotal) > 0) {
         return [failed(`discount ${show(discount)} exceeds subtotal ${show(subtotal)}`)];
     }
-    const byRate = checkDiscountRate(checkout, subtotal, discount, units);
+    const byRate = checkDiscountRate(checkout, subtotal, discount, units, context);
     const byItems = checkDiscountsApplied(checkout, discount, units);
     const findings = [...byRate.findings, ...byItems.findings];
     if (!byRate.checked && !byItems.checked && !findings.length && discount.coef !== 0n) {
@@ -640,13 +725,13 @@ function checkDiscount(checkout, subtotal, discount, units) {
 }
 
 /** { checked: whether a discount_rate was given, findings }: discount = rate x subtotal. */
-function checkDiscountRate(checkout, subtotal, discount, units) {
+function checkDiscountRate(checkout, subtotal, discount, units, context) {
     if (!given(checkout, 'discount_rate')) return { checked: false, findings: [] };
     const rate = parseRate(checkout.discount_rate);
     if (rate === null) {
         return { checked: true, findings: [unverifiable(`discount_rate ${describe(checkout.discount_rate)} is not a rate from 0 to 1`)] };
     }
-    const expected = roundHalfUp(mul(subtotal, rate), units);
+    const expected = roundTo(mul(subtotal, rate), units, context.roundingMode);
     if (!eq(expected, discount)) {
         return { checked: true, findings: [failed(`discount at rate ${show(rate)} of ${show(subtotal)} is ${show(expected)}, not ${show(discount)}`)] };
     }
@@ -683,7 +768,7 @@ function taxBase(checkout, subtotal, discount, fulfillment, fee) {
     return { base: add(sub(subtotal, discount), fulfillment) };
 }
 
-function checkTax(checkout, subtotal, discount, fulfillment, fee, tax, units) {
+function checkTax(checkout, subtotal, discount, fulfillment, fee, tax, units, context) {
     const sources = ['tax_rate', 'tax_lines', 'tax_breakdown'].filter(key => given(checkout, key));
     if (!sources.length) {
         return tax.coef !== 0n ? [unverifiable(`tax ${show(tax)} has no tax_rate or tax_lines to check it against`)] : [];
@@ -697,20 +782,20 @@ function checkTax(checkout, subtotal, discount, fulfillment, fee, tax, units) {
         if (rate === null) {
             findings.push(unverifiable(`tax_rate ${describe(checkout.tax_rate)} is not a rate from 0 to 1`));
         } else {
-            const expected = roundHalfUp(mul(base, rate), units);
+            const expected = roundTo(mul(base, rate), units, context.roundingMode);
             if (!eq(expected, tax)) {
                 findings.push(failed(`tax at rate ${show(rate)} of ${show(base)} is ${show(expected)}, not ${show(tax)}`));
             }
         }
     }
     for (const key of ['tax_lines', 'tax_breakdown']) {
-        if (sources.includes(key)) findings.push(...checkTaxLines(key, checkout[key], base, tax, units));
+        if (sources.includes(key)) findings.push(...checkTaxLines(key, checkout[key], base, tax, units, context));
     }
     return findings;
 }
 
 /** Each line is rate x base; the lines add up to the tax. */
-function checkTaxLines(key, lines, base, tax, units) {
+function checkTaxLines(key, lines, base, tax, units, context) {
     if (!Array.isArray(lines)) return [unverifiable(`${key} must be a list of objects with a rate and an amount`)];
     const amounts = [];
     const findings = [];
@@ -722,7 +807,7 @@ function checkTaxLines(key, lines, base, tax, units) {
         if (rate === null || amount === null) {
             return [unverifiable(`${key}[${i}] needs a rate from 0 to 1 and a valid amount`)];
         }
-        const expected = roundHalfUp(mul(base, rate), units);
+        const expected = roundTo(mul(base, rate), units, context.roundingMode);
         if (!eq(expected, amount)) {
             findings.push(failed(`${key}[${i}] at rate ${show(rate)} of ${show(base)} is ${show(expected)}, not ${show(amount)}`));
         }
@@ -731,8 +816,16 @@ function checkTaxLines(key, lines, base, tax, units) {
     return findings.concat(checkAmounts('tax', key, amounts, tax, units));
 }
 
-// State Guard - Verify checkout state
-function verifyState(checkout) {
+// State Guard - Verify checkout state. In the minor format (the default) the
+// status is one of UCP_STATUSES, required and compared exactly, as the Python
+// StateGuard; in the decimal format, the statuses before 0.7.0.
+function verifyState(checkout, options) {
+    const context = makeContext(options);
+    if (!isObject(checkout)) return failed('Checkout must be a JSON object');
+    return context.minor ? verifyStateMinor(checkout) : verifyStateDecimal(checkout);
+}
+
+function verifyStateDecimal(checkout) {
     const status = (checkout.status || '').toLowerCase();
     const validStatuses = ['incomplete', 'ready_for_complete', 'completed', 'failed', 'cancelled'];
 
@@ -766,7 +859,14 @@ function isEmpty(value) {
 // Line Items Guard - the Python LineItemsGuard, rule for rule: each line is
 // price x quantity rounded half up to the currency's minor units, and the
 // lines add up to the subtotal exactly. A line with no price is UNVERIFIABLE.
-function verifyLineItems(checkout) {
+// That is the decimal format; the minor format is verifyLineItemsMinor.
+function verifyLineItems(checkout, options) {
+    const context = makeContext(options);
+    if (!isObject(checkout)) return failed('Checkout must be a JSON object');
+    return context.minor ? verifyLineItemsMinor(checkout, context) : verifyLineItemsDecimal(checkout, context);
+}
+
+function verifyLineItemsDecimal(checkout, context) {
     const lineItems = checkout.line_items;
     if (isEmpty(lineItems)) return passed();
     if (!Array.isArray(lineItems)) return failed('line_items must be a list');
@@ -778,7 +878,7 @@ function verifyLineItems(checkout) {
     const unproven = [];
     let calculated = ZERO;
     lineItems.forEach((item, i) => {
-        const line = checkLine(item, i, units);
+        const line = checkLine(item, i, units, context);
         errors.push(...line.errors);
         if (line.unproven) unproven.push(line.unproven);
         if (line.total) calculated = add(calculated, line.total);
@@ -793,7 +893,7 @@ function verifyLineItems(checkout) {
 const absent = value => value === undefined || value === null;
 
 /** One line: { total, errors, unproven }; total is price x quantity rounded half up, or null. */
-function checkLine(item, i, units) {
+function checkLine(item, i, units, context) {
     const refuse = error => ({ total: null, errors: [error], unproven: null });
     if (!isObject(item)) return refuse(`Item ${i}: not an object`);
     const id = describe(item.id === undefined ? `item-${i}` : item.id);
@@ -813,7 +913,7 @@ function checkLine(item, i, units) {
     if (unitPrice.coef < 0n) return refuse(`Item ${id}: price cannot be negative (${show(unitPrice)})`);
 
     const exact = mul(unitPrice, { coef: BigInt(quantity), exp: 0 });
-    const total = roundHalfUp(exact, units);
+    const total = roundTo(exact, units, context.roundingMode);
     const stated = absent(item.total) ? item.line_total : item.total;
     if (absent(stated)) return { total, errors: [], unproven: null };
     const statedAmount = parseAmount(stated);
@@ -851,6 +951,518 @@ function subtotalErrors(checkout, calculated, units) {
     return [];
 }
 
+// ---------------------------------------------------------------------------
+// The minor format: checkouts as UCP 2026-08-25 defines them, rule for rule as
+// src/qwed_ucp/guards/_ucp.py. Every amount is a signed integer in minor units
+// within +-(2^53 - 1), worked with as a BigInt. Nothing is repaired: a wrong
+// sign, a fraction, text or an out-of-range number is FAILED, and a type is
+// compared exactly as written.
+// ---------------------------------------------------------------------------
+
+const NEGATIVE_TYPES = new Set(['discount', 'items_discount']);
+const NON_NEGATIVE_TYPES = new Set(['subtotal', 'fulfillment', 'tax', 'fee']);
+const WELL_KNOWN_TYPES = new Set([...NEGATIVE_TYPES, ...NON_NEGATIVE_TYPES, 'total']);
+const VERSION_TEXT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const MAX_SCALE = 15;
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+/** A UCP amount: an integer within +-(2^53 - 1) as a BigInt, or null. */
+function toMinor(value) {
+    if (typeof value !== 'number' || !Number.isInteger(value)) return null;
+    const n = BigInt(value);
+    return n >= -MAX_SAFE && n <= MAX_SAFE ? n : null;
+}
+
+const amountError = (label, value) => `${label}: amount ${describe(value)} is not an integer within +-${Number.MAX_SAFE_INTEGER}`;
+const finding = (status, component, error) => ({ verified: false, status, component, error });
+const failedOn = (component, error) => finding(FAILED, component, error);
+const unprovenOn = (component, error) => finding(UNVERIFIABLE, component, error);
+const isText = value => typeof value === 'string';
+
+/** Round an exact { coef, exp } to a whole minor unit with the context's mode. */
+function roundWhole(a, context) {
+    if (a.exp >= 0) return a.coef * 10n ** BigInt(a.exp);
+    return roundTo(a, 0, context.roundingMode).coef;
+}
+
+const times = (amount, rate) => mul({ coef: amount, exp: 0 }, rate);
+
+/**
+ * Whether the payload's ucp.version can be read in this context: null, or the
+ * refusal. As the Python version_finding.
+ */
+function versionFinding(checkout, context) {
+    const ucp = own(checkout, 'ucp');
+    if (absent(ucp)) return null;
+    if (!context.minor) {
+        if (isObject(ucp) && !absent(own(ucp, 'version'))) {
+            return unverifiable(`payload declares UCP version ${describe(ucp.version)}; amounts in the decimal ` +
+                "format follow no UCP version (use amountFormat: 'minor')");
+        }
+        return null;
+    }
+    if (!isObject(ucp)) return failed('ucp must be an object');
+    const version = own(ucp, 'version');
+    if (absent(version)) return null;
+    if (!isText(version) || !VERSION_TEXT.test(version)) {
+        return failed(`ucp.version ${describe(version)} is not a YYYY-MM-DD version`);
+    }
+    if (!SPEC_VERSIONS.includes(version)) {
+        return unverifiable(`UCP version ${version} is not supported (supported: ${SPEC_VERSIONS.join(', ')})`);
+    }
+    if (version !== context.specVersion) {
+        return unverifiable(`payload declares UCP version ${version}, but this verifier reads ${context.specVersion}`);
+    }
+    return null;
+}
+
+function signError(label, type, amount) {
+    if (NEGATIVE_TYPES.has(type) && amount >= 0n) return `${label}: ${type} must be negative, got ${amount}`;
+    if (NON_NEGATIVE_TYPES.has(type) && amount < 0n) return `${label}: ${type} cannot be negative, got ${amount}`;
+    if (type === 'total' && amount < 0n) return `${label}: total cannot be negative, got ${amount}`;
+    return null;
+}
+
+/** An entry's sub-lines must be { display_text, amount } adding up to it. */
+function linesError(label, entry, amount) {
+    const lines = own(entry, 'lines');
+    if (absent(lines)) return null;
+    if (!Array.isArray(lines)) return `${label}.lines must be a list`;
+    let sum = 0n;
+    for (let i = 0; i < lines.length; i++) {
+        if (!isObject(lines[i]) || !isText(own(lines[i], 'display_text'))) {
+            return `${label}.lines[${i}] must be an object with a text display_text`;
+        }
+        const lineAmount = toMinor(own(lines[i], 'amount'));
+        if (lineAmount === null) return amountError(`${label}.lines[${i}]`, own(lines[i], 'amount'));
+        sum += lineAmount;
+    }
+    return sum === amount ? null : `${label}.lines add up to ${sum}, but the entry is ${amount}`;
+}
+
+/** Read a totals array: { entries } or { problem }, as the Python read_entries. */
+function readEntries(entries, label, checkoutLevel) {
+    if (!Array.isArray(entries) || (checkoutLevel && entries.length === 0)) {
+        return { problem: `${label} must be a ${checkoutLevel ? 'non-empty ' : ''}list` };
+    }
+    const read = [];
+    for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        let where = `${label}[${i}]`;
+        if (!isObject(entry) || !isText(own(entry, 'type'))) return { problem: `${where} must be an object with a text type` };
+        const type = entry.type;
+        where = `${where} (${describe(type)})`;
+        const amount = toMinor(own(entry, 'amount'));
+        if (amount === null) return { problem: amountError(where, own(entry, 'amount')) };
+        let problem = signError(where, type, amount);
+        const displayText = own(entry, 'display_text');
+        if (!problem && !absent(displayText) && !isText(displayText)) problem = `${where}: display_text must be text`;
+        if (!problem && checkoutLevel) {
+            if (!WELL_KNOWN_TYPES.has(type) && absent(displayText)) {
+                problem = `${where}: a business-defined type needs display_text`;
+            } else {
+                problem = linesError(where, entry, amount);
+            }
+        }
+        if (problem) return { problem };
+        read.push({ type, amount });
+    }
+    return { entries: read };
+}
+
+const countOf = (entries, type) => entries.filter(e => e.type === type).length;
+const sumOfType = (entries, type) => entries.filter(e => e.type === type).reduce((a, e) => a + e.amount, 0n);
+
+/** Amounts from a list of { amount } objects, or one such object: { amounts, problem, given }. */
+function itemisedMinor(value, label) {
+    let list = value;
+    if (isObject(list)) {
+        if (!Object.prototype.hasOwnProperty.call(list, 'amount')) return { amounts: null, problem: null, given: false };
+        list = [list];
+    }
+    if (!Array.isArray(list)) return { amounts: null, problem: `${label} must be a list of objects with an amount`, given: true };
+    const amounts = [];
+    for (let i = 0; i < list.length; i++) {
+        const raw = isObject(list[i]) ? own(list[i], 'amount') : undefined;
+        const amount = toMinor(raw);
+        if (amount === null) return { amounts: null, problem: amountError(`${label}[${i}]`, raw), given: true };
+        if (amount < 0n) return { amounts: null, problem: `${label}[${i}]: amount ${amount} is negative`, given: true };
+        amounts.push(amount);
+    }
+    return { amounts, problem: null, given: true };
+}
+
+/** Fulfillment and fee: the integrator's itemised amounts add up to the claim. */
+function checkItemisedMinor(checkout, component, field, claimed) {
+    let isGiven = false;
+    if (given(checkout, field)) {
+        const read = itemisedMinor(checkout[field], field);
+        if (read.problem) return [failedOn(component, read.problem)];
+        isGiven = read.given;
+        if (isGiven) {
+            const sum = read.amounts.reduce((a, b) => a + b, 0n);
+            if (sum !== claimed) return [failedOn(component, `${field} add up to ${sum}, but ${component} is ${claimed}`)];
+        }
+    }
+    if (!isGiven && claimed !== 0n) {
+        return [unprovenOn(component, `${component} ${claimed} has no itemised '${field}' amounts`)];
+    }
+    return [];
+}
+
+/** discounts.applied: positive magnitudes, split between discount and items_discount by their allocations. */
+function readApplied(applied) {
+    if (!Array.isArray(applied)) return { problems: [failedOn('discount', 'discounts.applied must be a list')] };
+    let discountSide = 0n;
+    let itemsSide = 0n;
+    let total = 0n;
+    let split = true;
+    for (let i = 0; i < applied.length; i++) {
+        const where = `discounts.applied[${i}]`;
+        const entry = applied[i];
+        const raw = isObject(entry) ? own(entry, 'amount') : undefined;
+        const amount = toMinor(raw);
+        if (amount === null) return { problems: [failedOn('discount', amountError(where, raw))] };
+        if (amount <= 0n) return { problems: [failedOn('discount', `${where}: amount must be positive (a magnitude), got ${amount}`)] };
+        total += amount;
+        const allocations = own(entry, 'allocations');
+        if (absent(allocations)) {
+            discountSide += amount;
+            continue;
+        }
+        if (!Array.isArray(allocations)) return { problems: [failedOn('discount', `${where}.allocations must be a list`)] };
+        let allocated = 0n;
+        let toLines = 0;
+        let elsewhere = 0;
+        for (let j = 0; j < allocations.length; j++) {
+            const allocation = allocations[j];
+            const path = isObject(allocation) ? own(allocation, 'path') : undefined;
+            const share = isObject(allocation) ? toMinor(own(allocation, 'amount')) : null;
+            if (!isText(path) || share === null || share < 0n) {
+                return { problems: [failedOn('discount', `${where}.allocations[${j}] needs a text path and an amount of 0 or more`)] };
+            }
+            allocated += share;
+            if (path === '$.line_items' || path.startsWith('$.line_items[')) toLines++;
+            else elsewhere++;
+        }
+        if (allocated !== amount) {
+            return { problems: [failedOn('discount', `${where}: allocations add up to ${allocated}, not ${amount}`)] };
+        }
+        if (toLines && elsewhere) split = false;
+        else if (toLines) itemsSide += amount;
+        else discountSide += amount;
+    }
+    return { applied: { discountSide, itemsSide, total, split }, problems: [] };
+}
+
+/** The line items' own items_discount entries, as a magnitude: { rollup (or null), problems }. */
+function lineRollup(checkout) {
+    const lines = own(checkout, 'line_items');
+    if (!Array.isArray(lines) || lines.length === 0) return { rollup: null, problems: [] };
+    let rollup = 0n;
+    let found = false;
+    for (let i = 0; i < lines.length; i++) {
+        const totals = isObject(lines[i]) ? own(lines[i], 'totals') : undefined;
+        if (!Array.isArray(totals)) return { rollup: null, problems: [] };
+        for (let j = 0; j < totals.length; j++) {
+            const entry = totals[j];
+            if (!(isObject(entry) && own(entry, 'type') === 'items_discount')) continue;
+            const amount = toMinor(own(entry, 'amount'));
+            if (amount === null || amount >= 0n) {
+                return { rollup: null, problems: [failedOn('items_discount', `line_items[${i}].totals[${j}]: items_discount must be a negative integer`)] };
+            }
+            rollup -= amount;
+            found = true;
+        }
+    }
+    return { rollup: found ? rollup : null, problems: [] };
+}
+
+/** discount and items_discount (as magnitudes) against their bases. */
+function checkDiscountsMinor(checkout, subtotal, discount, items, context) {
+    if (discount + items > subtotal) {
+        return [failedOn('discount', `discounts ${discount + items} exceed the subtotal ${subtotal}`)];
+    }
+    const findings = [];
+    let discountProven = false;
+    let itemsProven = false;
+
+    if (given(checkout, 'discount_rate')) {
+        const rate = parseRate(checkout.discount_rate);
+        if (rate === null) {
+            findings.push(unprovenOn('discount', `discount_rate ${describe(checkout.discount_rate)} is not a rate from 0 to 1`));
+        } else {
+            const expected = roundWhole(times(subtotal, rate), context);
+            if (expected !== discount) {
+                findings.push(failedOn('discount', `discount at rate ${show(rate)} of ${subtotal} is ${expected}, not ${discount}`));
+            }
+            discountProven = true;
+        }
+    }
+
+    const discounts = own(checkout, 'discounts');
+    if (given(discounts, 'applied')) {
+        const { applied, problems } = readApplied(discounts.applied);
+        findings.push(...problems);
+        if (applied) {
+            if (applied.total !== discount + items) {
+                findings.push(failedOn('discount', `discounts.applied add up to ${applied.total}, but the discounts are ${discount + items}`));
+            } else if (!applied.split) {
+                findings.push(unprovenOn('discount', 'discounts.applied has an entry allocated both to line items and elsewhere'));
+            } else {
+                if (applied.discountSide !== discount) {
+                    findings.push(failedOn('discount', `discounts.applied (not on line items) add up to ${applied.discountSide}, but discount is ${discount}`));
+                }
+                if (applied.itemsSide !== items) {
+                    findings.push(failedOn('items_discount', `discounts.applied on line items add up to ${applied.itemsSide}, but items_discount is ${items}`));
+                }
+                discountProven = true;
+                itemsProven = true;
+            }
+        }
+    }
+
+    const { rollup, problems } = lineRollup(checkout);
+    findings.push(...problems);
+    if (rollup !== null) {
+        if (rollup !== items) {
+            findings.push(failedOn('items_discount', `the line items' items_discount add up to ${rollup}, but items_discount is ${items}`));
+        }
+        itemsProven = true;
+    }
+
+    if (discount !== 0n && !discountProven) {
+        findings.push(unprovenOn('discount', `discount ${discount} has no discount_rate or discounts.applied`));
+    }
+    if (items !== 0n && !itemsProven) {
+        findings.push(unprovenOn('items_discount', `items_discount ${items} has no line item discounts or discounts.applied`));
+    }
+    return findings;
+}
+
+function taxBaseMinor(checkout, subtotal, discounts, fulfillment, fee) {
+    let name;
+    if (given(checkout, 'tax_basis')) {
+        name = checkout.tax_basis;
+        if (!isText(name) || !TAX_BASES.includes(name)) {
+            return { problem: unprovenOn('tax', `tax_basis ${describe(name)} is not one of ${TAX_BASES.join(', ')}`) };
+        }
+    } else if (discounts === 0n && fulfillment === 0n && fee === 0n) {
+        name = 'subtotal';
+    } else {
+        return { problem: unprovenOn('tax', 'tax_basis is required when the checkout has a discount, fulfillment or fee') };
+    }
+    if (name === 'subtotal') return { base: subtotal };
+    if (name === 'subtotal_after_discount') return { base: subtotal - discounts };
+    return { base: subtotal - discounts + fulfillment };
+}
+
+function checkTaxMinor(checkout, subtotal, discounts, fulfillment, fee, tax, context) {
+    const sources = ['tax_rate', 'tax_lines', 'tax_breakdown'].filter(key => given(checkout, key));
+    if (!sources.length) {
+        return tax !== 0n ? [unprovenOn('tax', `tax ${tax} has no tax_rate or tax_lines to check it against`)] : [];
+    }
+    const { base, problem } = taxBaseMinor(checkout, subtotal, discounts, fulfillment, fee);
+    if (problem) return [problem];
+    const findings = [];
+    if (sources.includes('tax_rate')) {
+        const rate = parseRate(checkout.tax_rate);
+        if (rate === null) {
+            findings.push(unprovenOn('tax', `tax_rate ${describe(checkout.tax_rate)} is not a rate from 0 to 1`));
+        } else {
+            const expected = roundWhole(times(base, rate), context);
+            if (expected !== tax) findings.push(failedOn('tax', `tax at rate ${show(rate)} of ${base} is ${expected}, not ${tax}`));
+        }
+    }
+    for (const key of ['tax_lines', 'tax_breakdown']) {
+        if (sources.includes(key)) findings.push(...checkTaxLinesMinor(key, checkout[key], base, tax, context));
+    }
+    return findings;
+}
+
+function checkTaxLinesMinor(key, lines, base, tax, context) {
+    if (!Array.isArray(lines)) return [failedOn('tax', `${key} must be a list of objects with a rate and an amount`)];
+    const findings = [];
+    let sum = 0n;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!isObject(line)) return [failedOn('tax', `${key}[${i}] is not an object with a rate and an amount`)];
+        const rate = parseRate(own(line, 'rate'));
+        if (rate === null) return [unprovenOn('tax', `${key}[${i}] rate ${describe(own(line, 'rate'))} is not a rate from 0 to 1`)];
+        const amount = toMinor(own(line, 'amount'));
+        if (amount === null || amount < 0n) {
+            return [failedOn('tax', `${key}[${i}]: amount ${describe(own(line, 'amount'))} is not an integer of 0 or more`)];
+        }
+        const expected = roundWhole(times(base, rate), context);
+        if (expected !== amount) findings.push(failedOn('tax', `${key}[${i}] at rate ${show(rate)} of ${base} is ${expected}, not ${amount}`));
+        sum += amount;
+    }
+    if (sum !== tax) findings.push(failedOn('tax', `${key} add up to ${sum}, but tax is ${tax}`));
+    return findings;
+}
+
+// Money Guard, minor format: the specification's own rules (sign table,
+// exactly one subtotal and one total, sub-lines, every entry but total adds up
+// to total), then each discount and charge against its basis. As the Python
+// MoneyGuard: a wrong total or component is FAILED, one with no basis
+// UNVERIFIABLE.
+function verifyTotalsMinor(checkout, context) {
+    const { entries, problem } = readEntries(own(checkout, 'totals'), 'totals', true);
+    if (problem) return failed(problem);
+    for (const required of ['subtotal', 'total']) {
+        const count = countOf(entries, required);
+        if (count !== 1) return failed(`totals must have exactly one ${required}, found ${count}`);
+    }
+    const currency = own(checkout, 'currency');
+    if (absent(currency) || minorUnitsFor(currency) === null) {
+        return unverifiable(`Unknown currency code: ${describe(currency)}`);
+    }
+
+    const subtotal = sumOfType(entries, 'subtotal');
+    const discount = -sumOfType(entries, 'discount');
+    const items = -sumOfType(entries, 'items_discount');
+    const fulfillment = sumOfType(entries, 'fulfillment');
+    const tax = sumOfType(entries, 'tax');
+    const fee = sumOfType(entries, 'fee');
+    const claimed = sumOfType(entries, 'total');
+    const expected = entries.filter(e => e.type !== 'total').reduce((a, e) => a + e.amount, 0n);
+    const business = entries.filter(e => !WELL_KNOWN_TYPES.has(e.type));
+
+    const findings = [
+        ...checkDiscountsMinor(checkout, subtotal, discount, items, context),
+        ...checkItemisedMinor(checkout, 'fulfillment', 'shipping', fulfillment),
+        ...checkItemisedMinor(checkout, 'fee', 'fees', fee),
+        ...checkTaxMinor(checkout, subtotal, discount + items, fulfillment, fee, tax, context),
+        ...business.map(e => unprovenOn(e.type, `${describe(e.type)} ${e.amount} is a business-defined type with no basis to check`)),
+    ];
+    if (expected !== claimed) {
+        const difference = expected > claimed ? expected - claimed : claimed - expected;
+        return failed(`Total mismatch: expected ${expected}, got ${claimed} (diff: ${difference})`);
+    }
+    return verdictOf(findings);
+}
+
+// State Guard, minor format: the UCP status values, and what each needs.
+const UCP_STATUSES = ['incomplete', 'requires_escalation', 'ready_for_complete', 'complete_in_progress', 'completed', 'canceled'];
+const NEEDS_LINES = ['ready_for_complete', 'complete_in_progress', 'completed'];
+
+function verifyStateMinor(checkout) {
+    const status = own(checkout, 'status');
+    if (!isText(status) || !UCP_STATUSES.includes(status)) {
+        return failed(`Invalid status ${describe(status)}. Valid: ${UCP_STATUSES.join(', ')}`);
+    }
+    const order = own(checkout, 'order');
+    const continueUrl = own(checkout, 'continue_url');
+    if (status === 'requires_escalation' && !(isText(continueUrl) && continueUrl !== '')) {
+        return failed("Status is 'requires_escalation' but 'continue_url' is missing");
+    }
+    if (status === 'completed' && !isObject(order)) return failed("Status is 'completed' but 'order' object is missing");
+    if (status === 'complete_in_progress' && !absent(order)) {
+        return failed("Status is 'complete_in_progress' but an 'order' is present");
+    }
+    const lines = own(checkout, 'line_items');
+    if (NEEDS_LINES.includes(status) && !(Array.isArray(lines) && lines.length > 0)) {
+        return failed(`Status is '${status}' but 'line_items' is empty`);
+    }
+    return passed();
+}
+
+/** A line's quantity_unit scale: { scale } or { error } or { unproven }. */
+function scaleOf(item, where, context) {
+    const unit = own(item, 'quantity_unit');
+    if (absent(unit)) return { scale: 0 };
+    if (context.specVersion === '2026-04-08') return { unproven: `${where}: quantity_unit is not part of UCP 2026-04-08` };
+    if (!isObject(unit)) return { error: `${where}: quantity_unit must be an object` };
+    if (!isText(own(unit, 'unit')) || !isText(own(unit, 'display_text'))) {
+        return { error: `${where}: quantity_unit needs a text unit and display_text` };
+    }
+    const rawScale = own(unit, 'scale');
+    const scale = absent(rawScale) ? 0n : toMinor(rawScale);
+    if (scale === null || scale < 0n || scale > BigInt(MAX_SCALE)) {
+        return { error: `${where}: quantity_unit.scale ${describe(rawScale)} is not an integer from 0 to ${MAX_SCALE}` };
+    }
+    if (unit.unit === 'C62' && scale !== 0n) return { error: `${where}: unit C62 (each) must have scale 0, got ${scale}` };
+    return { scale: Number(scale) };
+}
+
+function lineTotalsErrors(line, where, amount) {
+    const totals = own(line, 'totals');
+    if (absent(totals)) return [];
+    const { entries, problem } = readEntries(totals, `${where}.totals`, false);
+    if (problem) return [problem];
+    const errors = [];
+    for (const single of ['subtotal', 'total']) {
+        if (countOf(entries, single) > 1) errors.push(`${where}.totals has more than one ${single}`);
+    }
+    if (errors.length) return errors;
+    if (countOf(entries, 'subtotal') && sumOfType(entries, 'subtotal') !== amount) {
+        errors.push(`${where}: price x quantity is ${amount}, but the line subtotal is ${sumOfType(entries, 'subtotal')}`);
+    }
+    if (countOf(entries, 'total')) {
+        const parts = entries.filter(e => e.type !== 'total').reduce((a, e) => a + e.amount, 0n);
+        if (parts !== sumOfType(entries, 'total')) {
+            errors.push(`${where}: line totals add up to ${parts}, but the line total is ${sumOfType(entries, 'total')}`);
+        }
+    }
+    return errors;
+}
+
+/** One line: { amount (or null), errors, unproven }. */
+function checkLineMinor(index, line, context) {
+    const where = `line_items[${index}]`;
+    if (!isObject(line)) return { amount: null, errors: [`${where}: not an object`], unproven: null };
+    const item = own(line, 'item');
+    const priceRaw = isObject(item) ? own(item, 'price') : undefined;
+    if (absent(priceRaw)) return { amount: null, errors: [], unproven: `${where}: no item.price, so the subtotal cannot be checked` };
+    const price = toMinor(priceRaw);
+    if (price === null || price < 0n) {
+        return { amount: null, errors: [`${where}: item.price ${describe(priceRaw)} is not an integer of 0 or more`], unproven: null };
+    }
+    const quantityRaw = own(line, 'quantity');
+    const quantity = absent(quantityRaw) ? 1n : toMinor(quantityRaw);
+    if (quantity === null || quantity < 1n) {
+        return { amount: null, errors: [`${where}: quantity ${describe(quantityRaw)} is not an integer of 1 or more`], unproven: null };
+    }
+    const { scale, error, unproven } = scaleOf(item, where, context);
+    if (error || unproven) return { amount: null, errors: error ? [error] : [], unproven: unproven || null };
+    const amount = roundWhole({ coef: price * quantity, exp: -scale }, context);
+    return { amount, errors: lineTotalsErrors(line, where, amount), unproven: null };
+}
+
+// Line Items Guard, minor format: each line is item.price x quantity x
+// 10^-scale rounded once with the context's mode, its own totals agree with
+// it, and exactly one checkout subtotal equals the sum of the lines.
+function verifyLineItemsMinor(checkout, context) {
+    const lines = own(checkout, 'line_items');
+    if (absent(lines)) return passed();
+    const currency = own(checkout, 'currency');
+    if (absent(currency) || minorUnitsFor(currency) === null) {
+        return unverifiable(`Unknown currency code: ${describe(currency)}`);
+    }
+    if (!Array.isArray(lines)) return failed('line_items must be a list');
+    const errors = [];
+    const unproven = [];
+    let calculated = 0n;
+    lines.forEach((line, i) => {
+        const read = checkLineMinor(i, line, context);
+        errors.push(...read.errors);
+        if (read.unproven) unproven.push(read.unproven);
+        if (read.amount !== null) calculated += read.amount;
+    });
+    const totals = own(checkout, 'totals');
+    const subtotals = Array.isArray(totals) ? totals.filter(t => isObject(t) && own(t, 'type') === 'subtotal') : [];
+    if (subtotals.length !== 1) {
+        errors.push(`totals must have exactly one subtotal, found ${subtotals.length}`);
+    } else if (!unproven.length) {
+        const stated = toMinor(own(subtotals[0], 'amount'));
+        if (stated === null) errors.push(amountError('subtotal', own(subtotals[0], 'amount')));
+        else if (stated !== calculated) errors.push(`Subtotal mismatch: line items add up to ${calculated}, but subtotal is ${stated}`);
+    }
+    if (errors.length) return failed(errors.join('; '));
+    if (unproven.length) return unverifiable(unproven.join('; '));
+    return passed();
+}
+
 // Export for use in Express.js
 module.exports = {
     createQWEDUCPMiddleware,
@@ -860,5 +1472,6 @@ module.exports = {
     verifyCurrency,
     verifyTotalsMath,
     verifyState,
-    verifyLineItems
+    verifyLineItems,
+    makeContext,
 };

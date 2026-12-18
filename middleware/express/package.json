@@ -1,11 +1,11 @@
 {
     "name": "qwed-ucp",
-    "version": "0.6.1",
+    "version": "0.7.0",
     "description": "Verification guards for Universal Commerce Protocol (UCP) - Catch AI math errors before payment",
     "main": "index.js",
     "types": "index.d.ts",
     "scripts": {
-        "test": "node test.js"
+        "test": "node test.js && node test-minor.js"
     },
     "keywords": [
         "ucp",

@@ -30,7 +30,7 @@ def client(**options):
     """Every POST reaches the handler unless the middleware stops it."""
     app = Starlette(
         routes=[Route("/{rest:path}", handler, methods=["POST", "PUT", "PATCH", "GET"])],
-        middleware=[Middleware(QWEDUCPMiddleware, **options)],
+        middleware=[Middleware(QWEDUCPMiddleware, amount_format="decimal", **options)],
     )
     return TestClient(app)
 
@@ -102,14 +102,14 @@ class TestGateSeesTheRoutedPath:
         """NFKC alone would compose t + U+0307 into one letter and hide /checkout."""
         app = Starlette(
             routes=[Route("/{rest:path}", handler, methods=["POST"])],
-            middleware=[Middleware(QWEDUCPMiddleware)],
+            middleware=[Middleware(QWEDUCPMiddleware, amount_format="decimal")],
         )
         assert_verified_and_blocked(post(TestClient(app), path))
 
     def test_combining_mark_route_from_the_review(self):
         app = Starlette(
             routes=[Route("/checkout{suffix:path}", handler, methods=["POST"])],
-            middleware=[Middleware(QWEDUCPMiddleware)],
+            middleware=[Middleware(QWEDUCPMiddleware, amount_format="decimal")],
         )
         assert_verified_and_blocked(post(TestClient(app), "/checkou%74%CC%87"))
 
@@ -127,7 +127,7 @@ class TestGateSeesTheRoutedPath:
     def test_mounted_app_is_verified(self):
         inner = Starlette(
             routes=[Route("/checkout", handler, methods=["POST"])],
-            middleware=[Middleware(QWEDUCPMiddleware)],
+            middleware=[Middleware(QWEDUCPMiddleware, amount_format="decimal")],
         )
         app = Starlette(routes=[Mount("/shop", app=inner)])
         assert_verified_and_blocked(post(TestClient(app), "/shop/checkout"))
@@ -145,7 +145,7 @@ class TestGateSeesTheRoutedPath:
 
     def test_gate_reads_the_scope_path_not_the_reconstructed_url(self):
         """Unit check on the gate with a scope whose URL would be cut at '#'."""
-        mw = QWEDUCPMiddleware(app=handler)
+        mw = QWEDUCPMiddleware(app=handler, amount_format="decimal")
         scope = {
             "type": "http",
             "method": "POST",
@@ -161,7 +161,7 @@ class TestGateSeesTheRoutedPath:
 
     @pytest.mark.parametrize("method", ["post", "Post"])
     def test_request_method_is_folded(self, method):
-        mw = QWEDUCPMiddleware(app=handler)
+        mw = QWEDUCPMiddleware(app=handler, amount_format="decimal")
         scope = {"type": "http", "method": method, "path": "/checkout", "headers": [], "query_string": b""}
         assert mw._should_verify(Request(scope)) is True
 
@@ -177,7 +177,7 @@ class TestGateSeesTheRoutedPath:
     @pytest.mark.parametrize("value", [[b"/checkout"], [None], [1]])
     def test_non_string_entries_are_refused(self, option, value):
         with pytest.raises(TypeError):
-            QWEDUCPMiddleware(app=handler, **{option: value})
+            QWEDUCPMiddleware(app=handler, amount_format="decimal", **{option: value})
 
     @pytest.mark.parametrize(
         ("scope_path", "root_path", "raw_path"),
@@ -189,7 +189,7 @@ class TestGateSeesTheRoutedPath:
     )
     def test_root_path_and_raw_path_are_checked_too(self, scope_path, root_path, raw_path):
         """Any spelling of the path that names a checkout fragment verifies."""
-        mw = QWEDUCPMiddleware(app=handler)
+        mw = QWEDUCPMiddleware(app=handler, amount_format="decimal")
         scope = {"type": "http", "method": "POST", "path": scope_path, "root_path": root_path,
                  "raw_path": raw_path, "headers": [], "query_string": b""}
         assert mw._should_verify(Request(scope)) is True
@@ -202,7 +202,7 @@ class TestGateSeesTheRoutedPath:
             def url(self):
                 raise ValueError("bad Host header")
 
-        mw = QWEDUCPMiddleware(app=handler)
+        mw = QWEDUCPMiddleware(app=handler, amount_format="decimal")
         scope = {"type": "http", "method": "POST", "path": "/health", "headers": [], "query_string": b""}
         with caplog.at_level(logging.WARNING, logger="qwed_ucp.middleware"):
             assert mw._should_verify(Unreadable(scope)) is True
@@ -223,7 +223,7 @@ class TestGateSeesTheRoutedPath:
     def test_a_single_string_is_refused(self, option, value):
         """A bare string is not a list: "POST" would be read as {"P", "O", "S", "T"}."""
         with pytest.raises(TypeError, match="not a single string"):
-            QWEDUCPMiddleware(app=handler, **{option: value})
+            QWEDUCPMiddleware(app=handler, amount_format="decimal", **{option: value})
 
     @pytest.mark.parametrize("value", [("POST",), {"POST"}, ["POST"]], ids=["tuple", "set", "list"])
     def test_any_collection_of_methods_works(self, value):
@@ -250,7 +250,7 @@ class TestGuardErrorsFailClosed:
     def test_body_a_guard_cannot_read_is_refused(self, body):
         c = TestClient(Starlette(
             routes=[Route("/{rest:path}", handler, methods=["POST"])],
-            middleware=[Middleware(QWEDUCPMiddleware)],
+            middleware=[Middleware(QWEDUCPMiddleware, amount_format="decimal")],
         ), raise_server_exceptions=False)
         resp = c.post("/CHECKOUT", content=body)
         assert resp.status_code == 422, resp.text
@@ -259,7 +259,7 @@ class TestGuardErrorsFailClosed:
     def test_guard_error_is_not_passed_on_silently_when_fail_open(self, caplog):
         c = TestClient(Starlette(
             routes=[Route("/{rest:path}", handler, methods=["POST"])],
-            middleware=[Middleware(QWEDUCPMiddleware, block_on_failure=False, acknowledge_fail_open=True)],
+            middleware=[Middleware(QWEDUCPMiddleware, amount_format="decimal", block_on_failure=False, acknowledge_fail_open=True)],
         ), raise_server_exceptions=False)
         with caplog.at_level(logging.WARNING, logger="qwed_ucp.middleware"):
             resp = c.post("/checkout", content='{"totals": [1, 2]}')
@@ -272,17 +272,17 @@ class TestFailOpenNeedsAcknowledgment:
 
     def test_block_on_failure_false_alone_is_refused(self):
         with pytest.raises(ValueError, match="acknowledge_fail_open"):
-            QWEDUCPMiddleware(app=handler, block_on_failure=False)
+            QWEDUCPMiddleware(app=handler, amount_format="decimal", block_on_failure=False)
 
     @pytest.mark.parametrize("ack", [1, "yes", "True", None, False])
     def test_acknowledgment_must_be_exactly_true(self, ack):
         with pytest.raises(ValueError):
-            QWEDUCPMiddleware(app=handler, block_on_failure=False, acknowledge_fail_open=ack)
+            QWEDUCPMiddleware(app=handler, amount_format="decimal", block_on_failure=False, acknowledge_fail_open=ack)
 
     @pytest.mark.parametrize("value", [0, None, "", "false"])
     def test_block_on_failure_must_be_a_bool(self, value):
         with pytest.raises(TypeError):
-            QWEDUCPMiddleware(app=handler, block_on_failure=value)
+            QWEDUCPMiddleware(app=handler, amount_format="decimal", block_on_failure=value)
 
     def test_acknowledged_fail_open_passes_and_logs(self, caplog):
         c = client(block_on_failure=False, acknowledge_fail_open=True)

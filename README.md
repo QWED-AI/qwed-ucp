@@ -98,10 +98,10 @@ available as standalone classes for manual or middleware use.
 
 | Guard | Engine | What It Verifies |
 |-------|--------|------------------|
-| **Money Guard** | Decimal | Cart totals against UCP formula: `Total = Subtotal - Discount + Fulfillment + Tax + Fee`, with each component worked out again from its basis |
-| **State Guard** | Manual state logic | Checkout state machine (draft → ready → complete), rejects illegal transitions |
-| **Structure Guard** | JSON Schema | UCP schema compliance (v1.0) |
-| **Line Items Guard** | Decimal | Item quantity × price = line total, and the line items add up to the subtotal |
+| **Money Guard** | Decimal / integers | UCP's totals rules (signs, one subtotal and one total, every entry adds up to the total), with each discount and charge worked out again from its basis |
+| **State Guard** | Manual state logic | The UCP checkout statuses and what each needs (`completed` an `order`, `requires_escalation` a `continue_url`) |
+| **Structure Guard** | JSON Schema | The money fields of the UCP checkout schema (amounts are integers, the status is a UCP status) |
+| **Line Items Guard** | Decimal / integers | price × quantity × 10^-scale per line, each line's own totals, and the line items add up to the subtotal |
 
 ### Standalone Guards
 
@@ -129,18 +129,22 @@ pip install qwed-ucp
 ```python
 from qwed_ucp import UCPVerifier
 
-verifier = UCPVerifier()
+verifier = UCPVerifier()  # UCP 2026-08-25: amounts in minor units
 
 checkout = {
+    "ucp": {"version": "2026-08-25"},
+    "id": "chk_1",
+    "status": "ready_for_complete",
     "currency": "USD",
-    "tax_rate": 0.0825,
-    "line_items": [{"id": "li-1", "quantity": 1, "price": 100.00}],
-    "totals": [
-        {"type": "subtotal", "amount": 100.00},
-        {"type": "tax", "amount": 8.25},
-        {"type": "total", "amount": 108.25}
+    "line_items": [
+        {"id": "li_1", "item": {"id": "item_123", "title": "Red T-Shirt", "price": 2500}, "quantity": 2}
     ],
-    "status": "ready_for_complete"
+    "totals": [
+        {"type": "subtotal", "amount": 5000},   # $50.00
+        {"type": "tax", "amount": 400},         # $4.00
+        {"type": "total", "amount": 5400}
+    ],
+    "tax_rate": 0.08,   # from your tax system, not from the agent
 }
 
 result = verifier.verify_checkout(checkout)
@@ -153,8 +157,64 @@ else:
 
 `verify_checkout()` is always a **full fail-closed trust verdict**: it returns
 `verified=True` only when Money Guard, State Guard, Structure Guard and Line
-Items Guard all pass. With `"tax": 8.00` the same checkout is `FAILED`
-(8.25% of 100 is 8.25); without `tax_rate` it is `UNVERIFIABLE`.
+Items Guard all pass. With a tax of `401` the same checkout is `FAILED` (8% of
+5000 is 400); without `tax_rate` it is `UNVERIFIABLE`.
+
+### Amounts, spec version and rounding (v0.7.0)
+
+Since 0.7.0 QWED-UCP reads a checkout as the
+[UCP checkout specification](https://ucp.dev/latest/specification/shopping/checkout/)
+(2026-08-25) defines it. Every amount is a **signed integer in the
+currency's minor units**: `5000` is $50.00, `1235` is 1.235 KWD, `1000` is
+¥1000. No version of the specification has used decimal major units.
+
+How amounts are read comes from your configuration, never from the checkout:
+
+| Option | Python | Express | GitHub Action | Values | Default |
+|---|---|---|---|---|---|
+| Amount format | `amount_format` | `amountFormat` | `amount-format` | `"minor"`, `"decimal"` | `"minor"` |
+| UCP version | `spec_version` | `specVersion` | `spec-version` | `"2026-08-25"`, `"2026-04-08"` | `"2026-08-25"` |
+| Rounding | `rounding_mode` | `roundingMode` | `rounding-mode` | `"half_up"`, `"half_even"`, `"down"`, `"up"` | `"half_up"` |
+
+```python
+UCPVerifier(rounding_mode="half_even")   # your business rounds half to even
+UCPVerifier(amount_format="decimal")     # the format before 0.7.0 (deprecated)
+```
+
+- **The format is never guessed.** An unknown option value raises
+  `ValueError` (`TypeError` in Express). `"decimal"` reads amounts as before
+  0.7.0 (decimal major units, every amount positive); a checkout that declares
+  a `ucp.version` is `UNVERIFIABLE` in it, because its amounts are minor units.
+- **Version.** A checkout's `ucp.version` must be the configured
+  `spec_version`; another supported or an unknown version is `UNVERIFIABLE`,
+  a malformed one `FAILED`. A checkout with no `ucp.version` is read as the
+  configured one. 2026-01-11 and 2026-01-23 (positive discounts) are not
+  supported.
+- **Rounding.** UCP leaves rounding to the business. A computed amount (rate ×
+  base, a line's price × quantity) is rounded once, with your mode; there is
+  no tolerance, and a claimed amount is never rounded.
+- **Context.** Every result records the context it was read in
+  (`result.context`: `amount_format`, `spec_version`, `rounding_mode` and the
+  qwed-ucp version), and so does every attestation token.
+
+The specification's totals rules (Checkout, "Total"), all enforced:
+
+- Exactly one `subtotal` and one `total`; other types may repeat and are added
+  up ("Repeating Types").
+- Signs ("Well-Known Types"): `discount` and `items_discount` are negative;
+  `subtotal`, `fulfillment`, `tax` and `fee` are not. A wrong sign is `FAILED`,
+  never repaired. QWED-UCP also refuses a negative `total`.
+- A business-defined type (`service_charge`, `store_credit`, ...) needs
+  `display_text`; its sign is its direction. QWED-UCP has no basis to check it
+  against, so it is `UNVERIFIABLE`. Types are compared exactly: `"Discount"`
+  or `"discount "` is a business-defined type, not a discount.
+- An entry's `lines` add up to its amount ("Sub-Lines").
+- Every entry other than `total` adds up to `total` ("Verification").
+- A line is `price × quantity × 10^-scale` (`item.quantity_unit.scale`),
+  rounded once ("Pricing a line"); a line's own `totals` agree with it.
+- Every amount is an integer within ±(2^53 − 1) (Overview, "Integer range and
+  ingestion"): `100.5`, `"100"`, `true`, NaN or a larger number is `FAILED`.
+  `100.0` is read as 100.
 
 ### What each amount is checked against
 
@@ -170,16 +230,23 @@ under-claimed amount.
 | `tax` | `tax_lines` or `tax_breakdown`: `[{"rate", "amount"}, ...]` | each amount = its rate × tax base; amounts add up to the tax |
 | tax base | `tax_basis`: `"subtotal"`, `"subtotal_after_discount"` or `"subtotal_after_discount_plus_fulfillment"` | names the amount tax is charged on; the amount itself comes from `totals`. Only these exact spellings are accepted. Without `tax_basis` the base is the subtotal, but only when discount, fulfillment and fee are all zero |
 | `discount` | `discount_rate` | discount = rate × subtotal |
-| `discount` | `discounts.applied`: `[{"amount"}, ...]` | amounts add up to the discount |
+| `discount`, `items_discount` | `discounts.applied`: `[{"amount", "allocations"}, ...]` (Discount extension) | amounts are positive; an entry whose allocations all point to `$.line_items` counts towards `items_discount`, any other towards `discount`; allocations add up to their entry; each side adds up to its total |
+| `items_discount` | the line items' own `items_discount` entries | they add up to the checkout's `items_discount` |
 | `fee` | `fees`: `[{"amount"}, ...]` or one `{"amount"}` | amounts add up to the fee |
 | `fulfillment` | `shipping`: `[{"amount"}, ...]` or one `{"amount"}` | amounts add up to the fulfillment amount |
 | `subtotal` | `line_items` | price × quantity per line, lines add up to the subtotal |
 
 - Rates are fractions from 0 to 1: `0.0825` is 8.25%, `0.10` is 10%. `10`,
   `"8.25%"`, `"yes"`, a negative rate or a rate over 1 is `UNVERIFIABLE`.
-- Computed amounts round half up to the currency's minor units (USD 2, JPY 0,
-  KWD 3).
-- A discount may never exceed the subtotal, and no amount may be negative.
+- Computed amounts are rounded once with the configured rounding mode (half
+  up by default) to a whole minor unit; in the decimal format, to the
+  currency's minor units (USD 2, JPY 0, KWD 3).
+- Discounts may never exceed the subtotal. In the decimal format no amount
+  may be negative.
+- The specification has no tax rate, discount rate or tax basis. `tax_rate`,
+  `tax_lines`, `tax_basis`, `discount_rate`, `shipping` and `fees` must come
+  from your own systems (your tax engine, your promotions, your carrier
+  rates), never from the agent whose checkout is being checked.
 - Fields that describe a component without an amount (`discount_code`,
   `fee_type`, `shipping_address`, `fulfillment_method`, `delivery`,
   `tax_details` and the like) prove nothing on their own.
@@ -216,6 +283,7 @@ result = verifier.verify_totals_only(checkout)
 | `engine` | `str` | `"QWED-Deterministic-v1"` |
 | `guards` | `list[GuardResult]` | Individual guard outcomes |
 | `verification_mode` | `str` | `"deterministic"` |
+| `context` | `dict` | How the amounts were read: `amount_format`, `spec_version`, `rounding_mode`, `qwed_ucp_version` |
 
 ### Branching on `status` (preferred)
 
@@ -287,11 +355,18 @@ Configuration:
 app.add_middleware(QWEDUCPMiddleware,
     block_on_failure=True,       # Block on verification failure (default)
     include_details=True,        # Include guard details in error response
-    use_advanced_guards=True,    # Also run Discount and Currency guards
+    use_advanced_guards=True,    # Also run Discount and Currency guards (decimal format only)
     verify_paths=["/checkout"],  # Override default path list
     verify_methods=["POST"],     # Override default method list
+    amount_format="minor",       # Default; "decimal" for the format before 0.7.0
+    spec_version="2026-08-25",   # Default
+    rounding_mode="half_up",     # Default
 )
 ```
+
+The Discount and Currency guards read decimal amounts, so they run only with
+`amount_format="decimal"`; in the minor format the Money Guard checks the
+discounts.
 
 `block_on_failure=False` lets a checkout that fails verification reach your
 handler. All that marks it is the `X-QWED-Verified: false` and `X-QWED-Error`
@@ -334,7 +409,7 @@ const { createQWEDUCPMiddleware } = require('qwed-ucp');
 
 const app = express();
 app.use(express.json());
-app.use(createQWEDUCPMiddleware());
+app.use(createQWEDUCPMiddleware());  // or { amountFormat, specVersion, roundingMode }
 
 app.post('/checkout', (req, res) => {
     res.json({ status: 'verified', checkout: req.body });
@@ -348,7 +423,10 @@ The Express Money and Line Items guards apply the same basis rules as the
 Python guards, and reach the same verdict on every case in
 [`tests/fixtures/basis_parity.json`](tests/fixtures/basis_parity.json). Each
 guard result, and the result of `verifyCheckoutLocally()`, carries a `status`
-of `VERIFIED`, `FAILED` or `UNVERIFIABLE`.
+of `VERIFIED`, `FAILED` or `UNVERIFIABLE`. `verifyCheckoutLocally(checkout,
+options)` and the guards take the options as their second argument, and the
+result carries the `context`. Minor-unit amounts are worked with as `BigInt`s,
+never floats.
 
 ### Stripe
 
@@ -370,8 +448,10 @@ def create_payment_intent(ucp_checkout):
     )
     if total is None:
         raise ValueError("Missing required 'total' entry in checkout.totals")
+    # UCP amounts are already in minor units, as Stripe's are: pass them as
+    # they are (no "* 100").
     return stripe.PaymentIntent.create(
-        amount=int(total * 100),
+        amount=total,
         currency=ucp_checkout["currency"].lower()
     )
 ```
@@ -388,9 +468,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: QWED-AI/qwed-ucp@v0.6.1
+      - uses: QWED-AI/qwed-ucp@v0.7.0
         with:
           transaction-file: tests/checkouts.json
+          # Optional, with their defaults:
+          amount-format: minor        # or decimal, the format before 0.7.0
+          spec-version: 2026-08-25    # or 2026-04-08
+          rounding-mode: half_up      # or half_even, down, up
 ```
 
 `transaction-file` is a path inside the repository to a JSON file. The file holds
@@ -399,15 +483,16 @@ one UCP checkout object, or a list of them:
 ```json
 [
   {
+    "ucp": {"version": "2026-08-25"},
     "id": "order-1001",
     "currency": "USD",
     "status": "ready_for_complete",
     "tax_rate": 0.0825,
-    "line_items": [{"id": "bouquet_roses", "quantity": 1, "price": 100.00}],
+    "line_items": [{"id": "li_roses", "item": {"id": "bouquet_roses", "title": "Roses", "price": 10000}, "quantity": 1}],
     "totals": [
-      {"type": "subtotal", "amount": 100.00},
-      {"type": "tax", "amount": 8.25},
-      {"type": "total", "amount": 108.25}
+      {"type": "subtotal", "amount": 10000},
+      {"type": "tax", "amount": 825},
+      {"type": "total", "amount": 10825}
     ]
   }
 ]
@@ -417,7 +502,9 @@ The action runs the four core guards (Money, State, Structure and Line Items) on
 each checkout, as `verify_checkout()` does; the standalone guards do not run. The
 step passes (exit code 0) when every checkout verifies. It fails (exit code 1) when any checkout is blocked, or when
 the file is missing, is not valid JSON, or is outside the repository. Each blocked
-checkout is listed with its reason in the job summary. `id` is optional and only
+checkout is listed with its reason in the job summary, after the context the
+amounts were read in. An unknown `amount-format`, `spec-version` or
+`rounding-mode` fails the step. `id` is optional and only
 labels the checkout in that output. When given, it must be a string or a number:
 `null` or an object stops the run with an error (exit code 1). An empty list (`[]`) fails
 the step too (exit code 1): a run that checks nothing is not a pass.
@@ -439,14 +526,15 @@ attester = AttestationGuard(
 
 # A checkout UCPVerifier verifies (tax and line items carry their basis)
 checkout = {
+    "ucp": {"version": "2026-08-25"},
     "currency": "USD",
     "status": "incomplete",
     "tax_rate": 0.0825,
-    "line_items": [{"id": "bouquet_roses", "quantity": 1, "price": 100.00}],
+    "line_items": [{"id": "li_roses", "item": {"id": "bouquet_roses", "price": 10000}, "quantity": 1}],
     "totals": [
-        {"type": "subtotal", "amount": 100.00},
-        {"type": "tax", "amount": 8.25},
-        {"type": "total", "amount": 108.25},
+        {"type": "subtotal", "amount": 10000},
+        {"type": "tax", "amount": 825},
+        {"type": "total", "amount": 10825},
     ],
 }
 attempt_id, nonce = str(uuid.uuid4()), str(uuid.uuid4())
@@ -485,7 +573,10 @@ if not check.verified:
   lists the verifier's guards.
 - `verify_attestation` returns `verified=True` only for a token from this
   key and issuer, unexpired, not consumed before, with `verified: true` and
-  `status: "VERIFIED"`. Tokens issued before 0.4.0 have no `status` and are refused. Pass
+  `status: "VERIFIED"`, issued in this guard's context (`amount_format`,
+  `spec_version` and `rounding_mode`; the guard takes its verifier's, or
+  `AttestationGuard(amount_format=...)`). Tokens issued before 0.4.0 have no
+  `status`, and tokens issued before 0.7.0 no `context`: both are refused. Pass
   `expected_checkout`: without it, a token shows that *a* checkout verified
   for this attempt and nonce, not which one.
 - `create_receipt` records the same verdict: `verified` is true only for a
@@ -591,7 +682,51 @@ containing PII, PCI-DSS compliant environments.
 
 ## 🗺️ Roadmap
 
-### v0.6.1 (Current)
+### v0.7.0 (Current)
+
+> **Behaviour change.** Amounts are read as UCP defines them: signed integers
+> in minor units (#77). A checkout in the old decimal format (`"amount":
+> 108.25`) no longer verifies by default.
+>
+> Upgrading:
+> - If your checkouts follow UCP (`ucp.version` 2026-04-08 or later), there is
+>   nothing to convert. Their discounts are negative, as UCP writes them, and
+>   are now read that way (0.6.1 refused them).
+> - If you send decimal amounts, convert them to minor units (`108.25` USD →
+>   `10825`, `1.235` KWD → `1235`), or pass `amount_format="decimal"`
+>   (`amountFormat: 'decimal'`, `amount-format: decimal`) to keep the old
+>   reading. The decimal format is to be deprecated in 0.8.0 and removed in
+>   1.0.0.
+> - Statuses are UCP's: `canceled` (not `cancelled`); `failed` is gone. A
+>   checkout must have a status.
+> - Line items carry their price in `item.price`. A top-level `price` is no
+>   longer read (`UNVERIFIABLE`).
+> - If your business rounds other than half up, set `rounding_mode`.
+> - Attestation tokens from 0.6.1 carry no context and are refused: issue new
+>   ones after upgrading.
+> - Express: `verifyCheckoutLocally`, `verifyTotalsMath`, `verifyLineItems`
+>   and `verifyState` take the options as their second argument.
+
+- [x] Minor units, signs and the sum check as the specification defines them;
+      `items_discount`, repeated types and business-defined types are read
+      (#77)
+- [x] `discounts.applied` split between `discount` and `items_discount` by its
+      allocations, and the line items' `items_discount` checked against the
+      checkout's (Discount extension)
+- [x] `price × quantity × 10^-scale` per line with `quantity_unit`, and each
+      line's own `totals` checked
+- [x] Configurable `rounding_mode` (`half_up`, `half_even`, `down`, `up`) and
+      pinned `spec_version`; every result and attestation token records the
+      context (#23)
+- [x] UCP checkout statuses and their rules in the State Guard; the money
+      fields of the UCP schema in the Structure Guard
+- [x] GitHub Action inputs `amount-format`, `spec-version` and
+      `rounding-mode`
+- [x] Python and Express reach the same verdict on every case in
+      `tests/fixtures/basis_parity.json`, now including the specification's
+      own examples
+
+### v0.6.1
 
 - [x] The GitHub Action fails closed on a file that verifies nothing: an
       empty list (`[]`) now exits 1 instead of passing the step, and the job
@@ -716,7 +851,12 @@ Yes! Apache 2.0 license. Use it in commercial products, modify it, distribute it
 <details>
 <summary><b>Does it handle floating-point precision issues?</b></summary>
 
-Yes. Amounts are Python `Decimal`s, so there are no `0.1 + 0.2 = 0.30000000000000004` issues.
+Yes. UCP amounts are integers in minor units, worked with as Python integers
+and `Decimal`s (`BigInt`s in Express), so there are no
+`0.1 + 0.2 = 0.30000000000000004` issues. A rate times an amount is worked out
+exactly and rounded once, with the configured rounding mode.
+
+In the decimal format (`amount_format="decimal"`):
 
 - Each currency has its ISO 4217 minor units: 2 decimal places for USD and
   IDR, 3 for KWD, BHD and the other dinars, 0 for JPY, CLP and KRW. A checkout
@@ -739,11 +879,17 @@ Yes. Amounts are Python `Decimal`s, so there are no `0.1 + 0.2 = 0.3000000000000
 <details>
 <summary><b>What is the UCP total formula?</b></summary>
 
-`Total = Subtotal - Discount + Fulfillment + Tax + Fee`
+Every entry in `totals` other than `total`, each with its sign, adds up to
+`total` (UCP Checkout, "Total", "Verification"). Discounts are negative, so
+this is `Total = Subtotal + Discount + Items discount + Fulfillment + Tax + Fee`
+with `Discount` and `Items discount` below zero, plus any business-defined
+entries.
 
-QWED-UCP's Money Guard verifies AI outputs against this formula exactly, and
-works each of discount, fulfillment, tax and fee out again from its basis
+QWED-UCP's Money Guard verifies AI outputs against this exactly, and works
+each discount and charge out again from its basis
 (see [What each amount is checked against](#what-each-amount-is-checked-against)).
+In the decimal format the formula is
+`Total = Subtotal - Discount + Fulfillment + Tax + Fee`, every amount positive.
 </details>
 
 <details>

@@ -17,7 +17,7 @@ class TestLineItemsGuard:
     
     def test_single_item(self):
         """Test single item price × quantity."""
-        guard = LineItemsGuard()
+        guard = LineItemsGuard(amount_format="decimal")
         
         checkout = {
             "totals": [{"type": "subtotal", "amount": 35.00}],
@@ -32,7 +32,7 @@ class TestLineItemsGuard:
     
     def test_multiple_items(self):
         """Test multiple items calculate correctly."""
-        guard = LineItemsGuard()
+        guard = LineItemsGuard(amount_format="decimal")
         
         # 1 × $35 + 2 × $15 = $35 + $30 = $65
         checkout = {
@@ -49,7 +49,7 @@ class TestLineItemsGuard:
     
     def test_subtotal_mismatch(self):
         """Detect when subtotal doesn't match line items."""
-        guard = LineItemsGuard()
+        guard = LineItemsGuard(amount_format="decimal")
         
         checkout = {
             "totals": [{"type": "subtotal", "amount": 100.00}],  # WRONG
@@ -64,7 +64,7 @@ class TestLineItemsGuard:
     
     def test_invalid_quantity(self):
         """Detect negative or zero quantity."""
-        guard = LineItemsGuard()
+        guard = LineItemsGuard(amount_format="decimal")
         
         checkout = {
             "line_items": [
@@ -78,7 +78,7 @@ class TestLineItemsGuard:
     
     def test_verify_single_item_calculation(self):
         """Test single item calculation method."""
-        guard = LineItemsGuard()
+        guard = LineItemsGuard(amount_format="decimal")
         
         result = guard.verify_item(
             price=Decimal("15.00"),

@@ -10,6 +10,9 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from qwed_ucp.context import VerificationContext, make_context
+from qwed_ucp.guards._money import MAX_SAFE_INTEGER
+from qwed_ucp.guards.state import UCP_STATUSES
 from qwed_ucp.types import TrustStatus, reconcile_trust_status
 
 try:
@@ -88,6 +91,50 @@ CHECKOUT_SCHEMA = {
 }
 
 
+_UCP_INTEGER = {"type": "integer", "minimum": -MAX_SAFE_INTEGER, "maximum": MAX_SAFE_INTEGER}
+
+# The money-relevant subset of the UCP 2026-08-25 checkout schema, used in
+# the minor format: amounts are integers in minor units. Validating against
+# the specification's full JSON Schema is a follow-up.
+UCP_CHECKOUT_SCHEMA = {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "required": ["currency"],
+    "properties": {
+        "currency": {
+            "type": "string",
+            "description": "ISO 4217 currency code",
+            "pattern": "^[A-Z]{3}$"
+        },
+        "status": {"type": "string", "enum": list(UCP_STATUSES)},
+        "totals": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["type", "amount"],
+                "properties": {
+                    "type": {"type": "string"},
+                    "amount": _UCP_INTEGER,
+                }
+            }
+        },
+        "line_items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "quantity": {**_UCP_INTEGER, "minimum": 1},
+                    "item": {
+                        "type": "object",
+                        "properties": {"price": {**_UCP_INTEGER, "minimum": 0}},
+                    },
+                }
+            }
+        },
+    }
+}
+
+
 class SchemaGuard:
     """
     Verify UCP schema compliance.
@@ -97,14 +144,28 @@ class SchemaGuard:
     manual validation for required fields.
     """
     
-    def __init__(self, schema: dict | None = None):
+    def __init__(
+        self,
+        schema: dict | None = None,
+        context: VerificationContext | None = None,
+        *,
+        amount_format: str | None = None,
+        spec_version: str | None = None,
+        rounding_mode: str | None = None,
+    ):
         """
         Initialize Schema Guard.
         
         Args:
-            schema: Optional custom schema. Defaults to UCP checkout schema.
+            schema: Optional custom schema. Defaults to the money-relevant
+                subset of the UCP checkout schema in the minor format, and
+                to the pre-0.7.0 schema in the decimal format.
+            context, amount_format, spec_version, rounding_mode: as for
+                ``MoneyGuard``
         """
-        self.schema = schema or CHECKOUT_SCHEMA
+        self.context = make_context(
+            context, amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
+        self.schema = schema or (UCP_CHECKOUT_SCHEMA if self.context.minor else CHECKOUT_SCHEMA)
     
     def verify(self, checkout: dict[str, Any]) -> SchemaGuardResult:
         """
@@ -117,9 +178,11 @@ class SchemaGuard:
             SchemaGuardResult with validation status
         """
         if HAS_JSONSCHEMA:
-            return self._verify_with_jsonschema(checkout)
+            result = self._verify_with_jsonschema(checkout)
         else:
-            return self._verify_manual(checkout)
+            result = self._verify_manual(checkout)
+        result.details["context"] = self.context.as_dict()
+        return result
     
     def _verify_with_jsonschema(self, checkout: dict[str, Any]) -> SchemaGuardResult:
         """Verify using jsonschema library."""
@@ -180,8 +243,8 @@ class SchemaGuard:
         
         # Check status if present
         status = checkout.get("status")
-        valid_statuses = {"incomplete", "ready_for_complete", "completed", "failed", "cancelled"}
-        if status is not None and status not in valid_statuses:
+        valid_statuses = self.schema.get("properties", {}).get("status", {}).get("enum")
+        if status is not None and valid_statuses is not None and status not in valid_statuses:
             errors.append(f"Invalid status: '{status}'")
         
         if errors:

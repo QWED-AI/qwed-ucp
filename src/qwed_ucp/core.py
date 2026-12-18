@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+from qwed_ucp.context import VerificationContext, make_context
 from qwed_ucp.guards.line_items import LineItemsGuard
 from qwed_ucp.guards.money import MoneyGuard
 from qwed_ucp.guards.schema import SchemaGuard
@@ -34,6 +35,9 @@ class UCPVerificationResult:
     engine: str = "QWED-Deterministic-v1"
     verification_mode: str = "deterministic"
     status: TrustStatus | None = None
+    # How the amounts were read: amount_format, spec_version, rounding_mode
+    # and qwed_ucp_version (see qwed_ucp.context).
+    context: dict = field(default_factory=dict)
     
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
@@ -57,16 +61,21 @@ class UCPVerifier:
     4. Line Items Guard - Verifies price × quantity and that the line items
        add up to the subtotal
     
+    Amounts are integer minor units, as UCP 2026-08-25 defines them (10000
+    is 100.00 USD). Pass ``amount_format="decimal"`` to read the decimal
+    format of qwed-ucp before 0.7.0.
+
     Example:
         >>> verifier = UCPVerifier()
         >>> checkout = {
+        ...     "ucp": {"version": "2026-08-25"},
         ...     "currency": "USD",
         ...     "tax_rate": 0.0825,
-        ...     "line_items": [{"id": "li-1", "quantity": 1, "price": 100.00}],
+        ...     "line_items": [{"id": "li-1", "quantity": 1, "item": {"id": "sku-1", "price": 10000}}],
         ...     "totals": [
-        ...         {"type": "subtotal", "amount": 100.00},
-        ...         {"type": "tax", "amount": 8.25},
-        ...         {"type": "total", "amount": 108.25}
+        ...         {"type": "subtotal", "amount": 10000},
+        ...         {"type": "tax", "amount": 825},
+        ...         {"type": "total", "amount": 10825}
         ...     ],
         ...     "status": "ready_for_complete"
         ... }
@@ -75,7 +84,15 @@ class UCPVerifier:
         True
     """
     
-    def __init__(self, strict_mode: bool = True):
+    def __init__(
+        self,
+        strict_mode: bool = True,
+        *,
+        context: VerificationContext | None = None,
+        amount_format: str | None = None,
+        spec_version: str | None = None,
+        rounding_mode: str | None = None,
+    ):
         """
         Initialize UCPVerifier.
         
@@ -83,12 +100,20 @@ class UCPVerifier:
             strict_mode: Deprecated compatibility argument. Final checkout
                 verification is always fail-closed and requires all mandatory
                 guards to pass.
+            context: How amounts are read; or give the options below.
+            amount_format: ``"minor"`` (default) or ``"decimal"``
+            spec_version: UCP version read in the minor format
+                (default ``"2026-08-25"``)
+            rounding_mode: ``"half_up"`` (default), ``"half_even"``,
+                ``"down"`` or ``"up"``
         """
         self.strict_mode = strict_mode
-        self.money_guard = MoneyGuard()
-        self.state_guard = StateGuard()
-        self.schema_guard = SchemaGuard()
-        self.line_items_guard = LineItemsGuard()
+        self.context = make_context(
+            context, amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
+        self.money_guard = MoneyGuard(self.context)
+        self.state_guard = StateGuard(self.context)
+        self.schema_guard = SchemaGuard(context=self.context)
+        self.line_items_guard = LineItemsGuard(self.context)
     
     def verify_checkout(self, checkout: dict[str, Any]) -> UCPVerificationResult:
         """
@@ -137,7 +162,8 @@ class UCPVerifier:
             verified=all_verified,
             status=status,
             guards=guards_results,
-            error=error
+            error=error,
+            context=self.context.as_dict(),
         )
     
     def _run_guard(self, guard_name: str, guard: Any, checkout: dict[str, Any]) -> GuardResult:

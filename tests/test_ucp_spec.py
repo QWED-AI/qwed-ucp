@@ -1,0 +1,316 @@
+"""Checkouts as UCP 2026-08-25 defines them (#77).
+
+The per-case verdicts shared with the Express middleware, cases A to J of
+#77 and the specification's own examples among them, are in
+tests/fixtures/basis_parity.json, and the property tests in
+tests/test_basis_recompute.py. This file covers the verification context:
+the options, what results and tokens record, and the parts that run only in
+Python (the full pipeline, the Structure Guard, the FastAPI middleware and the
+attestation).
+"""
+
+import json
+import time
+import uuid
+
+import jwt
+import pytest
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+import qwed_ucp
+from qwed_ucp import (
+    AttestationGuard,
+    LineItemsGuard,
+    MoneyGuard,
+    SchemaGuard,
+    StateGuard,
+    TrustStatus,
+    UCPVerifier,
+    VerificationContext,
+)
+from qwed_ucp.middleware.fastapi import QWEDUCPMiddleware, create_verification_dependency
+
+SECRET = "x" * 64
+
+# Case A of #77: the shape the specification's examples have.
+SPEC_CHECKOUT = {
+    "ucp": {"version": "2026-08-25"},
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [{"id": "li_1", "item": {"id": "var_1", "title": "Item", "price": 5000}, "quantity": 2,
+                    "totals": [{"type": "subtotal", "amount": 10000}, {"type": "total", "amount": 10000}]}],
+    "totals": [
+        {"type": "subtotal", "amount": 10000},
+        {"type": "tax", "amount": 825},
+        {"type": "total", "amount": 10825},
+    ],
+}
+
+# The same checkout in the decimal format qwed-ucp read before 0.7.0.
+DECIMAL_CHECKOUT = {
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [{"id": "li_1", "quantity": 2, "price": 50.00}],
+    "totals": [
+        {"type": "subtotal", "amount": 100.00},
+        {"type": "tax", "amount": 8.25},
+        {"type": "total", "amount": 108.25},
+    ],
+}
+
+GUARDS = [MoneyGuard, LineItemsGuard, StateGuard, UCPVerifier]
+
+
+class TestTheContextOptions:
+    def test_the_default_is_minor_units_of_ucp_2026_08_25_rounded_half_up(self):
+        assert VerificationContext().as_dict() == {
+            "amount_format": "minor",
+            "spec_version": "2026-08-25",
+            "rounding_mode": "half_up",
+            "qwed_ucp_version": qwed_ucp.__version__,
+        }
+
+    def test_the_decimal_format_follows_no_ucp_version(self):
+        assert VerificationContext(amount_format="decimal").as_dict()["spec_version"] is None
+
+    @pytest.mark.parametrize("guard", GUARDS)
+    @pytest.mark.parametrize("option, value", [
+        ("amount_format", "Minor"), ("amount_format", "minor "), ("amount_format", "cents"),
+        ("amount_format", "auto"), ("amount_format", ""), ("amount_format", 1),
+        ("spec_version", "2026-01-23"), ("spec_version", "2026-01-11"), ("spec_version", "latest"),
+        ("spec_version", "2026-08-25\n"), ("spec_version", "\uff12\uff10\uff12\uff16-08-25"),
+        ("rounding_mode", "HALF_UP"), ("rounding_mode", "half-up"), ("rounding_mode", "ROUND_HALF_UP"),
+        ("rounding_mode", "floor"), ("rounding_mode", "ceil"), ("rounding_mode", True),
+    ])
+    def test_an_unknown_option_value_raises(self, guard, option, value):
+        with pytest.raises(ValueError):
+            guard(**{option: value})
+
+    def test_a_context_and_options_together_raise(self):
+        with pytest.raises(ValueError):
+            MoneyGuard(VerificationContext(), amount_format="decimal")
+
+    def test_a_context_must_be_a_verification_context(self):
+        with pytest.raises(TypeError):
+            MoneyGuard({"amount_format": "decimal"})
+
+    def test_the_verifier_gives_its_guards_its_context(self):
+        verifier = UCPVerifier(amount_format="decimal", rounding_mode="half_even")
+        for guard in (verifier.money_guard, verifier.state_guard, verifier.schema_guard, verifier.line_items_guard):
+            assert guard.context is verifier.context
+
+
+class TestResultsRecordTheContext:
+    def test_the_verifier_result(self):
+        result = UCPVerifier().verify_checkout(SPEC_CHECKOUT)
+        assert result.status == TrustStatus.VERIFIED
+        assert result.context == VerificationContext().as_dict()
+        for guard in result.guards:
+            assert guard.details["context"] == result.context
+
+    def test_a_refusal_records_it_too(self):
+        result = UCPVerifier(rounding_mode="down").verify_checkout({**SPEC_CHECKOUT, "ucp": {"version": "2026-01-23"}})
+        assert result.status == TrustStatus.UNVERIFIABLE
+        assert result.context["rounding_mode"] == "down"
+        assert result.guards[0].details["context"]["rounding_mode"] == "down"
+
+
+class TestTheFormatIsNeverGuessed:
+    def test_a_ucp_checkout_verifies_by_default(self):
+        assert UCPVerifier().verify_checkout(SPEC_CHECKOUT).status == TrustStatus.VERIFIED
+
+    def test_a_decimal_checkout_does_not_verify_by_default(self):
+        result = UCPVerifier().verify_checkout(DECIMAL_CHECKOUT)
+        assert result.status == TrustStatus.FAILED
+
+    def test_a_decimal_checkout_verifies_when_the_format_is_named(self):
+        assert UCPVerifier(amount_format="decimal").verify_checkout(DECIMAL_CHECKOUT).status == TrustStatus.VERIFIED
+
+    def test_a_ucp_checkout_is_not_read_as_decimals(self):
+        result = UCPVerifier(amount_format="decimal").verify_checkout(SPEC_CHECKOUT)
+        assert result.status != TrustStatus.VERIFIED
+        assert "follow no UCP version" in result.guards[0].error
+
+
+class TestStructureGuard:
+    @pytest.mark.parametrize("status", [
+        "incomplete", "requires_escalation", "ready_for_complete", "complete_in_progress", "completed", "canceled",
+    ])
+    def test_the_ucp_statuses_are_valid(self, status):
+        assert SchemaGuard().verify({**SPEC_CHECKOUT, "status": status}).verified
+
+    @pytest.mark.parametrize("status", ["cancelled", "failed", "Completed"])
+    def test_other_statuses_are_not(self, status):
+        assert not SchemaGuard().verify({**SPEC_CHECKOUT, "status": status}).verified
+
+    @pytest.mark.parametrize("amount", [100.5, "100", True, None, 2**53])
+    def test_an_amount_must_be_a_safe_integer(self, amount):
+        totals = [{"type": "subtotal", "amount": amount}, {"type": "total", "amount": 100}]
+        assert not SchemaGuard().verify({**SPEC_CHECKOUT, "totals": totals}).verified
+
+    def test_a_negative_discount_and_a_business_defined_type_are_valid(self):
+        totals = [{"type": "subtotal", "amount": 10000}, {"type": "discount", "amount": -1000},
+                  {"type": "service_charge", "display_text": "Service", "amount": 200},
+                  {"type": "total", "amount": 9200}]
+        assert SchemaGuard().verify({**SPEC_CHECKOUT, "totals": totals}).verified
+
+    @pytest.mark.parametrize("line", [
+        {"id": "li", "quantity": 0, "item": {"price": 100}},
+        {"id": "li", "quantity": 1.5, "item": {"price": 100}},
+        {"id": "li", "quantity": 1, "item": {"price": -1}},
+        {"id": "li", "quantity": 1, "item": {"price": "100"}},
+    ])
+    def test_line_quantity_and_price(self, line):
+        assert not SchemaGuard().verify({**SPEC_CHECKOUT, "line_items": [line]}).verified
+
+    def test_the_decimal_format_keeps_the_old_schema(self):
+        assert SchemaGuard(amount_format="decimal").verify(DECIMAL_CHECKOUT).verified
+        assert not SchemaGuard(amount_format="decimal").verify({**DECIMAL_CHECKOUT, "status": "canceled"}).verified
+
+
+def _app(**options):
+    async def handler(request):
+        return JSONResponse({"handler_ran": True})
+
+    return Starlette(routes=[Route("/checkout", handler, methods=["POST"])],
+                     middleware=[Middleware(QWEDUCPMiddleware, **options)])
+
+
+class TestFastAPIMiddleware:
+    def test_minor_units_by_default(self):
+        client = TestClient(_app())
+        assert client.post("/checkout", json=SPEC_CHECKOUT).status_code == 200
+        assert client.post("/checkout", json=DECIMAL_CHECKOUT).status_code == 422
+
+    def test_the_decimal_format_when_named(self):
+        client = TestClient(_app(amount_format="decimal"))
+        assert client.post("/checkout", json=DECIMAL_CHECKOUT).status_code == 200
+        assert client.post("/checkout", json=SPEC_CHECKOUT).status_code == 422
+
+    def test_the_advanced_guards_run_only_in_the_decimal_format(self):
+        async def app(scope, receive, send):
+            pass
+
+        minor = QWEDUCPMiddleware(app)
+        assert minor.discount_guard is None and minor.currency_guard is None
+        assert minor._verify_checkout(SPEC_CHECKOUT)["context"] == VerificationContext().as_dict()
+        decimal = QWEDUCPMiddleware(app, amount_format="decimal")
+        assert decimal.discount_guard is not None and decimal.currency_guard is not None
+
+    def test_an_unknown_option_raises(self):
+        async def app(scope, receive, send):
+            pass
+
+        with pytest.raises(ValueError):
+            QWEDUCPMiddleware(app, amount_format="cents")
+
+    def test_the_dependency_takes_the_options_or_a_verifier_not_both(self):
+        with pytest.raises(ValueError):
+            create_verification_dependency(UCPVerifier(), amount_format="decimal")
+
+
+def _payload(context, **overrides):
+    now = int(time.time())
+    payload = {
+        "iss": "qwed-ucp-attestation", "jti": str(uuid.uuid4()), "iat": now, "exp": now + 3600,
+        "checkout_hash": "0" * 64, "transaction_attempt_id": "attempt-1", "request_nonce": "nonce-1",
+        "verified": True, "status": "VERIFIED", "context": context,
+    }
+    payload.update(overrides)
+    return payload
+
+
+class TestAttestationContext:
+    def sign(self, guard, checkout):
+        return guard.sign_checkout(checkout, None, transaction_attempt_id="attempt-1", request_nonce="nonce-1")
+
+    def check(self, guard, token):
+        return guard.verify_attestation(token, expected_transaction_attempt_id="attempt-1",
+                                        expected_request_nonce="nonce-1", consume=False)
+
+    def test_a_token_records_the_context_it_was_issued_in(self):
+        guard = AttestationGuard(secret_key=SECRET)
+        signed = self.sign(guard, SPEC_CHECKOUT)
+        assert signed.verified
+        claims = jwt.decode(signed.token, SECRET, algorithms=["HS256"], options={"verify_aud": False},
+                            issuer="qwed-ucp-attestation")
+        assert claims["context"] == VerificationContext().as_dict()
+        assert self.check(guard, signed.token).verified
+
+    def test_a_decimal_token_is_refused_by_a_minor_guard_and_back(self):
+        decimal = AttestationGuard(secret_key=SECRET, amount_format="decimal")
+        minor = AttestationGuard(secret_key=SECRET)
+        decimal_token = self.sign(decimal, DECIMAL_CHECKOUT).token
+        minor_token = self.sign(minor, SPEC_CHECKOUT).token
+        assert self.check(decimal, decimal_token).verified
+        assert not self.check(minor, decimal_token).verified
+        assert not self.check(decimal, minor_token).verified
+        assert "verification context" in self.check(minor, decimal_token).error
+
+    @pytest.mark.parametrize("change", [
+        {"amount_format": "decimal"}, {"spec_version": "2026-04-08"}, {"rounding_mode": "half_even"},
+        {"rounding_mode": "HALF_UP"}, {"spec_version": None}, {"qwed_ucp_version": None},
+        {"qwed_ucp_version": 7},
+    ])
+    def test_a_token_from_another_context_is_refused(self, change):
+        context = {**VerificationContext().as_dict(), **change}
+        token = jwt.encode(_payload(context), SECRET, algorithm="HS256")
+        assert not self.check(AttestationGuard(secret_key=SECRET), token).verified
+
+    @pytest.mark.parametrize("context", [None, {}, "minor", [], {"amount_format": "minor"}])
+    def test_a_token_with_no_context_is_refused(self, context):
+        payload = _payload(context)
+        if context is None:
+            del payload["context"]
+        token = jwt.encode(payload, SECRET, algorithm="HS256")
+        assert not self.check(AttestationGuard(secret_key=SECRET), token).verified
+
+    def test_a_token_from_another_qwed_ucp_version_reading_the_same_way_verifies(self):
+        context = {**VerificationContext().as_dict(), "qwed_ucp_version": "0.7.1"}
+        token = jwt.encode(_payload(context), SECRET, algorithm="HS256")
+        assert self.check(AttestationGuard(secret_key=SECRET), token).verified
+
+    def test_the_guard_takes_its_verifiers_context(self):
+        verifier = UCPVerifier(amount_format="decimal")
+        assert AttestationGuard(secret_key=SECRET, verifier=verifier).context is verifier.context
+
+    def test_a_context_other_than_the_verifiers_raises(self):
+        with pytest.raises(ValueError):
+            AttestationGuard(secret_key=SECRET, verifier=UCPVerifier(amount_format="decimal"), amount_format="minor")
+
+
+class TestStandaloneHelpers:
+    """verify_tax_rate and verify_item take amounts in the guard's format."""
+
+    def test_verify_tax_rate_rounds_to_a_whole_minor_unit(self):
+        from decimal import Decimal
+
+        guard = MoneyGuard()
+        assert guard.verify_tax_rate(Decimal(999), Decimal(82), Decimal("0.0825"), currency="USD").verified
+        assert not guard.verify_tax_rate(Decimal(999), Decimal("82.42"), Decimal("0.0825"), currency="USD").verified
+        assert MoneyGuard(rounding_mode="up").verify_tax_rate(Decimal(999), Decimal(83), Decimal("0.0825")).verified
+        assert not guard.verify_tax_rate(Decimal(999), Decimal(82), Decimal("0.0825"), currency="XYZ").verified
+
+    def test_verify_item_in_minor_units(self):
+        from decimal import Decimal
+
+        assert LineItemsGuard().verify_item(Decimal(2500), 2, Decimal(5000), currency="USD").verified
+        assert not LineItemsGuard().verify_item(Decimal(2500), 2, Decimal(50), currency="USD").verified
+
+
+def test_the_fixture_holds_the_specifications_examples():
+    from pathlib import Path
+
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "basis_parity.json").read_text(encoding="utf-8"))
+    names = [c["name"] for c in fixture["cases"]]
+    for example in ("checkout/rest.md:116", "checkout/index.md:160", "checkout/index.md:310",
+                    "extensions/discount.md:460", "extensions/discount.md:569", "checkout/mcp.md:212"):
+        assert any(f"spec {example}" in name for name in names), example
