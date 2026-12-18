@@ -51,9 +51,9 @@ TAX_BASES = (
     "subtotal_after_discount_plus_fulfillment",
 )
 
-# ASCII digits only, on purpose: in Python \d would also match digits from
+# ASCII digits only: without re.ASCII, \d would also match digits from
 # other scripts (Arabic-Indic, fullwidth).
-_VERSION = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_VERSION = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 
 # The largest quantity_unit scale (Overview, "Quantities and units").
 MAX_SCALE = 15
@@ -261,9 +261,9 @@ class _Applied(NamedTuple):
 # The first segment of an RFC 9535 JSONPath query: a member name in dot
 # notation, or one quoted name in brackets ($.line_items, $['line_items'],
 # $["line_items"]). Anything else there (a wildcard, a union, an index, a
-# filter, descendants, an escape) is not read. ASCII classes on purpose: in
-# Python \w would also match letters from other scripts.
-_DOT_SEGMENT = re.compile(r"\$\.([A-Za-z_][A-Za-z0-9_]*)")
+# filter, descendants, an escape) is not read. ASCII only: without re.ASCII,
+# \w would also match letters from other scripts.
+_DOT_SEGMENT = re.compile(r"\$\.([A-Za-z_]\w*)", re.ASCII)
 _BRACKET_SEGMENT = re.compile(r"\$\[[ \t\n\r]*('[^'\\]*'|\"[^\"\\]*\")[ \t\n\r]*\]")
 
 
