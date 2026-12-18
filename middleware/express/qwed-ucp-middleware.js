@@ -1060,7 +1060,7 @@ function readEntries(entries, label, checkoutLevel) {
         let problem = signError(where, type, amount);
         const displayText = own(entry, 'display_text');
         if (!problem && !absent(displayText) && !isText(displayText)) problem = `${where}: display_text must be text`;
-        if (!problem && checkoutLevel && !WELL_KNOWN_TYPES.has(type) && absent(displayText)) {
+        if (!problem && !WELL_KNOWN_TYPES.has(type) && absent(displayText)) {
             problem = `${where}: a business-defined type needs display_text`;
         }
         if (!problem) problem = linesError(where, entry, amount);
@@ -1431,16 +1431,28 @@ function scaleOf(item, where, context) {
     return { scale: Number(scale) };
 }
 
-function lineTotalsErrors(line, where, amount) {
+// The line totals qwed-ucp checks at line level, as the Python
+// _LINE_CHECKED_TYPES: any other amount in a line's totals has no basis there.
+const LINE_CHECKED_TYPES = new Set(['subtotal', 'items_discount', 'total']);
+
+/**
+ * A line's own totals, as the Python _line_totals: { errors, unproven }.
+ * Shape, signs and sub-lines always; with the line amount (not null), the
+ * subtotal and total against it.
+ */
+function lineTotals(line, where, amount) {
     const totals = own(line, 'totals');
-    if (absent(totals)) return [];
+    if (absent(totals)) return { errors: [], unproven: [] };
     const { entries, problem } = readEntries(totals, `${where}.totals`, false);
-    if (problem) return [problem];
-    const errors = [];
-    for (const single of ['subtotal', 'total']) {
-        if (countOf(entries, single) > 1) errors.push(`${where}.totals has more than one ${single}`);
-    }
-    if (errors.length) return errors;
+    if (problem) return { errors: [problem], unproven: [] };
+    const errors = ['subtotal', 'total']
+        .filter(single => countOf(entries, single) > 1)
+        .map(single => `${where}.totals has more than one ${single}`);
+    if (errors.length) return { errors, unproven: [] };
+    const unproven = entries
+        .filter(e => !LINE_CHECKED_TYPES.has(e.type))
+        .map(e => `${where}.totals: ${describe(e.type)} ${e.amount} has no basis to check at line level`);
+    if (amount === null) return { errors, unproven };
     if (countOf(entries, 'subtotal') && sumOfType(entries, 'subtotal') !== amount) {
         errors.push(`${where}: price x quantity is ${amount}, but the line subtotal is ${sumOfType(entries, 'subtotal')}`);
     }
@@ -1451,29 +1463,38 @@ function lineTotalsErrors(line, where, amount) {
             errors.push(`${where}: line totals add up to ${parts}, but the line total is ${sumOfType(entries, 'total')}`);
         }
     }
-    return errors;
+    return { errors, unproven };
 }
 
-/** One line: { amount (or null), errors, unproven }. */
-function checkLineMinor(index, line, context) {
-    const where = `line_items[${index}]`;
-    if (!isObject(line)) return { amount: null, errors: [`${where}: not an object`], unproven: null };
+/** price x quantity x 10^-scale, rounded once: { amount } or { error } or { unpriced }, as the Python _price_line. */
+function priceLine(line, where, context) {
     const item = own(line, 'item');
     const priceRaw = isObject(item) ? own(item, 'price') : undefined;
-    if (absent(priceRaw)) return { amount: null, errors: [], unproven: `${where}: no item.price, so the subtotal cannot be checked` };
+    if (absent(priceRaw)) return { unpriced: `${where}: no item.price, so the subtotal cannot be checked` };
     const price = toMinor(priceRaw);
-    if (price === null || price < 0n) {
-        return { amount: null, errors: [`${where}: item.price ${describe(priceRaw)} is not an integer of 0 or more`], unproven: null };
-    }
+    if (price === null || price < 0n) return { error: `${where}: item.price ${describe(priceRaw)} is not an integer of 0 or more` };
     const quantityRaw = own(line, 'quantity');
     const quantity = absent(quantityRaw) ? 1n : toMinor(quantityRaw);
-    if (quantity === null || quantity < 1n) {
-        return { amount: null, errors: [`${where}: quantity ${describe(quantityRaw)} is not an integer of 1 or more`], unproven: null };
-    }
+    if (quantity === null || quantity < 1n) return { error: `${where}: quantity ${describe(quantityRaw)} is not an integer of 1 or more` };
     const { scale, error, unproven } = scaleOf(item, where, context);
-    if (error || unproven) return { amount: null, errors: error ? [error] : [], unproven: unproven || null };
-    const amount = roundWhole({ coef: price * quantity, exp: -scale }, context);
-    return { amount, errors: lineTotalsErrors(line, where, amount), unproven: null };
+    if (error) return { error };
+    if (unproven) return { unpriced: unproven };
+    return { amount: roundWhole({ coef: price * quantity, exp: -scale }, context) };
+}
+
+/** One line: { amount (or null), errors, unpriced (or null), unproven }; its totals are checked even without a price. */
+function checkLineMinor(index, line, context) {
+    const where = `line_items[${index}]`;
+    if (!isObject(line)) return { amount: null, errors: [`${where}: not an object`], unpriced: null, unproven: [] };
+    const priced = priceLine(line, where, context);
+    const amount = priced.amount === undefined ? null : priced.amount;
+    const totals = lineTotals(line, where, amount);
+    return {
+        amount,
+        errors: (priced.error ? [priced.error] : []).concat(totals.errors),
+        unpriced: priced.unpriced || null,
+        unproven: totals.unproven,
+    };
 }
 
 // Line Items Guard, minor format: each line is item.price x quantity x
@@ -1488,25 +1509,27 @@ function verifyLineItemsMinor(checkout, context) {
     }
     if (!Array.isArray(lines)) return failed('line_items must be a list');
     const errors = [];
+    const unpriced = [];
     const unproven = [];
     let calculated = 0n;
     lines.forEach((line, i) => {
         const read = checkLineMinor(i, line, context);
         errors.push(...read.errors);
-        if (read.unproven) unproven.push(read.unproven);
+        unproven.push(...read.unproven);
+        if (read.unpriced) unpriced.push(read.unpriced);
         if (read.amount !== null) calculated += read.amount;
     });
     const totals = own(checkout, 'totals');
     const subtotals = Array.isArray(totals) ? totals.filter(t => isObject(t) && own(t, 'type') === 'subtotal') : [];
     if (subtotals.length !== 1) {
         errors.push(`totals must have exactly one subtotal, found ${subtotals.length}`);
-    } else if (!unproven.length) {
+    } else if (!unpriced.length) {
         const stated = toMinor(own(subtotals[0], 'amount'));
         if (stated === null) errors.push(amountError('subtotal', own(subtotals[0], 'amount')));
         else if (stated !== calculated) errors.push(`Subtotal mismatch: line items add up to ${calculated}, but subtotal is ${stated}`);
     }
     if (errors.length) return failed(errors.join('; '));
-    if (unproven.length) return unverifiable(unproven.join('; '));
+    if (unpriced.length || unproven.length) return unverifiable(unpriced.concat(unproven).join('; '));
     return passed();
 }
 

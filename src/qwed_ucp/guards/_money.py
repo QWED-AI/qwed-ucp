@@ -303,6 +303,20 @@ def to_minor(value: object) -> int | None:
 
 
 
+def minor_decimal(value: object) -> int | None:
+    """A minor-unit amount passed to a guard helper as an int or a Decimal:
+    an integer within ?(2^53 - 1), or None (a bool, a fraction, NaN,
+    infinity, anything out of range)."""
+    if type(value) is int:
+        number = value
+    elif isinstance(value, Decimal) and value.is_finite() and value.adjusted() <= 20 \
+            and value == value.to_integral_value():
+        number = int(value)
+    else:
+        return None
+    return number if -MAX_SAFE_INTEGER <= number <= MAX_SAFE_INTEGER else None
+
+
 def resolve_minor_units(currency: object) -> int:
     """Minor units for a guard built for one currency.
 

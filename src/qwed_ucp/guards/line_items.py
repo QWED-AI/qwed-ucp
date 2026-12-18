@@ -14,9 +14,11 @@ from qwed_ucp.context import VerificationContext, make_context
 from qwed_ucp.guards import _ucp
 from qwed_ucp.guards._money import (
     DEFAULT_MINOR_UNITS,
+    MAX_SAFE_INTEGER,
     exact_mul,
     exact_sum,
     fits_minor_units,
+    minor_decimal,
     minor_units_for,
     round_money,
     to_amount,
@@ -309,6 +311,16 @@ class LineItemsGuard:
         Returns:
             LineItemsGuardResult
         """
+        if self.context.minor:
+            for name, value, least in (("price", price, 0), ("quantity", quantity, 1),
+                                       ("expected_total", expected_total, 0)):
+                number = minor_decimal(value)
+                if number is None or number < least:
+                    return LineItemsGuardResult(
+                        verified=False,
+                        error=f"{name} {value!r} is not an integer from {least} to {MAX_SAFE_INTEGER}",
+                        details={name: str(value), "context": self.context.as_dict()},
+                    )
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
         if units is not None and self.context.minor:
             units = 0

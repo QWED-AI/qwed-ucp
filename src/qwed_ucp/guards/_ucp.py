@@ -167,9 +167,9 @@ def _lines_error(label: str, entry: dict[str, Any], amount: int) -> str | None:
 def read_entries(entries: object, label: str, *, checkout_level: bool) -> tuple[list[Entry], str | None]:
     """Read a ``totals`` array: (entries, None) or ([], why it is refused).
 
-    At checkout level the array may not be empty and a business-defined type
-    needs ``display_text``. At both levels every entry's ``lines`` must add
-    up to it.
+    At checkout level the array may not be empty. At both levels a
+    business-defined type needs ``display_text`` and every entry's ``lines``
+    must add up to it.
     """
     if not isinstance(entries, list) or (checkout_level and not entries):
         return [], f"{label} must be a {'non-empty ' if checkout_level else ''}list"
@@ -187,7 +187,7 @@ def read_entries(entries: object, label: str, *, checkout_level: bool) -> tuple[
         display_text = entry.get("display_text")
         if problem is None and display_text is not None and type(display_text) is not str:
             problem = f"{where}: display_text must be text"
-        if problem is None and checkout_level and total_type not in WELL_KNOWN_TYPES and display_text is None:
+        if problem is None and total_type not in WELL_KNOWN_TYPES and display_text is None:
             problem = f"{where}: a business-defined type needs display_text"
         if problem is None:
             problem = _lines_error(where, entry, amount)
@@ -597,18 +597,34 @@ def _scale(item: dict[str, Any], where: str, context: VerificationContext) -> tu
     return scale, None, None
 
 
-def _line_totals_errors(line: dict[str, Any], where: str, amount: int) -> list[str]:
+# The line totals the specification's examples carry, and the only ones
+# qwed-ucp checks at line level: subtotal (price × quantity), items_discount
+# (against the checkout's) and total (their sum). Any other amount in a line's
+# totals has no basis here and is UNVERIFIABLE.
+_LINE_CHECKED_TYPES = frozenset({"subtotal", "items_discount", "total"})
+
+
+class _LineTotals(NamedTuple):
+    errors: list[str]
+    unproven: list[str]
+
+
+def _line_totals(line: dict[str, Any], where: str, amount: int | None) -> _LineTotals:
+    """A line's own totals: their shape, signs and sub-lines always; with the
+    line amount (``amount`` not None), the subtotal and total against it."""
     if line.get("totals") is None:
-        return []
+        return _LineTotals([], [])
     entries, problem = read_entries(line["totals"], f"{where}.totals", checkout_level=False)
     if problem:
-        return [problem]
-    errors = []
-    for single in ("subtotal", "total"):
-        if count_of(entries, single) > 1:
-            errors.append(f"{where}.totals has more than one {single}")
+        return _LineTotals([problem], [])
+    errors = [f"{where}.totals has more than one {single}"
+              for single in ("subtotal", "total") if count_of(entries, single) > 1]
     if errors:
-        return errors
+        return _LineTotals(errors, [])
+    unproven = [f"{where}.totals: {_show(e.type)} {e.amount} has no basis to check at line level"
+                for e in entries if e.type not in _LINE_CHECKED_TYPES]
+    if amount is None:
+        return _LineTotals([], unproven)
     if count_of(entries, "subtotal") and sum_of(entries, "subtotal") != amount:
         errors.append(f"{where}: price × quantity is {amount}, but the line subtotal is {sum_of(entries, 'subtotal')}")
     if count_of(entries, "total"):
@@ -616,33 +632,47 @@ def _line_totals_errors(line: dict[str, Any], where: str, amount: int) -> list[s
         parts = amount + sum(e.amount for e in entries if e.type not in ("subtotal", "total"))
         if parts != sum_of(entries, "total"):
             errors.append(f"{where}: line totals add up to {parts}, but the line total is {sum_of(entries, 'total')}")
-    return errors
+    return _LineTotals(errors, unproven)
 
 
-def _check_line(index: int, line: object, context: VerificationContext) -> tuple[int | None, list[str], str | None, dict]:
-    """(line amount, errors, unproven, detail) for one line."""
-    where = f"line_items[{index}]"
-    if not isinstance(line, dict):
-        return None, [f"{where}: not an object"], None, {}
+class _Line(NamedTuple):
+    amount: int | None  # None when the line cannot be priced
+    errors: list[str]
+    unpriced: str | None  # why the line cannot be priced (the subtotal is then not compared)
+    unproven: list[str]  # amounts in the line's totals with no basis
+    detail: dict
+
+
+def _price_line(line: dict[str, Any], where: str, context: VerificationContext) -> tuple[int | None, str | None, str | None, dict]:
+    """(amount, error, unpriced, detail): price × quantity × 10^-scale, rounded once."""
     item = line.get("item")
     price_raw = item.get("price") if isinstance(item, dict) else None
     if price_raw is None:
-        return None, [], f"{where}: no item.price, so the subtotal cannot be checked", {}
+        return None, None, f"{where}: no item.price, so the subtotal cannot be checked", {}
     price = to_minor(price_raw)
     if price is None or price < 0:
-        return None, [f"{where}: item.price {_show(price_raw)} is not an integer of 0 or more"], None, {}
+        return None, f"{where}: item.price {_show(price_raw)} is not an integer of 0 or more", None, {}
     # A missing quantity is 1, as before 0.7.0.
     quantity = 1 if line.get("quantity") is None else to_minor(line.get("quantity"))
     if quantity is None or quantity < 1:
-        return None, [f"{where}: quantity {_show(line.get('quantity'))} is not an integer of 1 or more"], None, {}
-    scale, error, unproven = _scale(item, where, context)
-    if error or unproven:
-        return None, [error] if error else [], unproven, {}
+        return None, f"{where}: quantity {_show(line.get('quantity'))} is not an integer of 1 or more", None, {}
+    scale, error, unpriced = _scale(item, where, context)
+    if error or unpriced:
+        return None, error, unpriced, {}
     exact = exact_scaled(price * quantity, scale)
     amount = _round(exact, context)
-    detail = {"id": line.get("id"), "price": price, "quantity": quantity, "scale": scale,
-              "exact": str(exact), "amount": amount}
-    return amount, _line_totals_errors(line, where, amount), None, detail
+    return amount, None, None, {"id": line.get("id"), "price": price, "quantity": quantity, "scale": scale,
+                                "exact": str(exact), "amount": amount}
+
+
+def _check_line(index: int, line: object, context: VerificationContext) -> _Line:
+    """One line: its amount, and its own totals (checked even when it has no price)."""
+    where = f"line_items[{index}]"
+    if not isinstance(line, dict):
+        return _Line(None, [f"{where}: not an object"], None, [], {})
+    amount, error, unpriced, detail = _price_line(line, where, context)
+    totals = _line_totals(line, where, amount)
+    return _Line(amount, ([error] if error else []) + totals.errors, unpriced, totals.unproven, detail)
 
 
 def check_lines(checkout: dict[str, Any], context: VerificationContext) -> LineCheck:
@@ -651,27 +681,29 @@ def check_lines(checkout: dict[str, Any], context: VerificationContext) -> LineC
     if not isinstance(lines, list):
         return LineCheck(["line_items must be a list"], [], None, [])
     errors: list[str] = []
+    unpriced: list[str] = []
     unproven: list[str] = []
     calculated = 0
     items = []
     for i, line in enumerate(lines):
-        amount, line_errors, line_unproven, detail = _check_line(i, line, context)
-        errors.extend(line_errors)
-        if line_unproven:
-            unproven.append(line_unproven)
-        if amount is not None:
-            calculated += amount
-            items.append(detail)
+        checked = _check_line(i, line, context)
+        errors.extend(checked.errors)
+        unproven.extend(checked.unproven)
+        if checked.unpriced:
+            unpriced.append(checked.unpriced)
+        if checked.amount is not None:
+            calculated += checked.amount
+            items.append(checked.detail)
 
     totals = checkout.get("totals")
     subtotals = [t for t in totals if isinstance(t, dict) and t.get("type") == "subtotal"] \
         if isinstance(totals, list) else []
     if len(subtotals) != 1:
         errors.append(f"totals must have exactly one subtotal, found {len(subtotals)}")
-    elif not unproven:
+    elif not unpriced:
         stated = to_minor(subtotals[0].get("amount"))
         if stated is None:
             errors.append(_amount_error("subtotal", subtotals[0].get("amount")))
         elif stated != calculated:
             errors.append(f"Subtotal mismatch: line items add up to {calculated}, but subtotal is {stated}")
-    return LineCheck(errors, unproven, None if unproven else calculated, items)
+    return LineCheck(errors, unpriced + unproven, None if unpriced else calculated, items)

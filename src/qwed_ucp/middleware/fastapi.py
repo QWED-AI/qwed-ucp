@@ -384,14 +384,17 @@ def create_verification_dependency(
 
     The amounts are read in ``verifier``'s context when it is given, else in
     the one the options make (as for ``UCPVerifier``). The Discount and
-    Currency guards run only in the decimal format.
+    Currency guards run in the decimal format, and with a verifier that has
+    no ``context``; not in the minor format.
     """
     if verifier is not None and any(o is not None for o in (amount_format, spec_version, rounding_mode)):
         raise ValueError("pass either verifier or amount_format/spec_version/rounding_mode, not both")
     _verifier = verifier or UCPVerifier(
         amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
     _context = getattr(_verifier, "context", None)
-    _decimal = _context is not None and not _context.minor
+    # A verifier that does not say how it reads amounts keeps the Discount and
+    # Currency guards, as before 0.7.0: an unknown context waives nothing.
+    _decimal = not isinstance(_context, VerificationContext) or not _context.minor
     _record = _context.as_dict() if isinstance(_context, VerificationContext) else None
     _disc_guard = DiscountGuard() if use_advanced_guards and _decimal else None
     _curr_guard = CurrencyGuard() if use_advanced_guards and _decimal else None

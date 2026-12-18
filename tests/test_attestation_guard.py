@@ -57,7 +57,7 @@ def forged_payload(**overrides):
     """A payload signed with the guard's own secret, as an older or other signer could."""
     now = int(time.time())
     payload = {
-        "iss": "qwed-ucp-attestation",
+        "iss": "qwed-ucp-attestation/v2",
         "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": now + 3600,
@@ -381,7 +381,8 @@ class TestVerifyAttestationReadsTheVerdict:
         token = jwt.encode(forged_payload(**{claim: _DROP}), SECRET, algorithm="HS256")
         assert self.check(token).verified is False
 
-    @pytest.mark.parametrize("iss", ["qwed-attestation-service", "qwed-ucp-attestation ", "", "QWED-UCP-ATTESTATION"])
+    @pytest.mark.parametrize("iss", ["qwed-attestation-service", "qwed-ucp-attestation", "qwed-ucp-attestation/v2 ",
+                                 "", "QWED-UCP-ATTESTATION/V2", "qwed-ucp-attestation/v1"])
     def test_token_from_another_issuer_is_refused(self, iss):
         token = jwt.encode(forged_payload(iss=iss), SECRET, algorithm="HS256")
         assert self.check(token).verified is False
@@ -910,7 +911,7 @@ class TestConsumeOnceAcrossGuards:
 
         guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=Recording())
         token = self.sign(guard)
-        payload = jwt.decode(token, SECRET, algorithms=["HS256"], issuer="qwed-ucp-attestation")
+        payload = jwt.decode(token, SECRET, algorithms=["HS256"], issuer="qwed-ucp-attestation/v2")
         assert self.check(guard, token).verified is True
         assert seen == [(payload["jti"], payload["exp"])]
 

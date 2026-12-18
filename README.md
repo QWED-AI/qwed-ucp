@@ -211,7 +211,12 @@ The specification's totals rules (Checkout, "Total"), all enforced:
 - An entry's `lines` add up to its amount ("Sub-Lines").
 - Every entry other than `total` adds up to `total` ("Verification").
 - A line is `price × quantity × 10^-scale` (`item.quantity_unit.scale`),
-  rounded once ("Pricing a line"); a line's own `totals` agree with it.
+  rounded once ("Pricing a line"); a line's own `totals` agree with it. In
+  a line's `totals` only `subtotal`, `items_discount` and `total` can be
+  checked; any other entry (a line tax, a business-defined line charge) is
+  `UNVERIFIABLE`, and a business-defined one without `display_text` is
+  `FAILED`. A line's `totals` are checked for shape and sign even when the
+  line has no price.
 - Every amount is an integer within ±(2^53 − 1) (Overview, "Integer range and
   ingestion"): `100.5`, `"100"`, `true`, NaN or a larger number is `FAILED`.
   `100.0` is read as 100.
@@ -580,7 +585,9 @@ if not check.verified:
   `status: "VERIFIED"`, issued in this guard's context (`amount_format`,
   `spec_version` and `rounding_mode`; the guard takes its verifier's, or
   `AttestationGuard(amount_format=...)`). Tokens issued before 0.4.0 have no
-  `status`, and tokens issued before 0.7.0 no `context`: both are refused. Pass
+  `status`, and tokens issued before 0.7.0 no `context` (and the issuer
+  `qwed-ucp-attestation`; 0.7.0 issues `qwed-ucp-attestation/v2`): both are
+  refused. Pass
   `expected_checkout`: without it, a token shows that *a* checkout verified
   for this attempt and nonce, not which one.
 - `create_receipt` records the same verdict: `verified` is true only for a
@@ -707,7 +714,11 @@ containing PII, PCI-DSS compliant environments.
 >   longer read (`UNVERIFIABLE`).
 > - If your business rounds other than half up, set `rounding_mode`.
 > - Attestation tokens from 0.6.1 carry no context and are refused: issue new
->   ones after upgrading.
+>   ones after upgrading. Tokens from 0.7.0 carry a new issuer
+>   (`qwed-ucp-attestation/v2`), so a 0.6.1 reader refuses them rather than
+>   trusting a verdict whose amounts it would read differently. Tokens do not
+>   cross the upgrade in either direction: upgrade the services that check
+>   tokens together with the ones that issue them.
 > - Express: `verifyCheckoutLocally`, `verifyTotalsMath`, `verifyLineItems`
 >   and `verifyState` take the options as their second argument.
 

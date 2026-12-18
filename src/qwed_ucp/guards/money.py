@@ -24,10 +24,12 @@ from qwed_ucp.context import VerificationContext, make_context
 from qwed_ucp.guards import _ucp
 from qwed_ucp.guards._money import (
     DEFAULT_MINOR_UNITS,
+    MAX_SAFE_INTEGER,
     exact_mul,
     exact_sub,
     exact_sum,
     fits_minor_units,
+    minor_decimal,
     minor_units_for,
     parse_rate,
     round_money,
@@ -609,6 +611,15 @@ class MoneyGuard:
         Returns:
             MoneyGuardResult with verification status
         """
+        if self.context.minor:
+            for name, value in (("subtotal", subtotal), ("tax_amount", tax_amount)):
+                number = minor_decimal(value)
+                if number is None or number < 0:
+                    return MoneyGuardResult(
+                        verified=False,
+                        error=f"{name} {value!r} is not an integer of minor units from 0 to {MAX_SAFE_INTEGER}",
+                        details={name: str(value), "context": self.context.as_dict()},
+                    )
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
         if units is not None and self.context.minor:
             units = 0

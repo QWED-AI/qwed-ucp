@@ -12,6 +12,7 @@ attestation).
 import json
 import time
 import uuid
+from decimal import Decimal
 
 import jwt
 import pytest
@@ -222,7 +223,7 @@ class TestFastAPIMiddleware:
 def _payload(context, **overrides):
     now = int(time.time())
     payload = {
-        "iss": "qwed-ucp-attestation", "jti": str(uuid.uuid4()), "iat": now, "exp": now + 3600,
+        "iss": "qwed-ucp-attestation/v2", "jti": str(uuid.uuid4()), "iat": now, "exp": now + 3600,
         "checkout_hash": "0" * 64, "transaction_attempt_id": "attempt-1", "request_nonce": "nonce-1",
         "verified": True, "status": "VERIFIED", "context": context,
     }
@@ -243,7 +244,7 @@ class TestAttestationContext:
         signed = self.sign(guard, SPEC_CHECKOUT)
         assert signed.verified
         claims = jwt.decode(signed.token, SECRET, algorithms=["HS256"], options={"verify_aud": False},
-                            issuer="qwed-ucp-attestation")
+                            issuer="qwed-ucp-attestation/v2")
         assert claims["context"] == VerificationContext().as_dict()
         assert self.check(guard, signed.token).verified
 
@@ -306,6 +307,27 @@ class TestStandaloneHelpers:
 
         assert LineItemsGuard().verify_item(Decimal(2500), 2, Decimal(5000), currency="USD").verified
         assert not LineItemsGuard().verify_item(Decimal(2500), 2, Decimal(50), currency="USD").verified
+
+    @pytest.mark.parametrize("value", [
+        Decimal("100.5"), Decimal(2**53), Decimal(-1), Decimal("NaN"), Decimal("Infinity"), Decimal("1E+999999"),
+        True, 100.0, "100",
+    ], ids=repr)
+    def test_minor_helpers_refuse_what_is_not_a_minor_unit_amount(self, value):
+        assert not MoneyGuard().verify_tax_rate(value, Decimal(10), Decimal("0.1"), currency="USD").verified
+        assert not MoneyGuard().verify_tax_rate(Decimal(100), value, Decimal("0.1"), currency="USD").verified
+        assert not LineItemsGuard().verify_item(value, 1, Decimal(100), currency="USD").verified
+        assert not LineItemsGuard().verify_item(Decimal(100), 1, value, currency="USD").verified
+
+    def test_minor_helpers_take_integer_valued_decimals_and_ints(self):
+        assert MoneyGuard().verify_tax_rate(Decimal("1E+2"), Decimal("10.0"), Decimal("0.1"), currency="USD").verified
+        assert MoneyGuard().verify_tax_rate(100, 10, Decimal("0.1"), currency="USD").verified
+        assert LineItemsGuard().verify_item(Decimal(2500), 2, Decimal("5000.00")).verified
+        assert not LineItemsGuard().verify_item(Decimal(2500), 0, Decimal(0)).verified
+        assert not LineItemsGuard().verify_item(Decimal(2500), True, Decimal(2500)).verified
+
+    def test_the_decimal_format_helpers_are_unchanged(self):
+        guard = MoneyGuard(amount_format="decimal")
+        assert guard.verify_tax_rate(Decimal("100.00"), Decimal("8.25"), Decimal("0.0825"), currency="USD").verified
 
     def test_verify_tax_rate_records_the_context(self):
         from decimal import Decimal
@@ -394,6 +416,32 @@ class TestAttestationSignsOnlyItsContext:
 
         signed = self.sign(AttestationGuard(secret_key=SECRET, verifier=Bare()), SPEC_CHECKOUT)
         assert (signed.verified, signed.token) == (False, None)
+
+
+def test_a_token_is_refused_by_a_reader_from_before_0_7_0():
+    """0.6.1 checked the issuer "qwed-ucp-attestation" and no context: a 0.7.0
+    token must not pass that check."""
+    token = AttestationGuard(secret_key=SECRET).sign_checkout(
+        SPEC_CHECKOUT, None, transaction_attempt_id="attempt-1", request_nonce="nonce-1").token
+    with pytest.raises(jwt.InvalidIssuerError):
+        jwt.decode(token, SECRET, algorithms=["HS256"], issuer="qwed-ucp-attestation",
+                   options={"require": ["exp", "iat", "iss", "jti"]})
+
+
+def test_the_fastapi_dependency_keeps_the_advanced_guards_for_a_verifier_without_context():
+    import asyncio
+
+    class Legacy:  # says nothing about how it reads amounts, and verifies everything
+        def verify_checkout(self, checkout):
+            return UCPVerifier(amount_format="decimal").verify_checkout(checkout)
+
+    class Request:
+        async def json(self):
+            return {**DECIMAL_CHECKOUT, "currency": "XYZ"}
+
+    result = asyncio.run(create_verification_dependency(Legacy())(Request()))
+    assert [g["name"] for g in result["guards"]][-2:] == ["Discount", "Currency"]
+    assert result["verified"] is False
 
 
 def test_the_fastapi_dependency_records_the_context():

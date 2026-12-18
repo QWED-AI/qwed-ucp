@@ -70,7 +70,9 @@ In the minor format:
 - a business-defined type needs `display_text`, and is `UNVERIFIABLE`;
 - every entry other than `total` adds up to `total`;
 - every amount is an integer within ±(2^53 − 1);
-- a line is `item.price × quantity × 10^-scale`, rounded once.
+- a line is `item.price × quantity × 10^-scale`, rounded once; in a line's
+  own `totals` only `subtotal`, `items_discount` and `total` can be checked,
+  any other entry is `UNVERIFIABLE`.
 
 The rest of this page describes the decimal format
 (`amountFormat: 'decimal'`) where it differs.

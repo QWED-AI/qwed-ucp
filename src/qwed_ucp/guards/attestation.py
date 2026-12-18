@@ -45,7 +45,11 @@ def _normalize_verification_result(verification_result):
     )
 
 
-_ATTESTATION_ISSUER = "qwed-ucp-attestation"
+# Since 0.7.0 a token's verdict depends on its context (how the amounts were
+# read). The issuer changed with it, so a reader from before 0.7.0, which
+# ignores the context, refuses these tokens instead of trusting them, and a
+# reader from 0.7.0 on refuses the old ones.
+_ATTESTATION_ISSUER = "qwed-ucp-attestation/v2"
 _JSON_SCALARS = (str, int, float, bool, type(None))
 
 
