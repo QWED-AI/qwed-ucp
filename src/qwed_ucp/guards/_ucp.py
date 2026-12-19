@@ -405,7 +405,9 @@ def _read_applied_entry(where: str, entry: object, line_count: int) -> tuple[int
     if allocations is None:
         return amount, "discount", None
     side, problem = _allocations_side(where, allocations, amount, line_count)
-    return amount, side, problem
+    if problem:
+        return 0, "", problem
+    return amount, side, None
 
 
 def _read_applied(applied: object, line_count: int) -> tuple[_Applied | None, list[Finding]]:
