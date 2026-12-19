@@ -451,16 +451,25 @@ def test_minor_required_fields_property(mode, currency, lines, variant, other_su
     ]
     verifier = UCPVerifier(rounding_mode=mode)
     field, value, status = variant
-    for sub in (sum(rounded(p * q, 10**scale, mode) for p, q, scale in lines), other_subtotal):
+    own_subtotal = sum(rounded(p * q, 10**scale, mode) for p, q, scale in lines)
+    for sub in (own_subtotal, other_subtotal):
         co = {"ucp": {"version": "2026-08-25"}, "currency": currency, "status": "incomplete",
               "line_items": items, "totals": [{"type": "subtotal", "amount": sub}, {"type": "total", "amount": sub}]}
+        if sub == own_subtotal:
+            assert verifier.verify_checkout(co).status == TrustStatus.VERIFIED
         if value is _DROP:
             del co[field]
         else:
             co[field] = value
         # Without a version the guards read no amount, so the subtotal does
         # not change the verdict.
-        assert verifier.verify_checkout(co).status == status
+        result = verifier.verify_checkout(co)
+        assert result.status == status
+        # Each guard's own verdict, so no other guard can stand in for it.
+        guards = {g.guard_name: g.status for g in result.guards}
+        assert guards["Line Items Guard"] == status
+        if field == "ucp":
+            assert guards["Money Guard"] == status
 
 
 # Every well-known type whose sign UCP fixes ("Well-Known Types"), with the

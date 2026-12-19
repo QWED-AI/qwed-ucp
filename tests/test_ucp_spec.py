@@ -810,6 +810,21 @@ def test_the_manual_schema_fallback_checks_minor_amounts(monkeypatch, change, ok
     assert SchemaGuard().verify({**SPEC_CHECKOUT, **change}).verified is ok
 
 
+@pytest.mark.parametrize("has_jsonschema", [False, True])
+def test_the_minor_schema_requires_line_items(monkeypatch, has_jsonschema):
+    """UCP requires line_items; the decimal schema, before 0.7.0, does not."""
+    from qwed_ucp.guards import schema
+
+    monkeypatch.setattr(schema, "HAS_JSONSCHEMA", has_jsonschema)
+    without = {k: v for k, v in SPEC_CHECKOUT.items() if k != "line_items"}
+    result = SchemaGuard().verify(without)
+    assert result.status == TrustStatus.FAILED
+    assert "line_items" in result.error
+    assert SchemaGuard().verify(SPEC_CHECKOUT).status == TrustStatus.VERIFIED
+    decimal = {k: v for k, v in DECIMAL_CHECKOUT.items() if k != "line_items"}
+    assert SchemaGuard(amount_format="decimal").verify(decimal).status == TrustStatus.VERIFIED
+
+
 def test_the_manual_schema_fallback_in_decimal_reads_amounts_as_before(monkeypatch):
     from qwed_ucp.guards import schema
 

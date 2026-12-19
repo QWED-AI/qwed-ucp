@@ -103,7 +103,7 @@ available as standalone classes for manual or middleware use.
 |-------|--------|------------------|
 | **Money Guard** | Decimal / integers | UCP's totals rules (signs, one subtotal and one total, every entry adds up to the total), with each discount and charge worked out again from its basis |
 | **State Guard** | Manual state logic | The UCP checkout statuses and what each needs: `requires_escalation` a non-empty `continue_url`; `ready_for_complete`, `complete_in_progress` and `completed` non-empty `line_items`; `completed` an `order`; `complete_in_progress` no `order` at all |
-| **Structure Guard** | JSON Schema | The money fields of the UCP checkout schema (amounts are integers, the status is a UCP status) |
+| **Structure Guard** | JSON Schema | The money fields of the UCP checkout schema (amounts are integers, the status is a UCP status, `line_items` is present) |
 | **Line Items Guard** | Decimal / integers | price × quantity × 10^-scale per line, each line's own totals, and the line items add up to the subtotal |
 
 ### Standalone Guards
