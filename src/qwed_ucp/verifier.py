@@ -1,55 +1,17 @@
-from typing import Any
+"""Removed: the Commerce Controller from before the core guards (#87).
 
-from .guards.money_guard import MoneyGuard
-from .guards.state_guard import StateGuard
+Its ``UCPVerifier`` returned ``verified: True`` for a checkout it did not
+check: it skipped the money check without ``grand_total``, and the state
+check without ``status`` or without ``intent``. No UCP checkout has
+``grand_total`` or ``intent``. Importing this module raises, so an
+old import fails loudly instead of passing checkouts. It is to be removed in
+0.8.0.
 
+Use ``qwed_ucp.UCPVerifier`` (``qwed_ucp.core.UCPVerifier``), which runs the
+Money, State, Structure and Line Items guards and fails closed.
+"""
 
-class UCPVerifier:
-    """
-    Universal Commerce Protocol (UCP) Verifier.
-    Middleware that runs deterministic checks on Commerce Intents.
-    """
-    def __init__(self):
-        self.money = MoneyGuard()
-        self.state = StateGuard()
-
-    def verify_checkout(self, checkout_json: dict[str, Any]) -> dict[str, Any]:
-        """
-        Main entry point for Universal Commerce Protocol verification.
-        checkout_json structure expected:
-        {
-            "line_items": [{"price": 10, "quantity": 2}, ...],
-            "tax_total": 2.0,
-            "discount_total": 1.0,
-            "grand_total": 21.0,
-            "status": "paid",
-            "intent": "ship"
-        }
-        """
-        report = {"verified": True, "errors": []}
-        
-        # 1. Check Money (Math Integrity)
-        if "grand_total" in checkout_json:
-            # Extract totals from UCP schema structure
-            money_res = self.money.verify_cart_totals(
-                checkout_json.get("line_items", []),
-                checkout_json.get("tax_total", 0),
-                checkout_json.get("discount_total", 0),
-                checkout_json.get("grand_total", 0)
-            )
-            if not money_res["verified"]:
-                report["verified"] = False
-                report["errors"].append(money_res["error"])
-
-        # 2. Check State (Logic Integrity)
-        if "status" in checkout_json and "intent" in checkout_json:
-            state_res = self.state.verify_transition(
-                checkout_json["status"], 
-                checkout_json["intent"]
-            )
-            if not state_res["verified"]:
-                report["verified"] = False
-                report["errors"].append(state_res["error"])
-        
-        # If everything implies True (or is absent), we return results
-        return report
+raise ImportError(
+    "qwed_ucp.verifier was removed: its UCPVerifier returned verified: True for checkouts it did not "
+    "check (#87). Use qwed_ucp.UCPVerifier (qwed_ucp.core.UCPVerifier) instead."
+)
