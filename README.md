@@ -773,9 +773,10 @@ containing PII, PCI-DSS compliant environments.
 - [x] Python and Express reach the same verdict on every case in
       `tests/fixtures/basis_parity*.json`, now including the specification's
       own examples, and on amounts, rates and quantities at the bounds Express
-      reads them within (#83). Between 2**53 and 1e65, Python reads an
-      integer amount exactly and Express as a float, so the two can still
-      differ there (`10**64` and `10**64 + 1` are equal to Express)
+      reads them within (#83). In the decimal format, between 2**53 and 1e65,
+      Python reads an integer amount exactly and Express as a float, so the
+      two can still differ there (`10**64` and `10**64 + 1` are equal to
+      Express); the minor format refuses both past 2**53 − 1
 - [x] The minor-format readers and discount checks split into smaller
       functions, with no verdict change (#79)
 
