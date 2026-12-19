@@ -594,23 +594,23 @@ def test_the_fastapi_dependency_records_the_context():
 
 @pytest.mark.parametrize("path,target", [
     ("$.line_items", "lines"), ("$.line_items[0]", "lines"), ("$['line_items'][0]", "lines"),
-    ('$["line_items"]', "lines"), ("$[ 'line_items' ]", "lines"), ("$.line_items[*].totals", "lines"),
+    ('$["line_items"]', "lines"), ("$[ 'line_items' ]", "lines"), ("$.line_items[*].totals", "unknown"),
     ("$.totals[?@.type == \"fulfillment\"]", "other"), ("$", "other"), ("$.line_itemsX", "other"),
     ("$['line_items',0]", "unknown"), ("$[*]", "unknown"), ("$..line_items", "unknown"),
     ("$['line\\u005fitems']", "unknown"), ("$.l\u0456ne_items", "unknown"), ("$.line_items-1", "unknown"),
     (" $.line_items", "invalid"), ("line_items", "invalid"), ("", "invalid"),
     # what a line_items path selects, with two lines
     ("$.line_items[1]", "lines"), ("$.line_items[ 1 ]", "lines"), ("$.line_items.*", "lines"),
-    ("$['line_items'][*]", "lines"), ("$.line_items[0].quantity", "lines"),
+    ("$['line_items'][*]", "lines"), ("$.line_items[0].quantity", "unknown"),
     ("$.line_items[2]", "none"), ("$.line_items[99999999999999999999]", "none"), ("$['line_items'][2].item", "none"),
     ("$.line_items[01]", "unknown"), ("$.line_items[-1]", "unknown"), ("$.line_items[+1]", "unknown"),
     ("$.line_items[0:1]", "unknown"), ("$.line_items[0,1]", "unknown"), ("$.line_items[?@.id == 'li_1']", "unknown"),
     ("$.line_items[\uff11]", "unknown"), ("$.line_items[\u0661]", "unknown"), ("$.line_items[1]x", "unknown"),
     ("$.line_items.0", "unknown"), ("$.line_items[*]x", "unknown"),
     ("$.line_items[" + "9" * 5000 + "]", "none"), ("$.line_items[1" + "0" * 4400 + "]", "none"),
-    # after the line: member names, indices and wildcards only
-    ("$.line_items[0]['item'][ 0 ]", "lines"), ('$.line_items[*].item["price"]', "lines"),
-    ("$.line_items.*.totals[*]", "lines"),
+    # a path into a line is not resolved against it; into a missing line it selects nothing
+    ("$.line_items[0]['item'][ 0 ]", "unknown"), ('$.line_items[*].item["price"]', "unknown"),
+    ("$.line_items.*.totals[*]", "unknown"), ("$.line_items[2].item", "none"), ("$.line_items[2]['item'][0]", "none"),
     ("$.line_items[0].?", "unknown"), ("$.line_items[0].", "unknown"), ("$.line_items[*].?", "unknown"),
     ("$.line_items[0].totals[?@.type == 'total']", "unknown"), ("$.line_items[0].totals[-1]", "unknown"),
     ("$.line_items[0].totals[0:1]", "unknown"), ("$.line_items[0].totals[01]", "unknown"),
@@ -813,4 +813,41 @@ def test_the_manual_schema_fallback_in_decimal_reads_amounts_as_before(monkeypat
     monkeypatch.setattr(schema, "HAS_JSONSCHEMA", False)
     checkout = {**DECIMAL_CHECKOUT, "totals": [{"type": "subtotal", "amount": 100.5}, {"type": "total", "amount": 100.5}]}
     assert SchemaGuard(amount_format="decimal").verify(checkout).verified is True
+
+
+@pytest.mark.parametrize("depth", [63, 64, 65, 600, 5000])
+def test_writable_bounds_how_deep_it_goes(depth):
+    from qwed_ucp.types import writable
+
+    value = 1
+    for _ in range(depth):
+        value = [value]
+    result = writable({"currency": value})
+    json.dumps(result)
+    repr(result)
+
+
+@pytest.mark.parametrize("amount_format", ["minor", "decimal"])
+def test_a_deeply_nested_currency_gets_its_verdict_not_an_engine_error(amount_format):
+    from qwed_ucp.guards.currency import CurrencyGuard
+    from qwed_ucp.guards.discount import DiscountGuard
+
+    deep = "USD"
+    for _ in range(600):
+        deep = [deep]
+    base = SPEC_CHECKOUT if amount_format == "minor" else DECIMAL_CHECKOUT
+    checkout = {**base, "currency": deep}
+    for result in (MoneyGuard(amount_format=amount_format).verify(checkout),
+                   LineItemsGuard(amount_format=amount_format).verify(checkout),
+                   CurrencyGuard().verify(checkout), DiscountGuard().verify(checkout)):
+        assert result.status in (TrustStatus.FAILED, TrustStatus.UNVERIFIABLE)
+        json.dumps(dataclasses.asdict(result), default=lambda o: o.name)
+    assert UCPVerifier(amount_format=amount_format).verify_checkout(checkout).status != TrustStatus.ENGINE_ERROR
+
+
+def test_line_items_report_a_contradiction_whatever_the_currency():
+    checkout = {**SPEC_CHECKOUT, "currency": "XYZ", "totals": [{"type": "subtotal", "amount": 9999},
+                                                                {"type": "total", "amount": 9999}]}
+    assert LineItemsGuard().verify(checkout).status == TrustStatus.FAILED
+    assert LineItemsGuard().verify({**SPEC_CHECKOUT, "currency": "XYZ"}).status == TrustStatus.UNVERIFIABLE
 

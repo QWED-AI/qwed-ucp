@@ -297,13 +297,19 @@ def _line_items_target(rest: str, line_count: int) -> str:
     if not lines or not _in_line(rest, lines.end()):
         return "unknown"
     if lines.re is _ALL_LINES:
-        return "lines" if line_count else "none"
-    # Compared as text first: int() refuses more than 4300 digits, and an
-    # index longer than the line count is past the last line anyway.
-    digits = lines.group(1)
-    if len(digits) > len(str(line_count)):
-        return "none"
-    return "lines" if int(digits) < line_count else "none"
+        target = "lines" if line_count else "none"
+    else:
+        # Compared as text first: int() refuses more than 4300 digits, and
+        # an index longer than the line count is past the last line anyway.
+        digits = lines.group(1)
+        selected = len(digits) <= len(str(line_count)) and int(digits) < line_count
+        target = "lines" if selected else "none"
+    # A path into a line (a member or index inside it) is not resolved
+    # against the line, so whether it selects anything is not known. A path
+    # into a line that does not exist selects nothing.
+    if target == "lines" and lines.end() < len(rest):
+        return "unknown"
+    return target
 
 
 def allocation_target(path: str, line_count: int) -> str:
@@ -315,8 +321,8 @@ def allocation_target(path: str, line_count: int) -> str:
     the last line, or no lines at all); "other" for any other member of the
     checkout (or the checkout itself); "unknown" when the path is not one of
     these shapes (a wildcard or union first, a filter, a slice, a negative
-    index, or anything after the line but member names, indices and
-    wildcards); "invalid" when it is not a JSONPath query.
+    index, a path into a line, which is not resolved against it); "invalid"
+    when it is not a JSONPath query.
     """
     if not path.startswith("$"):
         return "invalid"
@@ -698,20 +704,24 @@ class _Line(NamedTuple):
 
 def _price_line(line: dict[str, Any], where: str, context: ReadingContext) -> tuple[int | None, str | None, str | None, dict]:
     """(amount, error, unpriced, detail): price × quantity × 10^-scale, rounded once."""
+    # The quantity and quantity_unit are checked first, so a line with no
+    # price still reports them.
     item = line.get("item")
+    # A missing quantity is 1, as before 0.7.0.
+    quantity = 1 if line.get("quantity") is None else to_minor(line.get("quantity"))
+    if quantity is None or quantity < 1:
+        return None, f"{where}: quantity {_show(line.get('quantity'))} is not an integer of 1 or more", None, {}
+    scale, error, unpriced = _scale(item, where, context) if isinstance(item, dict) else (0, None, None)
+    if error:
+        return None, error, None, {}
     price_raw = item.get("price") if isinstance(item, dict) else None
     if price_raw is None:
         return None, None, f"{where}: no item.price, so the subtotal cannot be checked", {}
     price = to_minor(price_raw)
     if price is None or price < 0:
         return None, f"{where}: item.price {_show(price_raw)} is not an integer of 0 or more", None, {}
-    # A missing quantity is 1, as before 0.7.0.
-    quantity = 1 if line.get("quantity") is None else to_minor(line.get("quantity"))
-    if quantity is None or quantity < 1:
-        return None, f"{where}: quantity {_show(line.get('quantity'))} is not an integer of 1 or more", None, {}
-    scale, error, unpriced = _scale(item, where, context)
-    if error or unpriced:
-        return None, error, unpriced, {}
+    if unpriced:
+        return None, None, unpriced, {}
     exact = exact_scaled(price * quantity, scale)
     amount = _round(exact, context)
     return amount, None, None, {"id": line.get("id"), "price": price, "quantity": quantity, "scale": scale,

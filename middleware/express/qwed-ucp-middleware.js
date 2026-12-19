@@ -1156,12 +1156,15 @@ function lineItemsTarget(rest, lineCount) {
     const index = all ? null : ONE_LINE.exec(rest);
     const lines = all || index;
     if (!lines || !inLine(rest, lines[0].length)) return 'unknown';
-    if (all) return lineCount > 0 ? 'lines' : 'none';
     // Compared by length first, as the Python: an index longer than the
     // line count is past the last line, and is never converted.
-    const digits = index[1];
-    if (digits.length > String(lineCount).length) return 'none';
-    return BigInt(digits) < BigInt(lineCount) ? 'lines' : 'none';
+    const selected = all
+        ? lineCount > 0
+        : index[1].length <= String(lineCount).length && BigInt(index[1]) < BigInt(lineCount);
+    // A path into a line is not resolved against it (as the Python): when
+    // the line exists, whether the path selects anything is not known.
+    if (selected && lines[0].length < rest.length) return 'unknown';
+    return selected ? 'lines' : 'none';
 }
 
 /**
@@ -1529,16 +1532,18 @@ function lineTotals(line, where, amount) {
 
 /** price x quantity x 10^-scale, rounded once: { amount } or { error } or { unpriced }, as the Python _price_line. */
 function priceLine(line, where, context) {
+    // The quantity and quantity_unit are checked first (as the Python), so a
+    // line with no price still reports them.
     const item = own(line, 'item');
+    const quantityRaw = own(line, 'quantity');
+    const quantity = absent(quantityRaw) ? 1n : toMinor(quantityRaw);
+    if (quantity === null || quantity < 1n) return { error: `${where}: quantity ${describe(quantityRaw)} is not an integer of 1 or more` };
+    const { scale, error, unproven } = isObject(item) ? scaleOf(item, where, context) : { scale: 0 };
+    if (error) return { error };
     const priceRaw = isObject(item) ? own(item, 'price') : undefined;
     if (absent(priceRaw)) return { unpriced: `${where}: no item.price, so the subtotal cannot be checked` };
     const price = toMinor(priceRaw);
     if (price === null || price < 0n) return { error: `${where}: item.price ${describe(priceRaw)} is not an integer of 0 or more` };
-    const quantityRaw = own(line, 'quantity');
-    const quantity = absent(quantityRaw) ? 1n : toMinor(quantityRaw);
-    if (quantity === null || quantity < 1n) return { error: `${where}: quantity ${describe(quantityRaw)} is not an integer of 1 or more` };
-    const { scale, error, unproven } = scaleOf(item, where, context);
-    if (error) return { error };
     if (unproven) return { unpriced: unproven };
     return { amount: roundWhole({ coef: price * quantity, exp: -scale }, context) };
 }
@@ -1564,10 +1569,6 @@ function checkLineMinor(index, line, context) {
 function verifyLineItemsMinor(checkout, context) {
     const lines = own(checkout, 'line_items');
     if (absent(lines)) return passed();
-    const currency = own(checkout, 'currency');
-    if (absent(currency) || minorUnitsFor(currency) === null) {
-        return unverifiable(`Unknown currency code: ${describe(currency)}`);
-    }
     if (!Array.isArray(lines)) return failed('line_items must be a list');
     const errors = [];
     const unpriced = [];
@@ -1589,7 +1590,13 @@ function verifyLineItemsMinor(checkout, context) {
         if (stated === null) errors.push(amountError('subtotal', own(subtotals[0], 'amount')));
         else if (stated !== calculated) errors.push(`Subtotal mismatch: line items add up to ${calculated}, but subtotal is ${stated}`);
     }
+    // Minor units need no currency to add up, so a contradiction is FAILED
+    // whatever the currency; an unknown one leaves the rest unproven.
     if (errors.length) return failed(errors.join('; '));
+    const currency = own(checkout, 'currency');
+    if (absent(currency) || minorUnitsFor(currency) === null) {
+        return unverifiable(`Unknown currency code: ${describe(currency)}`);
+    }
     if (unpriced.length || unproven.length) return unverifiable(unpriced.concat(unproven).join('; '));
     return passed();
 }

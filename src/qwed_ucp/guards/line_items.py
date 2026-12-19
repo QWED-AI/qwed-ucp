@@ -122,20 +122,22 @@ class LineItemsGuard:
     def _verify_minor(self, checkout: dict[str, Any]) -> LineItemsGuardResult:
         if checkout.get("line_items") is None:
             return LineItemsGuardResult(verified=True, details={"message": "No line items to verify", "count": 0})
+        check = _ucp.check_lines(checkout, self.context)
+        details = {"item_count": len(checkout["line_items"]) if isinstance(checkout["line_items"], list) else 0,
+                   "calculated_subtotal": check.calculated_subtotal, "items": check.items}
+        # Minor units need no currency to add up, so a contradiction is
+        # FAILED whatever the currency; an unknown one leaves the rest unproven.
+        if check.errors:
+            return LineItemsGuardResult(verified=False, error="; ".join(check.errors),
+                                        details={**details, "errors": check.errors})
         currency = checkout.get("currency")
         if currency is None or minor_units_for(currency) is None:
             return LineItemsGuardResult(
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
                 error=f"Unknown currency code: {show(currency)}",
-                details={"currency": currency},
+                details={**details, "currency": currency},
             )
-        check = _ucp.check_lines(checkout, self.context)
-        details = {"item_count": len(checkout["line_items"]) if isinstance(checkout["line_items"], list) else 0,
-                   "calculated_subtotal": check.calculated_subtotal, "items": check.items}
-        if check.errors:
-            return LineItemsGuardResult(verified=False, error="; ".join(check.errors),
-                                        details={**details, "errors": check.errors})
         if check.unproven:
             return LineItemsGuardResult(verified=False, status=TrustStatus.UNVERIFIABLE,
                                         error="; ".join(check.unproven), details={**details, "errors": check.unproven})
