@@ -107,8 +107,10 @@ checkouts: dict[str, CheckoutResponse] = {}
 
 def checkout_fields(request: CheckoutRequest) -> dict:
     """The checkout as sent, without an id: the server assigns the session id,
-    so a checkout read back and sent again updates the session in the path."""
-    return request.model_dump(exclude={"id"})
+    so a checkout read back and sent again updates the session in the path.
+    Only the fields the caller sent, an explicit null included: the stored
+    and returned checkout is the one the middleware verified."""
+    return request.model_dump(exclude={"id"}, exclude_unset=True)
 
 
 def has_merchant_rate(request: CheckoutRequest) -> bool:
@@ -143,7 +145,7 @@ class ErrorDetail(BaseModel):
     detail: str | list[dict[str, Any]]
 
 
-@app.post("/checkout-sessions", response_model=CheckoutResponse, response_model_exclude_none=True,
+@app.post("/checkout-sessions", response_model=CheckoutResponse, response_model_exclude_unset=True,
           status_code=201, responses={422: {"description": REFUSED, "model": VerificationFailed | ErrorDetail}})
 async def create_checkout(request: CheckoutRequest):
     """
@@ -164,7 +166,7 @@ async def create_checkout(request: CheckoutRequest):
     return checkout
 
 
-@app.get("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True,
+@app.get("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_unset=True,
          responses={404: {"description": NOT_FOUND, "model": ErrorDetail}})
 async def get_checkout(checkout_id: str):
     """Get checkout session by ID."""
@@ -173,7 +175,7 @@ async def get_checkout(checkout_id: str):
     return checkouts[checkout_id]
 
 
-@app.put("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True,
+@app.put("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_unset=True,
          responses={404: {"description": NOT_FOUND, "model": ErrorDetail},
                     422: {"description": REFUSED, "model": VerificationFailed | ErrorDetail}})
 async def update_checkout(checkout_id: str, request: CheckoutRequest):

@@ -144,6 +144,19 @@ def test_every_error_a_handler_raises_is_in_the_openapi_schema(client):
     assert isinstance(invalid.json()["detail"], list)
 
 
+def test_an_explicit_null_survives_a_round_trip(client):
+    """The response is the checkout as sent: a null the caller wrote is kept, so
+    the body read back and sent again stores the same checkout."""
+    checkout = _with(line_items=[{"id": "li_1", "quantity": 2,
+                                  "item": {"id": "roses", "title": "Roses", "price": 5000, "quantity_unit": None}}])
+    created = client.post("/checkout-sessions", json=checkout)
+    assert created.status_code == 201, created.text
+    stored = created.json()
+    assert stored["line_items"][0]["item"]["quantity_unit"] is None
+    assert client.get(f"/checkout-sessions/{stored['id']}").json() == stored
+    assert client.put(f"/checkout-sessions/{stored['id']}", json=stored).json() == stored
+
+
 def test_the_rate_may_be_a_json_number(client):
     created = client.post("/checkout-sessions", json=_with(tax_rate=0.0825))
     assert created.status_code == 201, created.text
