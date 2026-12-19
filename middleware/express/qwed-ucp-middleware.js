@@ -1001,7 +1001,6 @@ const times = (amount, rate) => mul({ coef: amount, exp: 0 }, rate);
  */
 function versionFinding(checkout, context) {
     const ucp = own(checkout, 'ucp');
-    if (absent(ucp)) return null;
     if (!context.minor) {
         if (isObject(ucp) && !absent(own(ucp, 'version'))) {
             return unverifiable(`payload declares UCP version ${describe(ucp.version)}; amounts in the decimal ` +
@@ -1009,9 +1008,14 @@ function versionFinding(checkout, context) {
         }
         return null;
     }
-    if (!isObject(ucp)) return failed('ucp must be an object');
-    const version = own(ucp, 'version');
-    if (absent(version)) return null;
+    // The minor format needs the configured version: an absent ucp or
+    // ucp.version (null counts as absent) leaves nothing to read the amounts
+    // against, as an unsupported or a different version does.
+    if (!absent(ucp) && !isObject(ucp)) return failed('ucp must be an object');
+    const version = absent(ucp) ? undefined : own(ucp, 'version');
+    if (absent(version)) {
+        return unverifiable(`payload declares no ucp.version; this verifier reads UCP ${context.specVersion}`);
+    }
     if (!isText(version) || !VERSION_TEXT.test(version)) {
         return failed(`ucp.version ${describe(version)} is not a YYYY-MM-DD version`);
     }
@@ -1602,7 +1606,8 @@ function checkLineMinor(index, line, context) {
 // it, and exactly one checkout subtotal equals the sum of the lines.
 function verifyLineItemsMinor(checkout, context) {
     const lines = own(checkout, 'line_items');
-    if (absent(lines)) return passed();
+    // UCP requires line_items: without them the subtotal has no basis.
+    if (absent(lines)) return failed('line_items is required: the subtotal has no basis');
     if (!Array.isArray(lines)) return failed('line_items must be a list');
     const errors = [];
     const unpriced = [];

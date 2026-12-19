@@ -49,7 +49,7 @@ DECIMAL_CONTEXT = {
     "amount_format": "decimal",
     "spec_version": None,
     "rounding_mode": "half_up",
-    "qwed_ucp_version": "0.7.0",
+    "qwed_ucp_version": "0.7.1",
 }
 
 

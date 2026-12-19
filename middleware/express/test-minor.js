@@ -74,7 +74,10 @@ test('an unknown option value throws, in every entry point', () => {
 });
 
 test('the format is never guessed', () => {
-    assert.equal(m.verifyCheckoutLocally(DECIMAL_CHECKOUT).status, 'FAILED');
+    // It declares no ucp.version, so the minor format has no version to read it against.
+    assert.equal(m.verifyCheckoutLocally(DECIMAL_CHECKOUT).status, 'UNVERIFIABLE');
+    const tagged = { ...DECIMAL_CHECKOUT, ucp: { version: '2026-08-25' } };
+    assert.equal(m.verifyCheckoutLocally(tagged).status, 'FAILED');
     assert.equal(m.verifyCheckoutLocally(DECIMAL_CHECKOUT, { amountFormat: 'decimal' }).status, 'VERIFIED');
     const asDecimal = m.verifyTotalsMath(SPEC_CHECKOUT, { amountFormat: 'decimal' });
     assert.equal(asDecimal.status, 'UNVERIFIABLE');
@@ -94,11 +97,12 @@ test('a minor amount is an integer within +-(2^53 - 1), never NaN, infinity, a B
     }
     for (const value of [0, 100, 100.0, -0, Number.MAX_SAFE_INTEGER]) {
         const totals = [{ type: 'subtotal', amount: value }, { type: 'total', amount: value }];
-        assert.equal(m.verifyTotalsMath({ currency: 'USD', totals }).status, 'VERIFIED', String(value));
+        assert.equal(m.verifyTotalsMath({ ucp: { version: '2026-08-25' }, currency: 'USD', totals }).status,
+            'VERIFIED', String(value));
     }
     // Balanced, so only the range check can refuse it.
     const over = [{ type: 'subtotal', amount: 2 ** 53 }, { type: 'total', amount: 2 ** 53 }];
-    assert.equal(m.verifyTotalsMath({ currency: 'USD', totals: over }).status, 'FAILED');
+    assert.equal(m.verifyTotalsMath({ ucp: { version: '2026-08-25' }, currency: 'USD', totals: over }).status, 'FAILED');
 });
 
 test('rounding modes, on a tie of 12.5', () => {

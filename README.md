@@ -103,7 +103,7 @@ available as standalone classes for manual or middleware use.
 |-------|--------|------------------|
 | **Money Guard** | Decimal / integers | UCP's totals rules (signs, one subtotal and one total, every entry adds up to the total), with each discount and charge worked out again from its basis |
 | **State Guard** | Manual state logic | The UCP checkout statuses and what each needs: `requires_escalation` a non-empty `continue_url`; `ready_for_complete`, `complete_in_progress` and `completed` non-empty `line_items`; `completed` an `order`; `complete_in_progress` no `order` at all |
-| **Structure Guard** | JSON Schema | The money fields of the UCP checkout schema (amounts are integers, the status is a UCP status) |
+| **Structure Guard** | JSON Schema | The money fields of the UCP checkout schema (amounts are integers, the status is a UCP status, `line_items` is present) |
 | **Line Items Guard** | Decimal / integers | price × quantity × 10^-scale per line, each line's own totals, and the line items add up to the subtotal |
 
 ### Standalone Guards
@@ -190,10 +190,13 @@ UCPVerifier(amount_format="decimal")     # the format before 0.7.0 (deprecated)
   a `ucp.version` is `UNVERIFIABLE` in it, because its amounts are minor units.
 - **Version.** A checkout's `ucp.version` must be the configured
   `spec_version`; another supported or an unknown version is `UNVERIFIABLE`,
-  a malformed one `FAILED`. A checkout with no `ucp.version` is read as the
-  configured one; `null` counts as absent, for `ucp` and for
-  `ucp.version`. 2026-01-11 and 2026-01-23 (positive discounts) are not
-  supported.
+  a malformed one `FAILED`. A checkout with no `ucp` or no `ucp.version`
+  is `UNVERIFIABLE`: there is no version to read its amounts against.
+  `null` counts as absent, for `ucp` and for `ucp.version`. 2026-01-11 and
+  2026-01-23 (positive discounts) are not supported.
+- **Line items.** UCP requires `line_items`. In the minor format a checkout
+  without them (or with `null`) is `FAILED`, as an empty list is when the
+  subtotal is not 0: the subtotal has no basis.
 - **Amounts as parsed.** Amounts are checked after JSON parsing. A JSON
   number that a standard parser (Python's `json`, JavaScript's `JSON.parse`)
   reads as an integer, such as `100.0`, `1e2` or `100.0000000000000001`, is
@@ -493,7 +496,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: QWED-AI/qwed-ucp@v0.7.0
+      - uses: QWED-AI/qwed-ucp@v0.7.1
         with:
           transaction-file: tests/checkouts.json
           # Optional, with their defaults:
@@ -709,7 +712,36 @@ containing PII, PCI-DSS compliant environments.
 
 ## 🗺️ Roadmap
 
-### v0.7.0 (Current)
+### v0.7.1 (Current)
+
+> **Security fix** ([GHSA-4342-qxrc-jf58](https://github.com/QWED-AI/qwed-ucp/security/advisories/GHSA-4342-qxrc-jf58)).
+> In the minor format, 0.7.0 returned `VERIFIED` for a checkout with no
+> `line_items` or no `ucp.version`. Upgrading:
+> - A checkout must declare `ucp.version`; one without it is now
+>   `UNVERIFIABLE`. Add `"ucp": {"version": "2026-08-25"}` (or your
+>   configured `spec_version`) to checkouts that leave it out.
+> - A checkout must carry `line_items`; one without them is now `FAILED`.
+> - Attestation tokens are not checked again: one that 0.7.0 issued for such
+>   a checkout is accepted until it expires (one hour). Rotate the signing
+>   key when you upgrade to refuse them at once.
+
+- [x] Minor format: a checkout with no `ucp`, `ucp: {}`, `ucp: null` or no
+      `ucp.version` is `UNVERIFIABLE` (0.7.0 read it as the configured
+      version and could return `VERIFIED`). It is `UNVERIFIABLE`, not
+      `FAILED`, because it is the same case as a version this verifier does
+      not read: the amounts may be right, but there is no version to read
+      them against. A malformed version, or a `ucp` that is not an object,
+      stays `FAILED`
+- [x] Minor format: a checkout with no `line_items` (or `null`) is `FAILED`
+      in the Line Items Guard and the Structure Guard (0.7.0 returned
+      `VERIFIED` for any subtotal). UCP requires `line_items`, and without
+      them the subtotal has no basis, as with an empty list. The decimal
+      format is unchanged
+- [x] Python and Express agree on both, on the specification's
+      `chk_fasteners_1` with each field removed, `null`, `{}` or of the
+      wrong type (`tests/fixtures/basis_parity_ucp_3.json`)
+
+### v0.7.0
 
 > **Behaviour change.** Amounts are read as UCP defines them: signed integers
 > in minor units (#77). A checkout in the old decimal format (`"amount":

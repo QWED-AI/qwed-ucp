@@ -725,7 +725,10 @@ def test_an_attestation_guard_takes_a_decimal_context_that_differs_only_in_spec_
 @pytest.mark.parametrize("ucp,status", [
     ({"version": "2026-04-08"}, TrustStatus.UNVERIFIABLE), ({"version": "2027-01-01"}, TrustStatus.UNVERIFIABLE),
     ({"version": "2026-08-25 "}, TrustStatus.FAILED), ("2026-08-25", TrustStatus.FAILED),
-    ({"version": None}, TrustStatus.VERIFIED), (None, TrustStatus.VERIFIED),
+    # No version to read the amounts against.
+    ({"version": None}, TrustStatus.UNVERIFIABLE), (None, TrustStatus.UNVERIFIABLE),
+    ({}, TrustStatus.UNVERIFIABLE), ({"status": "success"}, TrustStatus.UNVERIFIABLE),
+    ({"version": "2026-08-25"}, TrustStatus.VERIFIED),
 ])
 def test_the_line_items_guard_reads_the_version_as_the_money_guard_does(ucp, status):
     checkout = {**SPEC_CHECKOUT, "ucp": ucp}
@@ -805,6 +808,21 @@ def test_the_manual_schema_fallback_checks_minor_amounts(monkeypatch, change, ok
     # jsonschema reaches the same verdict
     monkeypatch.setattr(schema, "HAS_JSONSCHEMA", True)
     assert SchemaGuard().verify({**SPEC_CHECKOUT, **change}).verified is ok
+
+
+@pytest.mark.parametrize("has_jsonschema", [False, True])
+def test_the_minor_schema_requires_line_items(monkeypatch, has_jsonschema):
+    """UCP requires line_items; the decimal schema, before 0.7.0, does not."""
+    from qwed_ucp.guards import schema
+
+    monkeypatch.setattr(schema, "HAS_JSONSCHEMA", has_jsonschema)
+    without = {k: v for k, v in SPEC_CHECKOUT.items() if k != "line_items"}
+    result = SchemaGuard().verify(without)
+    assert result.status == TrustStatus.FAILED
+    assert "line_items" in result.error
+    assert SchemaGuard().verify(SPEC_CHECKOUT).status == TrustStatus.VERIFIED
+    decimal = {k: v for k, v in DECIMAL_CHECKOUT.items() if k != "line_items"}
+    assert SchemaGuard(amount_format="decimal").verify(decimal).status == TrustStatus.VERIFIED
 
 
 def test_the_manual_schema_fallback_in_decimal_reads_amounts_as_before(monkeypatch):

@@ -53,10 +53,11 @@ An unknown value throws a `TypeError`.
 
 The checkout's `ucp.version`:
 
-- minor format: absent, it is read as `specVersion`. A well-formed version
-  that is not `specVersion`, or not supported, is `UNVERIFIABLE`; a malformed
-  one (`2026-1-23`, a number, `ucp` that is not an object) is `FAILED`.
-  `null` counts as absent, for `ucp` and for `ucp.version`.
+- minor format: it must be `specVersion`. An absent one (no `ucp`, or no
+  `ucp.version`), a well-formed version that is not `specVersion`, or one
+  that is not supported, is `UNVERIFIABLE`; a malformed one (`2026-1-23`, a
+  number, `ucp` that is not an object) is `FAILED`. `null` counts as absent,
+  for `ucp` and for `ucp.version`.
 - decimal format: only for checkouts that declare no `ucp.version`. One that
   declares any version, even `specVersion`, is `UNVERIFIABLE`, because a UCP
   checkout's amounts are minor units. Every `verifyCheckoutLocally` result carries
@@ -71,6 +72,8 @@ In the minor format:
 - a business-defined type needs `display_text`, and is `UNVERIFIABLE`;
 - every entry other than `total` adds up to `total`;
 - every amount is an integer within ±(2^53 − 1);
+- `line_items` is required: a checkout without it (or with `null`) is
+  `FAILED`, as the subtotal has no basis;
 - a line is `item.price × quantity × 10^-scale`, rounded once; in a line's
   own `totals` only `subtotal`, `items_discount` and `total` can be checked.
   Any other well-formed entry is `UNVERIFIABLE`. A malformed one is `FAILED`:

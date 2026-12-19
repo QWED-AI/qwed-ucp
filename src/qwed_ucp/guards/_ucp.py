@@ -90,15 +90,14 @@ def _show(value: object) -> str:
 def version_finding(checkout: dict[str, Any], context: ReadingContext) -> Finding | None:
     """Whether the payload's ``ucp.version`` can be read in this context.
 
-    Minor format: an absent ``ucp`` or ``ucp.version`` means the configured
-    version. A malformed one is FAILED; an unsupported one, or one that
-    differs from the configured version, is UNVERIFIABLE. Decimal format: a
-    payload that declares any UCP version is UNVERIFIABLE, because a UCP
-    payload's amounts are minor units.
+    Minor format: the payload must declare the configured version. An absent
+    ``ucp`` or ``ucp.version`` (``null`` counts as absent) is UNVERIFIABLE,
+    as an unsupported version or one that differs from the configured
+    version is: there is no version to read the amounts against. A malformed
+    one is FAILED. Decimal format: a payload that declares any UCP version is
+    UNVERIFIABLE, because a UCP payload's amounts are minor units.
     """
     ucp = checkout.get("ucp")
-    if ucp is None:
-        return None
     if not context.minor:
         if isinstance(ucp, dict) and ucp.get("version") is not None:
             return unverifiable(
@@ -107,11 +106,12 @@ def version_finding(checkout: dict[str, Any], context: ReadingContext) -> Findin
                 "format follow no UCP version (use amount_format='minor')",
             )
         return None
-    if not isinstance(ucp, dict):
+    if ucp is not None and not isinstance(ucp, dict):
         return failed("version", "ucp must be an object")
-    version = ucp.get("version")
+    version = ucp.get("version") if ucp is not None else None
     if version is None:
-        return None
+        return unverifiable(
+            "version", f"payload declares no ucp.version; this verifier reads UCP {context.spec_version}")
     if type(version) is not str or not _VERSION.fullmatch(version):
         return failed("version", f"ucp.version {_show(version)} is not a YYYY-MM-DD version")
     if version not in SPEC_VERSIONS:
