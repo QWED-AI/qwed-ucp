@@ -456,7 +456,7 @@ class TestReviewFollowUps:
         assert "too many digits" in result.error
         # A line priced past 1000 digits, and lines adding up past it.
         for lines in ([{"id": "a", "price": subtotal}],
-                      [{"id": "a", "price": int("1" + "0" * 1200)}, {"id": "b", "price": 1}]):
+                      [{"id": "a", "price": D("1" + "0" * 1200)}, {"id": "b", "price": 1}]):
             co = {**checkout("USD", 1, subtotal, total), "line_items": lines}
             result = LineItemsGuard(amount_format="decimal").verify(co)
             assert result.status == TrustStatus.FAILED
@@ -548,6 +548,31 @@ class TestAmountText:
                                                  (1e65, False), (1e308, False), (0.0825, True)])
     def test_floats_are_read_within_the_express_bounds(self, value, read):
         assert (to_amount(value) is not None) is read
+
+    # Express holds a JSON integer as a float: 10**65 is 1e+65, past the bound.
+    @pytest.mark.parametrize(("value", "read"), [(10**64, True), (-(10**64), True), (int("9" * 64), True),
+                                                 (int("9" * 65), False), (10**65, False), (-(10**65), False),
+                                                 (10**400, False), (10**4000, False), (0, True)])
+    def test_integers_are_read_within_the_express_bounds(self, value, read):
+        assert (to_amount(value) is not None) is read
+        if read:
+            assert to_amount(value) == D(value)
+
+    def test_long_text_is_refused_before_it_is_parsed(self, monkeypatch):
+        import qwed_ucp.guards._money as money
+
+        def parse(text):
+            raise AssertionError(f"parsed {len(text)} characters")
+        monkeypatch.setattr(money, "_decimal", parse)
+        assert to_amount("1" * 100_000) is None
+        assert to_amount("0" * 65) is None
+
+    @pytest.mark.parametrize(("quantity", "verdict"), [(2**53 - 1, TrustStatus.UNVERIFIABLE),
+                                                        (2**53, TrustStatus.FAILED), (2**64, TrustStatus.FAILED)])
+    def test_a_quantity_past_the_largest_safe_integer_is_refused(self, quantity, verdict):
+        co = checkout("USD", "10.00", "10.00", "10.00")
+        co["line_items"].append({"id": "sku-2", "quantity": quantity})
+        assert LineItemsGuard(amount_format="decimal").verify(co).status == verdict
 
     def test_a_decimal_rate_keeps_its_digit_and_exponent_bounds(self):
         assert parse_rate(D("0.1")) == D("0.1")

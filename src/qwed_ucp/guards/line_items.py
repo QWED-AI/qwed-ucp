@@ -233,7 +233,8 @@ class LineItemsGuard:
         quantity = item.get("quantity")
         if quantity is None:
             quantity = 1  # Default to 1 if not specified
-        elif type(quantity) is not int or quantity < 1:
+        elif type(quantity) is not int or not 1 <= quantity <= _ucp.MAX_SAFE_INTEGER:
+            # Express reads a JSON integer past 2**53 - 1 as an inexact float and refuses it.
             return _Line(errors=(f"Item {show_text(item_id)}: quantity must be positive integer, "
                                  f"got {show_text(quantity)}",))
 
