@@ -53,12 +53,13 @@ class _Line(NamedTuple):
 
 
 def _past_safe_integer(quantity: object) -> bool:
-    """Whether a quantity is a number above 2**53 - 1."""
-    if isinstance(quantity, bool) or not isinstance(quantity, (int, Decimal)):
+    """Whether a quantity is a number (int, float or Decimal) above 2**53 - 1."""
+    if isinstance(quantity, bool) or not isinstance(quantity, (int, float, Decimal)):
         return False
-    if isinstance(quantity, Decimal) and not quantity.is_finite():
+    try:
+        return quantity > MAX_SAFE_INTEGER
+    except ArithmeticError:  # a Decimal NaN cannot be compared
         return False
-    return quantity > MAX_SAFE_INTEGER
 
 
 class LineItemsGuard:
