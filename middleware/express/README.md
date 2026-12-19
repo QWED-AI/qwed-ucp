@@ -186,6 +186,7 @@ const result = verifyCheckoutLocally({
   status: 'incomplete',
   currency: 'USD',
   tax_rate: 0.0825,
+  line_items: [{ id: 'li_1', item: { id: 'sku_1', price: 10000 }, quantity: 1 }],
   totals: [
     { type: 'subtotal', amount: 10000 },
     { type: 'tax', amount: 825 },

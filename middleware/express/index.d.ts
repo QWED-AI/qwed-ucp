@@ -88,10 +88,15 @@ export interface ItemisedAmount {
 }
 
 export interface Checkout {
+    /**
+     * Minor format: `version` is required and must be `specVersion`; without it
+     * the checkout is UNVERIFIABLE. Decimal format: leave it out.
+     */
     ucp?: { version?: string; [key: string]: unknown };
     currency?: string;
     status?: string;
     totals?: Total[];
+    /** Required in the minor format: without it the checkout is FAILED (the subtotal has no basis). */
     line_items?: LineItem[];
     order?: any;
     /** Required (non-empty) when status is 'requires_escalation' */
