@@ -1,3 +1,5 @@
+import functools
+import sys
 from enum import Enum, auto
 from typing import Any
 
@@ -38,24 +40,41 @@ def aggregate_status(statuses: list[TrustStatus]) -> TrustStatus:
     return min(statuses, key=lambda s: _TRUST_SEVERITY_INDEX[s], default=TrustStatus.FAILED)
 
 
-# str() and repr() refuse an int of more than 4300 digits (Python's
-# int_max_str_digits), so a result holding one could not be printed, logged
-# or sent as JSON.
-_TOO_LARGE_TO_WRITE = 10**4300
+_TOO_LARGE_NOTE = "<int too large to show>"
+
+
+@functools.lru_cache(maxsize=4)
+def _power_of_ten(digits: int) -> int:
+    return 10**digits
+
+
+def _too_large_to_write(value: Any) -> bool:
+    """True for an int that str() and repr() refuse.
+
+    They refuse one with more digits than Python's int_max_str_digits (4300
+    by default; PYTHONINTMAXSTRDIGITS or sys.set_int_max_str_digits() change
+    it, 0 lifts it). Python before 3.10.7 has no limit.
+    """
+    if type(value) is not int:
+        return False
+    limit = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else 0
+    return limit > 0 and abs(value) >= _power_of_ten(limit)
 
 
 def writable(value: Any) -> Any:
     """``value`` with every int too large to write replaced by a note.
 
     Results keep the caller's values in their ``details``; this keeps them
-    printable and JSON-encodable whatever the caller sent.
+    printable and JSON-encodable whatever the caller sent. Dict keys are
+    replaced too.
     """
     if isinstance(value, dict):
-        return {key: writable(item) for key, item in value.items()}
+        return {(_TOO_LARGE_NOTE if _too_large_to_write(key) else key): writable(item)
+                for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [writable(item) for item in value]
-    if type(value) is int and abs(value) >= _TOO_LARGE_TO_WRITE:
-        return "<int too large to show>"
+    if _too_large_to_write(value):
+        return _TOO_LARGE_NOTE
     return value
 
 

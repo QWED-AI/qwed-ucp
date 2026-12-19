@@ -85,7 +85,7 @@ The rest of this page describes the decimal format
 |-------|-------------|
 | **Currency** | Valid ISO 4217 codes (USD, EUR, JPY, etc.) |
 | **Money** | Every entry but `total` adds up to `total` (decimal format: `total = subtotal - discount + fulfillment + tax + fee`), exactly, with each component worked out again from its basis |
-| **State** | A UCP checkout status, and what it needs (`completed` an `order`, `requires_escalation` a `continue_url`) |
+| **State** | A UCP checkout status, and what it needs: `requires_escalation` a non-empty `continue_url`; `ready_for_complete`, `complete_in_progress` and `completed` non-empty `line_items`; `completed` an `order`; `complete_in_progress` no `order` at all |
 | **Line Items** | `price × quantity = line_total`, and the lines add up to the subtotal exactly |
 
 ## What the Money guard refuses (decimal format)

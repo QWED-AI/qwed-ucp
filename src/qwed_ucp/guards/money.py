@@ -17,7 +17,7 @@ nothing. See ``MoneyGuard`` for the basis each component accepts.
 """
 
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException
 from typing import Any, NamedTuple
 
 from qwed_ucp.context import ReadingContext, make_context
@@ -202,7 +202,12 @@ class MoneyGuard:
         Returns:
             MoneyGuardResult with verification status
         """
-        result = self._verify(checkout)
+        try:
+            result = self._verify(checkout)
+        except DecimalException:
+            # Decimal format only: its amounts have no bound, and the exact
+            # arithmetic refuses to round past 1000 digits.
+            result = MoneyGuardResult(verified=False, error="An amount has too many digits to add up exactly")
         result.details["context"] = self.context.as_dict()
         return result
 
@@ -623,6 +628,12 @@ class MoneyGuard:
                         error=f"{name} {show(value)} is not an integer of minor units from 0 to {MAX_SAFE_INTEGER}",
                         details={name: show(value), "context": self.context.as_dict()},
                     )
+            if parse_rate(expected_rate) is None:
+                return MoneyGuardResult(
+                    verified=False,
+                    error=f"tax rate {show(expected_rate)} is not a fraction from 0 to 1",
+                    details={"tax_rate": show(expected_rate), "context": self.context.as_dict()},
+                )
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
         if units is not None and self.context.minor:
             units = 0
@@ -635,7 +646,7 @@ class MoneyGuard:
             )
         try:
             expected_tax = round_money(exact_mul(subtotal, expected_rate), units, self.context.rounding_mode)
-        except (InvalidOperation, TypeError, ValueError):
+        except (DecimalException, TypeError, ValueError):
             return MoneyGuardResult(
                 verified=False,
                 error="subtotal × rate cannot be computed exactly",

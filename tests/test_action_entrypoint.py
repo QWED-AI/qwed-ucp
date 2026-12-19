@@ -106,6 +106,8 @@ def test_empty_inputs_are_the_defaults(tmp_path, monkeypatch):
     ("Minor", "", ""), ("decimals", "", ""), ("cents", "", ""),
     ("", "2026-01-23", ""), ("", "2026-08-25 x", ""), ("", "latest", ""),
     ("", "", "HALF_UP"), ("", "", "half-up"), ("", "", "floor"),
+    # A blank input is a misconfiguration, not a missing one.
+    (" ", "", ""), ("", "\t", ""), ("", "", "\n"),
 ])
 def test_an_unknown_input_fails_the_step(tmp_path, monkeypatch, inputs):
     assert run(tmp_path, monkeypatch, json.dumps([GOOD]), *inputs)[0] == 1

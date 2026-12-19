@@ -265,7 +265,9 @@ class AttestationGuard:
         if any(option is not None for option in options):
             self.context = make_context(
                 context, amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
-            if isinstance(verifier_context, ReadingContext) and verifier_context != self.context:
+            # Compared as recorded: in the decimal format the spec version
+            # is not part of the context.
+            if isinstance(verifier_context, ReadingContext) and verifier_context.as_dict() != self.context.as_dict():
                 raise ValueError("the verifier reads amounts in another context than the one given")
         elif isinstance(verifier_context, ReadingContext):
             self.context = verifier_context

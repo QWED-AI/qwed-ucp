@@ -293,6 +293,30 @@ test('a body a guard cannot read is refused, not passed', async () => {
     }
 });
 
+test('every error response records the reading context', async () => {
+    const expected = { amount_format: 'minor', spec_version: '2026-04-08', rounding_mode: 'half_up' };
+    await withApp(
+        () => globalApp({ amountFormat: 'minor', specVersion: '2026-04-08' }),
+        async server => {
+            const cases = [
+                [BAD_CHECKOUT, 422, 'VERIFICATION_FAILED', {}],
+                ['[1]', 422, 'UNPARSEABLE_REQUEST', {}],
+                ['{}', 422, 'UNPARSEABLE_REQUEST', { 'content-type': 'text/plain' }],
+                [JSON.stringify({ currency: 'US\nX' }), 500, 'INTERNAL_VERIFICATION_ERROR', {}],
+            ];
+            await eachCase(cases, async ([body, status, code, headers]) => {
+                const resp = await request(server, 'POST', '/checkout', { body, headers });
+                assert.equal(resp.status, status, resp.body);
+                const parsed = JSON.parse(resp.body);
+                assert.equal(parsed.code, code);
+                const { qwed_ucp_version, ...context } = parsed.context;
+                assert.deepEqual(context, expected);
+                assert.equal(typeof qwed_ucp_version, 'string');
+            });
+        },
+    );
+});
+
 test('a request whose path cannot be read is verified', () => {
     const { shouldVerifyRequest } = require('./qwed-ucp-middleware');
     const unreadable = method => ({

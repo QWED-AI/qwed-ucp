@@ -122,5 +122,44 @@ class TestStateGuardTransitions:
         assert result.verified is False
 
 
+class TestStateGuardMinor:
+    """The same rules in the default (minor) format: the UCP statuses."""
+
+    @pytest.mark.parametrize("checkout", [
+        {"status": "incomplete", "line_items": []},
+        {"status": "ready_for_complete", "line_items": [{"id": "item-1", "quantity": 1}]},
+        {"status": "completed", "line_items": [{"id": "item-1"}], "order": {"id": "order-123"}},
+        {"status": "requires_escalation", "continue_url": "https://shop.example/c/1"},
+        {"status": "complete_in_progress", "line_items": [{"id": "item-1"}]},
+        {"status": "canceled"},
+    ])
+    def test_valid_checkouts(self, checkout):
+        assert StateGuard().verify(checkout).verified is True
+
+    @pytest.mark.parametrize("checkout,word", [
+        ({"status": "completed", "line_items": [{"id": "item-1"}]}, "order"),
+        ({"status": "ready_for_complete", "line_items": []}, "line_items"),
+        ({"status": "magic_completed", "line_items": [{"id": "item-1"}]}, "invalid status"),
+        ({"status": "cancelled"}, "invalid status"),
+        ({"status": "failed"}, "invalid status"),
+        ({"status": "requires_escalation"}, "continue_url"),
+        ({"status": "complete_in_progress", "line_items": [{"id": "i"}], "order": {"id": "o"}}, "order"),
+    ])
+    def test_invalid_checkouts(self, checkout, word):
+        result = StateGuard().verify(checkout)
+        assert result.verified is False
+        assert word in result.error.lower()
+
+    @pytest.mark.parametrize("pair,verified", [
+        (("incomplete", "ready_for_complete"), True),
+        (("ready_for_complete", "complete_in_progress"), True),
+        (("complete_in_progress", "completed"), True),
+        (("completed", "incomplete"), False),
+        (("canceled", "incomplete"), False),
+    ])
+    def test_transitions(self, pair, verified):
+        assert StateGuard().verify_transition(*pair).verified is verified
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

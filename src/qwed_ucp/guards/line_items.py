@@ -7,7 +7,7 @@ Validates that:
 """
 
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException
 from typing import Any, NamedTuple
 
 from qwed_ucp.context import ReadingContext, make_context
@@ -100,14 +100,24 @@ class LineItemsGuard:
         Returns:
             LineItemsGuardResult with verification status
         """
-        if not isinstance(checkout, dict):
-            result = LineItemsGuardResult(verified=False, error="Checkout must be a JSON object")
-        elif self.context.minor:
-            result = self._verify_minor(checkout)
-        else:
-            result = self._verify_decimal(checkout)
+        result = self._verify(checkout)
         result.details["context"] = self.context.as_dict()
         return result
+
+    def _verify(self, checkout: object) -> LineItemsGuardResult:
+        if not isinstance(checkout, dict):
+            return LineItemsGuardResult(verified=False, error="Checkout must be a JSON object")
+        version = _ucp.version_finding(checkout, self.context)
+        if version is not None:
+            return LineItemsGuardResult(verified=False, status=version.status, error=version.message)
+        if self.context.minor:
+            return self._verify_minor(checkout)
+        try:
+            return self._verify_decimal(checkout)
+        except DecimalException:
+            # The decimal format's amounts have no bound, and the exact
+            # arithmetic refuses to round past 1000 digits.
+            return LineItemsGuardResult(verified=False, error="An amount has too many digits to add up exactly")
 
     def _verify_minor(self, checkout: dict[str, Any]) -> LineItemsGuardResult:
         if checkout.get("line_items") is None:
@@ -238,7 +248,7 @@ class LineItemsGuard:
         try:
             exact_total = exact_mul(price_decimal, Decimal(quantity))
             line_total = round_money(exact_total, units, self.context.rounding_mode)
-        except InvalidOperation:
+        except DecimalException:
             # Past the exact context's precision: the line cannot be priced.
             return _Line(errors=(f"Item {show_text(item_id)}: price × quantity is too large to compute",))
         detail = {
@@ -349,7 +359,7 @@ class LineItemsGuard:
         try:
             exact = exact_mul(price, Decimal(quantity))
             calculated = round_money(exact, units, self.context.rounding_mode)
-        except (InvalidOperation, TypeError, ValueError):
+        except (DecimalException, TypeError, ValueError):
             return LineItemsGuardResult(verified=False, error="price × quantity cannot be computed exactly",
                                         details={"price": show(price), "quantity": show(quantity)})
         expected = expected_total

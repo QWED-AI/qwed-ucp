@@ -608,6 +608,15 @@ def test_the_fastapi_dependency_records_the_context():
     ("$.line_items[\uff11]", "unknown"), ("$.line_items[\u0661]", "unknown"), ("$.line_items[1]x", "unknown"),
     ("$.line_items.0", "unknown"), ("$.line_items[*]x", "unknown"),
     ("$.line_items[" + "9" * 5000 + "]", "none"), ("$.line_items[1" + "0" * 4400 + "]", "none"),
+    # after the line: member names, indices and wildcards only
+    ("$.line_items[0]['item'][ 0 ]", "lines"), ('$.line_items[*].item["price"]', "lines"),
+    ("$.line_items.*.totals[*]", "lines"),
+    ("$.line_items[0].?", "unknown"), ("$.line_items[0].", "unknown"), ("$.line_items[*].?", "unknown"),
+    ("$.line_items[0].totals[?@.type == 'total']", "unknown"), ("$.line_items[0].totals[-1]", "unknown"),
+    ("$.line_items[0].totals[0:1]", "unknown"), ("$.line_items[0].totals[01]", "unknown"),
+    ("$.line_items[0].t\u00f6tals", "unknown"), ("$.line_items[0]..price", "unknown"),
+    ("$.line_items[0].item\tx", "unknown"), ("$.line_items[0].item\u200b", "unknown"),
+    ("$.line_items[2].?", "unknown"),
 ])
 def test_allocation_target(path, target):
     from qwed_ucp.guards._ucp import allocation_target
@@ -630,3 +639,171 @@ def test_the_fixture_holds_the_specifications_examples():
     for example in ("checkout/rest.md:116", "checkout/index.md:160", "checkout/index.md:310",
                     "extensions/discount.md:460", "extensions/discount.md:569", "checkout/mcp.md:212"):
         assert any(f"spec {example}" in name for name in names), example
+
+
+@pytest.mark.parametrize("value", [Decimal("1E+400"), Decimal("-1E+400"), Decimal("NaN"), 10**400])
+def test_as_float_gives_text_where_no_finite_float_holds_the_value(value):
+    from qwed_ucp.guards._money import as_float
+
+    result = as_float(value)
+    assert isinstance(result, str)
+    json.dumps(result, allow_nan=False)
+
+
+def test_as_float_keeps_an_ordinary_value():
+    from qwed_ucp.guards._money import as_float
+
+    assert as_float(Decimal("12.5")) == 12.5
+
+
+def test_decimal_line_details_stay_json_for_a_value_past_the_float_range():
+    result = LineItemsGuard(amount_format="decimal").verify_item(Decimal("1E+400"), 1, Decimal(0))
+    assert result.verified is False
+    json.dumps(result.details, allow_nan=False, default=str)
+
+
+def test_writable_replaces_an_int_key_too_large_to_write():
+    from qwed_ucp.types import writable
+
+    result = writable({HUGE: 1, "a": {HUGE: [HUGE]}})
+    json.dumps(result)
+    assert result["a"] == {"<int too large to show>": ["<int too large to show>"]}
+
+
+def test_writable_follows_the_active_digit_limit():
+    import sys
+
+    from qwed_ucp.types import writable
+
+    if not hasattr(sys, "get_int_max_str_digits"):
+        pytest.skip("this Python has no digit limit")
+    old = sys.get_int_max_str_digits()
+    try:
+        sys.set_int_max_str_digits(640)
+        value = 10**700
+        details = writable({"amount": value, "ok": 10**600})
+        repr(details)
+        json.dumps(details)
+        assert details["ok"] == 10**600
+        result = MoneyGuard().verify({**SPEC_CHECKOUT, "totals": [{"type": "subtotal", "amount": value}]})
+        repr(result)
+        json.dumps(dataclasses.asdict(result), default=str)
+        sys.set_int_max_str_digits(0)
+        assert writable(10**5000) == 10**5000
+    finally:
+        sys.set_int_max_str_digits(old)
+
+
+@pytest.mark.parametrize("rate", [Decimal(2), Decimal("1.0001"), Decimal(-1), Decimal("NaN"), "0.0825", True])
+def test_verify_tax_rate_refuses_a_rate_out_of_range_in_minor(rate):
+    result = MoneyGuard().verify_tax_rate(Decimal(10000), Decimal(20000), rate)
+    assert result.status == TrustStatus.FAILED
+    assert "rate" in result.error
+    json.dumps(result.details)
+
+
+@pytest.mark.parametrize("rate", [Decimal(0), Decimal(1), Decimal("0.0825")])
+def test_verify_tax_rate_takes_a_rate_from_0_to_1_in_minor(rate):
+    tax = round(10000 * rate)
+    assert MoneyGuard().verify_tax_rate(Decimal(10000), Decimal(tax), rate).verified is True
+
+
+def test_verify_tax_rate_in_decimal_reads_rates_as_before():
+    assert MoneyGuard(amount_format="decimal").verify_tax_rate(Decimal(100), Decimal(200), Decimal(2)).verified is True
+
+
+def test_an_attestation_guard_takes_a_decimal_context_that_differs_only_in_spec_version():
+    verifier = UCPVerifier(amount_format="decimal", spec_version="2026-04-08")
+    guard = AttestationGuard(secret_key=SECRET, verifier=verifier, amount_format="decimal")
+    assert guard.context.as_dict() == verifier.context.as_dict()
+    with pytest.raises(ValueError):
+        AttestationGuard(secret_key=SECRET, verifier=UCPVerifier(), spec_version="2026-04-08")
+    with pytest.raises(ValueError):
+        AttestationGuard(secret_key=SECRET, verifier=verifier, amount_format="decimal", rounding_mode="down")
+
+
+@pytest.mark.parametrize("ucp,status", [
+    ({"version": "2026-04-08"}, TrustStatus.UNVERIFIABLE), ({"version": "2027-01-01"}, TrustStatus.UNVERIFIABLE),
+    ({"version": "2026-08-25 "}, TrustStatus.FAILED), ("2026-08-25", TrustStatus.FAILED),
+    ({"version": None}, TrustStatus.VERIFIED), (None, TrustStatus.VERIFIED),
+])
+def test_the_line_items_guard_reads_the_version_as_the_money_guard_does(ucp, status):
+    checkout = {**SPEC_CHECKOUT, "ucp": ucp}
+    assert LineItemsGuard().verify(checkout).status == status
+    assert MoneyGuard().verify(checkout).status == status
+
+
+def test_the_decimal_line_items_guard_refuses_a_payload_that_declares_a_version():
+    checkout = {**DECIMAL_CHECKOUT, "ucp": {"version": "2026-08-25"}}
+    assert LineItemsGuard(amount_format="decimal").verify(checkout).status == TrustStatus.UNVERIFIABLE
+
+
+@pytest.mark.parametrize("order,verified", [(None, False), ({"id": "o"}, False), ("absent", True)])
+def test_complete_in_progress_has_no_order_key(order, verified):
+    checkout = {**SPEC_CHECKOUT, "status": "complete_in_progress"}
+    if order != "absent":
+        checkout["order"] = order
+    assert StateGuard().verify(checkout).verified is verified
+
+
+@pytest.mark.parametrize("payload,code", [
+    (SPEC_CHECKOUT | {"status": "nope"}, "VERIFICATION_FAILED"), (b"", "UNPARSEABLE_REQUEST"),
+    (b"[1]", "UNPARSEABLE_REQUEST"), (b"{", "UNPARSEABLE_REQUEST"),
+])
+@pytest.mark.parametrize("include_details", [True, False])
+def test_every_fastapi_error_response_records_the_context(payload, code, include_details):
+    client = TestClient(_app(spec_version="2026-04-08", include_details=include_details))
+    if isinstance(payload, bytes):
+        response = client.post("/checkout", content=payload, headers={"content-type": "application/json"})
+    else:
+        response = client.post("/checkout", json=payload)
+    assert response.status_code == 422
+    body = response.json()
+    assert body["code"] == code
+    assert body["context"] == ReadingContext(spec_version="2026-04-08").as_dict()
+
+
+def test_a_fastapi_verification_that_raises_records_the_context(monkeypatch):
+    def boom(self, checkout):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(UCPVerifier, "verify_checkout", boom)
+    response = TestClient(_app(amount_format="decimal")).post("/checkout", json=DECIMAL_CHECKOUT)
+    assert response.status_code == 422
+    assert response.json()["context"]["amount_format"] == "decimal"
+
+
+@pytest.mark.parametrize("change,ok", [
+    ({}, True),
+    ({"totals": [{"type": "subtotal", "amount": 100.5}, {"type": "total", "amount": 100}]}, False),
+    ({"totals": [{"type": "subtotal", "amount": "100"}, {"type": "total", "amount": 100}]}, False),
+    ({"totals": [{"type": "subtotal", "amount": True}, {"type": "total", "amount": 1}]}, False),
+    ({"totals": [{"type": "subtotal", "amount": 2**53}, {"type": "total", "amount": 1}]}, False),
+    ({"totals": [{"type": "subtotal", "amount": HUGE}, {"type": "total", "amount": 1}]}, False),
+    ({"totals": [{"type": "subtotal", "amount": 100.0}, {"type": "total", "amount": 100}]}, True),
+    ({"line_items": [{"id": "l", "quantity": 0, "item": {"price": 1}}]}, False),
+    ({"line_items": [{"id": "l", "quantity": 1, "item": {"price": -1}}]}, False),
+    ({"line_items": [{"id": "l", "quantity": 1, "item": {"price": 1.5}}]}, False),
+    ({"line_items": [{"id": "l", "quantity": 1, "item": "x"}]}, False),
+    ({"line_items": ["x"]}, False),
+])
+def test_the_manual_schema_fallback_checks_minor_amounts(monkeypatch, change, ok):
+    from qwed_ucp.guards import schema
+
+    monkeypatch.setattr(schema, "HAS_JSONSCHEMA", False)
+    result = SchemaGuard().verify({**SPEC_CHECKOUT, **change})
+    assert result.details["validation_method"] == "manual"
+    assert result.verified is ok
+    json.dumps(result.details)
+    # jsonschema reaches the same verdict
+    monkeypatch.setattr(schema, "HAS_JSONSCHEMA", True)
+    assert SchemaGuard().verify({**SPEC_CHECKOUT, **change}).verified is ok
+
+
+def test_the_manual_schema_fallback_in_decimal_reads_amounts_as_before(monkeypatch):
+    from qwed_ucp.guards import schema
+
+    monkeypatch.setattr(schema, "HAS_JSONSCHEMA", False)
+    checkout = {**DECIMAL_CHECKOUT, "totals": [{"type": "subtotal", "amount": 100.5}, {"type": "total", "amount": 100.5}]}
+    assert SchemaGuard(amount_format="decimal").verify(checkout).verified is True
+

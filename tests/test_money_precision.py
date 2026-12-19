@@ -435,16 +435,22 @@ class TestReviewFollowUps:
             assert FeeGuard().verify_delivery_fee(D("15.66"), D("12.5"), D("1.25"), D("0.04")).verified is False
             assert RefundGuard().verify_partial_refund(D("11.25"), D("1.13"), D("10")).verified is True
 
-    def test_arithmetic_that_would_lose_digits_raises_instead(self):
+    def test_arithmetic_that_would_lose_digits_is_refused_instead(self):
         # Rounded to 1000 digits, the subtotal would equal the claimed total.
         subtotal = "1" + "0" * 1200 + ".01"
         total = "1" + "0" * 1200 + ".00"
         result = UCPVerifier(amount_format="decimal").verify_checkout(checkout("USD", 1, subtotal, total))
         assert result.verified is False
-        guard = MoneyGuard(amount_format="decimal")
-        co = checkout("USD", 1, subtotal, total)
-        with pytest.raises(decimal.Inexact):
-            guard.verify(co)
+        result = MoneyGuard(amount_format="decimal").verify(checkout("USD", 1, subtotal, total))
+        assert result.status == TrustStatus.FAILED
+        assert "too many digits" in result.error
+        # A line priced past 1000 digits, and lines adding up past it.
+        for lines in ([{"id": "a", "price": subtotal}],
+                      [{"id": "a", "price": int("1" + "0" * 1200)}, {"id": "b", "price": 1}]):
+            co = {**checkout("USD", 1, subtotal, total), "line_items": lines}
+            result = LineItemsGuard(amount_format="decimal").verify(co)
+            assert result.status == TrustStatus.FAILED
+            assert "too" in result.error
 
     def test_low_precision_context_does_not_touch_fulfillment_minus_discount(self):
         co = checkout("USD", 10, "10.00", "14.25")

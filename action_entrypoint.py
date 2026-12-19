@@ -44,10 +44,10 @@ def _context_from_args(args: list[str]):
     """amount-format, spec-version and rounding-mode, in that order after the file.
 
     An empty or missing input takes the default; any other value not listed
-    in qwed_ucp.context raises ValueError.
+    in qwed_ucp.context raises ValueError, a blank one (only spaces) included.
     """
     names = ("amount_format", "spec_version", "rounding_mode")
-    options = {name: value.strip() for name, value in zip(names, args, strict=False) if value.strip()}
+    options = {name: value.strip() for name, value in zip(names, args, strict=False) if value != ""}
     return make_context(**options)
 
 

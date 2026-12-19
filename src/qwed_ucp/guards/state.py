@@ -139,7 +139,7 @@ class StateGuard:
             ),
             "complete_in_progress": (
                 "complete_in_progress -> no order yet",
-                lambda: checkout.get("order") is None,
+                lambda: "order" not in checkout,
                 "Status is 'complete_in_progress' but an 'order' is present",
             ),
         }

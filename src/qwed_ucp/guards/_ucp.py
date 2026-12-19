@@ -266,9 +266,16 @@ class _Applied(NamedTuple):
 _DOT_SEGMENT = re.compile(r"\$\.([A-Za-z_]\w*)", re.ASCII)
 _BRACKET_SEGMENT = re.compile(r"\$\[[ \t\n\r]*('[^'\\]*'|\"[^\"\\]*\")[ \t\n\r]*\]")
 # After line_items: every line ([*] or .*), or one line by its index (an
-# RFC 9535 index: no sign, no leading zero), then anything inside that line.
+# RFC 9535 index: no sign, no leading zero), then a path inside that line.
 _ALL_LINES = re.compile(r"(?:\[[ \t\n\r]*\*[ \t\n\r]*\]|\.\*)(?=[.\[]|\Z)")
 _ONE_LINE = re.compile(r"\[[ \t\n\r]*(0|[1-9]\d*)[ \t\n\r]*\](?=[.\[]|\Z)", re.ASCII)
+# Inside a line: member names (dot or quoted), indices and wildcards only.
+# Anything else (a filter, a slice, a union, a stray character) is not read.
+_IN_LINE = re.compile(
+    r"(?:\.[A-Za-z_]\w*|\.\*"
+    r"|\[[ \t\n\r]*(?:'[^'\\]*'|\"[^\"\\]*\"|\*|0|[1-9]\d*)[ \t\n\r]*\])*",
+    re.ASCII,
+)
 
 
 def allocation_target(path: str, line_count: int) -> str:
@@ -280,7 +287,8 @@ def allocation_target(path: str, line_count: int) -> str:
     the last line, or no lines at all); "other" for any other member of the
     checkout (or the checkout itself); "unknown" when the path is not one of
     these shapes (a wildcard or union first, a filter, a slice, a negative
-    index); "invalid" when it is not a JSONPath query.
+    index, or anything after the line but member names, indices and
+    wildcards); "invalid" when it is not a JSONPath query.
     """
     if not path.startswith("$"):
         return "invalid"
@@ -296,11 +304,14 @@ def allocation_target(path: str, line_count: int) -> str:
     name = match.group(1) if dot else match.group(1)[1:-1]
     if name != "line_items":
         return "other"
-    if not rest or _ALL_LINES.match(rest):
+    if not rest:
         return "lines" if line_count else "none"
-    index = _ONE_LINE.match(rest)
-    if not index:
+    lines = _ALL_LINES.match(rest) or _ONE_LINE.match(rest)
+    if not lines or not _IN_LINE.fullmatch(rest, lines.end()):
         return "unknown"
+    if lines.re is _ALL_LINES:
+        return "lines" if line_count else "none"
+    index = lines
     # Compared as text first: int() refuses more than 4300 digits, and an
     # index longer than the line count is past the last line anyway.
     digits = index.group(1)

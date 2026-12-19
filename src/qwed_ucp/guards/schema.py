@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from qwed_ucp.context import ReadingContext, make_context
-from qwed_ucp.guards._money import MAX_SAFE_INTEGER
+from qwed_ucp.guards._money import MAX_SAFE_INTEGER, show_text, to_minor
 from qwed_ucp.guards.state import UCP_STATUSES
 from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
@@ -139,6 +139,32 @@ UCP_CHECKOUT_SCHEMA = {
 }
 
 
+def _minor_amount_errors(checkout: dict[str, Any]) -> list[str]:
+    """What UCP_CHECKOUT_SCHEMA says of amounts, for the manual fallback."""
+    errors = []
+    totals = checkout.get("totals")
+    for i, entry in enumerate(totals if isinstance(totals, list) else []):
+        if isinstance(entry, dict) and "amount" in entry and to_minor(entry["amount"]) is None:
+            errors.append(f"totals[{i}].amount must be an integer within ±{MAX_SAFE_INTEGER}")
+    lines = checkout.get("line_items")
+    for i, line in enumerate(lines if isinstance(lines, list) else []):
+        if not isinstance(line, dict):
+            errors.append(f"line_items[{i}] must be an object")
+            continue
+        if "quantity" in line:
+            quantity = to_minor(line["quantity"])
+            if quantity is None or quantity < 1:
+                errors.append(f"line_items[{i}].quantity must be an integer from 1 to {MAX_SAFE_INTEGER}")
+        item = line.get("item")
+        if item is not None and not isinstance(item, dict):
+            errors.append(f"line_items[{i}].item must be an object")
+        elif isinstance(item, dict) and "price" in item:
+            price = to_minor(item["price"])
+            if price is None or price < 0:
+                errors.append(f"line_items[{i}].item.price must be an integer from 0 to {MAX_SAFE_INTEGER}")
+    return errors
+
+
 class SchemaGuard:
     """
     Verify UCP schema compliance.
@@ -239,7 +265,7 @@ class SchemaGuard:
         currency = checkout.get("currency")
         if currency is not None:
             if not isinstance(currency, str) or len(currency) != 3:
-                errors.append(f"Invalid currency format: '{currency}' (expected 3-letter ISO code)")
+                errors.append(f"Invalid currency format: '{show_text(currency)}' (expected 3-letter ISO code)")
         
         # Check totals format if present
         totals = checkout.get("totals")
@@ -257,7 +283,9 @@ class SchemaGuard:
         status = checkout.get("status")
         valid_statuses = self.schema.get("properties", {}).get("status", {}).get("enum")
         if status is not None and valid_statuses is not None and status not in valid_statuses:
-            errors.append(f"Invalid status: '{status}'")
+            errors.append(f"Invalid status: '{show_text(status)}'")
+        if self.schema is UCP_CHECKOUT_SCHEMA:
+            errors.extend(_minor_amount_errors(checkout))
         
         if errors:
             return SchemaGuardResult(
@@ -275,6 +303,7 @@ class SchemaGuard:
                 details={
                     "validation_method": "manual",
                     "fields_checked": ["currency", "totals", "status"]
+                    + (["amounts"] if self.schema is UCP_CHECKOUT_SCHEMA else [])
                 }
             )
     

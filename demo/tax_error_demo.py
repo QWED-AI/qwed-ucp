@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, str(__file__).replace("demo/tax_error_demo.py", "src"))
 
 from qwed_ucp.guards.money import MoneyGuard
+from qwed_ucp.types import TrustStatus
 
 
 def main():
@@ -55,6 +56,11 @@ def main():
     result = guard.verify(ai_checkout)
     if result.verified:
         print("   ✅ Math is internally consistent (100 + 10 = 110)")
+    elif result.status == TrustStatus.UNVERIFIABLE:
+        # The totals add up, but the checkout gives no tax rate to check the
+        # tax against, so the guard cannot vouch for it.
+        print("   ⚠️  Totals add up (100 + 10 = 110), but the tax cannot be checked:")
+        print(f"      {result.error}")
     else:
         print(f"   ❌ Math error: {result.error}")
     print()

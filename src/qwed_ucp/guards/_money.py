@@ -320,9 +320,10 @@ def show(value: object, limit: int = 60) -> str:
 def as_float(value: object) -> float | str:
     """float(value) for a result's details, or its text when no float holds it."""
     try:
-        return float(value)
+        result = float(value)
     except (OverflowError, ValueError, TypeError):
         return show_text(value)
+    return result if math.isfinite(result) else show_text(value)
 
 
 def show_text(value: object) -> str:

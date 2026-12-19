@@ -70,7 +70,7 @@ function createQWEDUCPMiddleware(options = {}) {
             return next();
         }
 
-        if (rejectUnparseableBody(req, res)) return;
+        if (rejectUnparseableBody(req, res, context)) return;
 
         try {
             const result = verifyCheckoutLocally(req.body, context);
@@ -90,6 +90,7 @@ function createQWEDUCPMiddleware(options = {}) {
                     error: 'QWED-UCP Verification Failed',
                     message: result.error,
                     code: 'VERIFICATION_FAILED',
+                    context: result.context,
                     details: result.details
                 });
             }
@@ -104,7 +105,8 @@ function createQWEDUCPMiddleware(options = {}) {
             return res.status(500).json({
                 error: 'QWED-UCP Verification Failed',
                 message: 'Internal verification error: verification could not be completed',
-                code: 'INTERNAL_VERIFICATION_ERROR'
+                code: 'INTERNAL_VERIFICATION_ERROR',
+                context: contextRecord(context)
             });
         }
     };
@@ -213,7 +215,7 @@ function shouldVerifyRequest(req, methods, paths) {
     return false;
 }
 
-function rejectUnparseableBody(req, res) {
+function rejectUnparseableBody(req, res, context) {
     if (req.is('application/json') && req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
         return false;
     }
@@ -222,7 +224,8 @@ function rejectUnparseableBody(req, res) {
     res.status(422).json({
         error: 'QWED-UCP Verification Failed',
         message: 'Empty or non-JSON request body: cannot verify unparseable payload',
-        code: 'UNPARSEABLE_REQUEST'
+        code: 'UNPARSEABLE_REQUEST',
+        context: contextRecord(context)
     });
     return true;
 }
@@ -866,6 +869,8 @@ function isEmpty(value) {
 function verifyLineItems(checkout, options) {
     const context = makeContext(options);
     if (!isObject(checkout)) return failed('Checkout must be a JSON object');
+    const version = versionFinding(checkout, context);
+    if (version) return version;
     return context.minor ? verifyLineItemsMinor(checkout, context) : verifyLineItemsDecimal(checkout, context);
 }
 
@@ -1116,9 +1121,11 @@ function checkItemisedMinor(checkout, component, field, claimed) {
 const DOT_SEGMENT = /^\$\.([A-Za-z_]\w*)/;
 const BRACKET_SEGMENT = /^\$\[[ \t\n\r]*('[^'\\]*'|"[^"\\]*")[ \t\n\r]*\]/;
 // After line_items, as the Python _ALL_LINES and _ONE_LINE: every line, or
-// one line by its RFC 9535 index, then anything inside that line.
+// one line by its RFC 9535 index, then a path inside that line (IN_LINE, as
+// the Python _IN_LINE: member names, indices and wildcards only).
 const ALL_LINES = /^(?:\[[ \t\n\r]*\*[ \t\n\r]*\]|\.\*)(?=[.[]|$)/;
 const ONE_LINE = /^\[[ \t\n\r]*(0|[1-9]\d*)[ \t\n\r]*\](?=[.[]|$)/;
+const IN_LINE = /^(?:\.[A-Za-z_]\w*|\.\*|\[[ \t\n\r]*(?:'[^'\\]*'|"[^"\\]*"|\*|0|[1-9]\d*)[ \t\n\r]*\])*$/;
 
 /**
  * Where an allocation path points: 'lines', 'none', 'other', 'unknown' or
@@ -1135,10 +1142,17 @@ function allocationTarget(path, lineCount) {
     if (rest !== '' && rest[0] !== '.' && rest[0] !== '[') return 'unknown';
     const name = dot ? match[1] : match[1].slice(1, -1);
     if (name !== 'line_items') return 'other';
-    if (rest === '' || ALL_LINES.test(rest)) return lineCount > 0 ? 'lines' : 'none';
-    const index = ONE_LINE.exec(rest);
-    if (!index) return 'unknown';
-    return BigInt(index[1]) < BigInt(lineCount) ? 'lines' : 'none';
+    if (rest === '') return lineCount > 0 ? 'lines' : 'none';
+    const all = ALL_LINES.exec(rest);
+    const index = all ? null : ONE_LINE.exec(rest);
+    const lines = all || index;
+    if (!lines || !IN_LINE.test(rest.slice(lines[0].length))) return 'unknown';
+    if (all) return lineCount > 0 ? 'lines' : 'none';
+    // Compared by length first, as the Python: an index longer than the
+    // line count is past the last line, and is never converted.
+    const digits = index[1];
+    if (digits.length > String(lineCount).length) return 'none';
+    return BigInt(digits) < BigInt(lineCount) ? 'lines' : 'none';
 }
 
 /** discounts.applied: positive magnitudes, split between discount and items_discount by their allocations. */
@@ -1421,7 +1435,7 @@ function verifyStateMinor(checkout) {
         return failed("Status is 'requires_escalation' but 'continue_url' is missing");
     }
     if (status === 'completed' && !isObject(order)) return failed("Status is 'completed' but 'order' object is missing");
-    if (status === 'complete_in_progress' && !absent(order)) {
+    if (status === 'complete_in_progress' && Object.prototype.hasOwnProperty.call(checkout, 'order')) {
         return failed("Status is 'complete_in_progress' but an 'order' is present");
     }
     const lines = own(checkout, 'line_items');

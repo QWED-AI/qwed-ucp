@@ -324,7 +324,8 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         content = {
             "error": "QWED-UCP Verification Failed",
             "message": verification_result.get("error", "Transaction verification failed"),
-            "code": code
+            "code": code,
+            "context": self.context.as_dict(),
         }
         
         if self.include_details:

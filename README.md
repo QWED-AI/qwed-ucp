@@ -99,7 +99,7 @@ available as standalone classes for manual or middleware use.
 | Guard | Engine | What It Verifies |
 |-------|--------|------------------|
 | **Money Guard** | Decimal / integers | UCP's totals rules (signs, one subtotal and one total, every entry adds up to the total), with each discount and charge worked out again from its basis |
-| **State Guard** | Manual state logic | The UCP checkout statuses and what each needs (`completed` an `order`, `requires_escalation` a `continue_url`) |
+| **State Guard** | Manual state logic | The UCP checkout statuses and what each needs: `requires_escalation` a non-empty `continue_url`; `ready_for_complete`, `complete_in_progress` and `completed` non-empty `line_items`; `completed` an `order`; `complete_in_progress` no `order` at all |
 | **Structure Guard** | JSON Schema | The money fields of the UCP checkout schema (amounts are integers, the status is a UCP status) |
 | **Line Items Guard** | Decimal / integers | price × quantity × 10^-scale per line, each line's own totals, and the line items add up to the subtotal |
 
@@ -200,8 +200,10 @@ UCPVerifier(amount_format="decimal")     # the format before 0.7.0 (deprecated)
   base, a line's price × quantity) is rounded once, with your mode; there is
   no tolerance, and a claimed amount is never rounded.
 - **Context.** Every result records the context it was read in
-  (`result.context`: `amount_format`, `spec_version`, `rounding_mode` and the
-  qwed-ucp version), and so does every attestation token.
+  (`amount_format`, `spec_version`, `rounding_mode` and the qwed-ucp
+  version), and so does every attestation token. A full verifier result
+  (`verify_checkout()`) has it as `result.context`; a single guard's result,
+  and `verify_totals_only()`'s, as `result.details["context"]`.
 
 The specification's totals rules (Checkout, "Total"), all enforced:
 
@@ -216,8 +218,10 @@ The specification's totals rules (Checkout, "Total"), all enforced:
   or `"discount "` is a business-defined type, not a discount.
 - An entry's `lines` add up to its amount ("Sub-Lines").
 - Every entry other than `total` adds up to `total` ("Verification").
-- A line is `price × quantity × 10^-scale` (`item.quantity_unit.scale`),
-  rounded once ("Pricing a line"); a line's own `totals` agree with it. In
+- A line is `price × quantity × 10^-scale` (`item.quantity_unit.scale`,
+  from 2026-08-25; a 2026-04-08 checkout with a `quantity_unit` is
+  `UNVERIFIABLE`, since that version has none), rounded once ("Pricing a
+  line"); a line's own `totals` agree with it. In
   a line's `totals` only `subtotal`, `items_discount` and `total` can be
   checked; any other entry (a line tax, a business-defined line charge) is
   `UNVERIFIABLE`, and a business-defined one without `display_text` is
@@ -742,8 +746,8 @@ containing PII, PCI-DSS compliant environments.
 - [x] `discounts.applied` split between `discount` and `items_discount` by its
       allocations, and the line items' `items_discount` checked against the
       checkout's (Discount extension)
-- [x] `price × quantity × 10^-scale` per line with `quantity_unit`, and each
-      line's own `totals` checked
+- [x] `price × quantity × 10^-scale` per line with `quantity_unit` (2026-08-25),
+      and each line's own `totals` checked
 - [x] Configurable `rounding_mode` (`half_up`, `half_even`, `down`, `up`) and
       pinned `spec_version`; every result and attestation token records the
       context (#23)

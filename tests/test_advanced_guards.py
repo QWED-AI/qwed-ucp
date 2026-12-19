@@ -292,5 +292,52 @@ class TestCurrencyGuard:
         assert result.verified is False
 
 
+class TestLineItemsGuardMinor:
+    """The same line checks in the default (minor) format: integer minor units."""
+
+    @staticmethod
+    def checkout(subtotal, *lines):
+        return {
+            "ucp": {"version": "2026-08-25"},
+            "currency": "USD",
+            "totals": [{"type": "subtotal", "amount": subtotal}, {"type": "total", "amount": subtotal}],
+            "line_items": [{"id": f"li-{i}", "quantity": qty, "item": {"id": f"v-{i}", "price": price}}
+                           for i, (price, qty) in enumerate(lines)],
+        }
+
+    def test_single_item(self):
+        result = LineItemsGuard().verify(self.checkout(3500, (3500, 1)))
+        assert result.verified is True
+        assert result.details["calculated_subtotal"] == 3500
+
+    def test_multiple_items(self):
+        result = LineItemsGuard().verify(self.checkout(6500, (3500, 1), (1500, 2)))
+        assert result.verified is True
+        assert result.details["calculated_subtotal"] == 6500
+
+    def test_subtotal_mismatch(self):
+        result = LineItemsGuard().verify(self.checkout(10000, (3500, 1)))
+        assert result.verified is False
+
+    @pytest.mark.parametrize("quantity", [0, -1, 1.5, "1", True])
+    def test_invalid_quantity(self, quantity):
+        assert LineItemsGuard().verify(self.checkout(3500, (3500, quantity))).verified is False
+
+    @pytest.mark.parametrize("price", [35.5, "3500", -1, 2**53])
+    def test_invalid_price(self, price):
+        assert LineItemsGuard().verify(self.checkout(3500, (price, 1))).verified is False
+
+    def test_a_decimal_amount_is_not_read_as_minor_units(self):
+        # 35.00 dollars written the pre-0.7.0 way is 35 cents here, and 35.00 x 1 != 3500.
+        assert LineItemsGuard().verify(self.checkout(3500, (35.00, 1))).verified is False
+
+    def test_verify_single_item_calculation(self):
+        guard = LineItemsGuard()
+        assert guard.verify_item(price=Decimal(1500), quantity=3, expected_total=Decimal(4500)).verified is True
+        assert guard.verify_item(price=Decimal(1500), quantity=3, expected_total=Decimal(5000)).verified is False
+        assert guard.verify_item(price=Decimal("15.00"), quantity=3, expected_total=Decimal("45.00")).verified is True
+        assert guard.verify_item(price=Decimal("15.5"), quantity=3, expected_total=Decimal("46.5")).verified is False
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
