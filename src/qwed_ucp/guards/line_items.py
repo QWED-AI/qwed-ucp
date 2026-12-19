@@ -52,6 +52,16 @@ class _Line(NamedTuple):
     unproven: str | None = None
 
 
+def _past_safe_integer(quantity: object) -> bool:
+    """Whether a quantity is a number (int, float or Decimal) above 2**53 - 1."""
+    if isinstance(quantity, bool) or not isinstance(quantity, (int, float, Decimal)):
+        return False
+    try:
+        return quantity > MAX_SAFE_INTEGER
+    except ArithmeticError:  # a Decimal NaN cannot be compared
+        return False
+
+
 class LineItemsGuard:
     """
     Verify line item calculations.
@@ -233,7 +243,8 @@ class LineItemsGuard:
         quantity = item.get("quantity")
         if quantity is None:
             quantity = 1  # Default to 1 if not specified
-        elif type(quantity) is not int or quantity < 1:
+        elif type(quantity) is not int or not 1 <= quantity <= _ucp.MAX_SAFE_INTEGER:
+            # Express refuses a quantity past 2**53 - 1: Number.isSafeInteger is false for it.
             return _Line(errors=(f"Item {show_text(item_id)}: quantity must be positive integer, "
                                  f"got {show_text(quantity)}",))
 
@@ -348,6 +359,13 @@ class LineItemsGuard:
                         error=f"{name} {show(value)} is not an integer from {least} to {MAX_SAFE_INTEGER}",
                         details={name: show(value)},
                     )
+        elif _past_safe_integer(quantity):
+            # The same bound the checkout's lines are read within.
+            return LineItemsGuardResult(
+                verified=False,
+                error=f"quantity {show(quantity)} is larger than {MAX_SAFE_INTEGER}",
+                details={"quantity": show(quantity)},
+            )
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
         if units is not None and self.context.minor:
             units = 0

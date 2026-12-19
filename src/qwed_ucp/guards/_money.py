@@ -200,48 +200,89 @@ def minor_units_for(code: object, extra: Mapping[str, int] | None = None) -> int
     return None
 
 
+# The longest amount text, and the largest exponent either way it may be
+# written with: the Express middleware's MAX_AMOUNT_TEXT and MAX_EXPONENT.
+_MAX_AMOUNT_TEXT = 64
+_MAX_EXPONENT = 64
+
+
+def _exponent_within_bounds(text: str) -> bool:
+    """Whether the exponent written after "e" in amount text is within ±64.
+
+    This is the exponent as Express reads it, not the one Decimal keeps
+    after moving the decimal point. ``text`` is already known to be a
+    finite decimal number.
+    """
+    _, _, exponent = text.lower().partition("e")
+    return not exponent or abs(int(exponent)) <= _MAX_EXPONENT
+
+
+def _int_within_bounds(value: int) -> bool:
+    """Whether Express reads an integer: it holds a JSON integer as a float,
+    written with an exponent once it is large (1e+65 for 10**65)."""
+    try:
+        return _exponent_within_bounds(repr(float(value)))
+    except OverflowError:
+        return False
+
+
+def _decimal(text: str) -> Decimal | None:
+    try:
+        return Decimal(text)
+    except (InvalidOperation, ValueError):
+        return None
+
+
 def to_amount(value: object) -> Decimal | None:
     """Parse an amount from an int, float, str or Decimal.
 
     Returns None for anything else, for a bool, for NaN or infinity, and for
     a string that is not plain ASCII decimal notation (no spaces, no "_", no
     digits from other scripts). A float goes through str(), so 0.1 is read
-    as Decimal("0.1").
+    as Decimal("0.1"). Text longer than 64 characters, or a string, float or
+    int written with an exponent beyond ±64, is refused, as the Express
+    middleware refuses it; the length is checked before the text is parsed.
     """
     if isinstance(value, bool):
         return None
     if isinstance(value, Decimal):
         amount = value
-    elif isinstance(value, str) and not (value and set(value) <= _AMOUNT_CHARS):
-        return None
-    elif isinstance(value, (int, float, str)):
-        try:
-            amount = Decimal(str(value))
-        except (InvalidOperation, ValueError):
+    elif isinstance(value, int):
+        if not _int_within_bounds(value):
             return None
+        amount = Decimal(value)
+    elif isinstance(value, str):
+        if not (value and len(value) <= _MAX_AMOUNT_TEXT and set(value) <= _AMOUNT_CHARS):
+            return None
+        amount = _decimal(value)
+    elif isinstance(value, float):
+        amount = _decimal(str(value))
     else:
         return None
-    if not amount.is_finite():
+    if amount is None or not amount.is_finite():
+        return None
+    if isinstance(value, (str, float)) and not _exponent_within_bounds(str(value)):
         return None
     return amount
 
 
-# The most digits, and the largest exponent either way, a rate may have.
+# The most digits, and the largest exponent either way, a Decimal rate may have.
 _RATE_BOUND = 64
 
 
 def parse_rate(value: object) -> Decimal | None:
     """A rate as a fraction from 0 to 1 (0.0825 is 8.25%), or None.
 
-    No real rate needs more than 64 digits or an exponent beyond ±64 (the
-    bounds the Express middleware reads amounts within); a longer one is
-    refused rather than worked through.
+    A rate given as text or a float is read within the bounds of
+    ``to_amount``, as the Express middleware reads it. A Decimal, which only
+    a Python caller can pass, may not have more than 64 digits or an
+    exponent beyond ±64; a longer one is refused rather than worked through.
     """
     rate = to_amount(value)
     if rate is None or rate < 0 or rate > 1:
         return None
     _, digits, exponent = rate.as_tuple()
-    if len(digits) > _RATE_BOUND or not -_RATE_BOUND <= exponent <= _RATE_BOUND:
+    if isinstance(value, Decimal) and (len(digits) > _RATE_BOUND or not -_RATE_BOUND <= exponent <= _RATE_BOUND):
         return None
     return rate
 
