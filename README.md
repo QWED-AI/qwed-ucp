@@ -732,11 +732,15 @@ containing PII, PCI-DSS compliant environments.
 > - The Python guards read amounts, rates and quantities within the bounds the
 >   Express middleware already used (#83), and refuse:
 >   - text longer than 64 characters, or written with an exponent beyond ±64;
->   - an integer amount of 1e65 or more;
+>   - an integer amount whose nearest float is ±1e65 or beyond, as Express
+>     reads a JSON integer as a float (`10**65 - 1` rounds to `1e+65` and is
+>     refused too);
 >   - in the decimal format, a quantity past 2**53 − 1.
 >
->   Express gave these verdicts in 0.6.1 already. A Python caller can still
->   pass a larger amount as a `Decimal`.
+>   Express gave these verdicts in 0.6.1 already. In the decimal format (a
+>   checkout with no `ucp.version`), a Python caller can still pass a larger
+>   amount as a `Decimal`; the minor format takes only integers up to
+>   2**53 − 1.
 > - Statuses are UCP's: `canceled` (not `cancelled`); `failed` is gone. A
 >   checkout must have a status.
 > - Line items carry their price in `item.price`. A top-level `price` is no
@@ -769,7 +773,9 @@ containing PII, PCI-DSS compliant environments.
 - [x] Python and Express reach the same verdict on every case in
       `tests/fixtures/basis_parity*.json`, now including the specification's
       own examples, and on amounts, rates and quantities at the bounds Express
-      reads them within (#83)
+      reads them within (#83). Between 2**53 and 1e65, Python reads an
+      integer amount exactly and Express as a float, so the two can still
+      differ there (`10**64` and `10**64 + 1` are equal to Express)
 - [x] The minor-format readers and discount checks split into smaller
       functions, with no verdict change (#79)
 
