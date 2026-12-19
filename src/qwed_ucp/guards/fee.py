@@ -23,7 +23,7 @@ from qwed_ucp.guards._money import (
     round_money,
     show,
 )
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 
 @dataclass
@@ -39,6 +39,7 @@ class FeeGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 class FeeGuard:

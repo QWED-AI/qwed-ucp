@@ -13,7 +13,7 @@ from typing import Any
 from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.guards._money import MAX_SAFE_INTEGER
 from qwed_ucp.guards.state import UCP_STATUSES
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 try:
     import jsonschema
@@ -33,6 +33,7 @@ class SchemaGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 _SCHEMA_KEY = "$schema"

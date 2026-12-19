@@ -317,6 +317,14 @@ def show(value: object, limit: int = 60) -> str:
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
+def as_float(value: object) -> float | str:
+    """float(value) for a result's details, or its text when no float holds it."""
+    try:
+        return float(value)
+    except (OverflowError, ValueError, TypeError):
+        return show_text(value)
+
+
 def show_text(value: object) -> str:
     """str(value) for a message, or a name for an int too large to write."""
     try:

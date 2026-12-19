@@ -9,6 +9,7 @@ Python (the full pipeline, the Structure Guard, the FastAPI middleware and the
 attestation).
 """
 
+import dataclasses
 import json
 import time
 import uuid
@@ -483,6 +484,47 @@ def test_an_integer_too_large_to_write_is_refused_not_raised(amount_format, wher
     result = UCPVerifier(amount_format=amount_format).verify_checkout(checkout)
     assert result.status in (TrustStatus.FAILED, TrustStatus.UNVERIFIABLE) or where == "item id"
     assert result.status != TrustStatus.ENGINE_ERROR
+
+
+@pytest.mark.parametrize("where", ["subtotal", "price", "item id", "quantity", "applied", "status", "currency"])
+@pytest.mark.parametrize("amount_format", ["minor", "decimal"])
+def test_a_result_holding_an_integer_too_large_to_write_can_be_written(amount_format, where):
+    checkout = _with_huge(SPEC_CHECKOUT if amount_format == "minor" else DECIMAL_CHECKOUT, where)
+    results = [guard(amount_format=amount_format).verify(checkout)
+               for guard in (MoneyGuard, LineItemsGuard, StateGuard, SchemaGuard)]
+    results.append(UCPVerifier(amount_format=amount_format).verify_checkout(checkout))
+    for result in results:
+        repr(result)
+        json.dumps(dataclasses.asdict(result), default=str)
+
+
+@pytest.mark.parametrize("amount_format", ["minor", "decimal"])
+@pytest.mark.parametrize("args", [(Decimal(0), Decimal(0), HUGE), (HUGE, Decimal(0), Decimal(0)),
+                                  (Decimal(0), HUGE, Decimal(0))], ids=["rate", "subtotal", "tax"])
+def test_verify_tax_rate_writes_any_result(amount_format, args):
+    result = MoneyGuard(amount_format=amount_format).verify_tax_rate(*args)
+    repr(result)
+    json.dumps(result.details, default=str)
+
+
+@pytest.mark.parametrize("amount_format", ["minor", "decimal"])
+@pytest.mark.parametrize("args", [(Decimal(0), HUGE, Decimal(1)), (HUGE, 1, Decimal(0)), (Decimal(0), 1, HUGE)],
+                         ids=["quantity", "price", "total"])
+def test_verify_item_writes_any_result(amount_format, args):
+    result = LineItemsGuard(amount_format=amount_format).verify_item(*args)
+    assert result.verified is False
+    repr(result)
+    json.dumps(result.details, default=str)
+
+
+@pytest.mark.parametrize("amount_format", ["minor", "decimal"])
+@pytest.mark.parametrize("pair", [(HUGE, "completed"), ("incomplete", HUGE)], ids=["from", "to"])
+def test_verify_transition_refuses_an_integer_too_large_to_write(amount_format, pair):
+    result = StateGuard(amount_format=amount_format).verify_transition(*pair)
+    assert result.verified is False
+    assert result.details["context"]["amount_format"] == amount_format
+    repr(result)
+    json.dumps(result.details, default=str)
 
 
 @pytest.mark.parametrize("amount_format", ["minor", "decimal"])

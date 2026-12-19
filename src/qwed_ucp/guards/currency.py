@@ -22,7 +22,7 @@ from qwed_ucp.guards._money import (
     show,
     to_amount,
 )
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 # Every ISO 4217 List One payment currency, plus the non-ISO codes earlier
 # releases accepted (BTC, ETH, USDT, USDC).
@@ -40,6 +40,7 @@ class CurrencyGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 class CurrencyGuard:

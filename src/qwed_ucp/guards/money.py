@@ -34,9 +34,10 @@ from qwed_ucp.guards._money import (
     parse_rate,
     round_money,
     show,
+    show_text,
     to_amount,
 )
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 
 class _InvalidAmount(ValueError):
@@ -87,6 +88,7 @@ class MoneyGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 class MoneyGuard:
@@ -644,23 +646,24 @@ class MoneyGuard:
             return MoneyGuardResult(
                 verified=True,
                 details={
-                    "subtotal": str(subtotal),
-                    "tax_rate": str(expected_rate),
-                    "expected_tax": str(expected_tax),
-                    "claimed_tax": str(tax_amount),
+                    "subtotal": show_text(subtotal),
+                    "tax_rate": show_text(expected_rate),
+                    "expected_tax": show_text(expected_tax),
+                    "claimed_tax": show_text(tax_amount),
                     "context": self.context.as_dict(),
                 }
             )
         else:
             return MoneyGuardResult(
                 verified=False,
-                error=f"Tax rate mismatch: {expected_rate * 100}% of {subtotal} should be {expected_tax}, not {tax_amount}",
+                error=(f"Tax rate mismatch: {show_text(expected_rate * 100)}% of {show_text(subtotal)} "
+                       f"should be {show_text(expected_tax)}, not {show_text(tax_amount)}"),
                 details={
-                    "subtotal": str(subtotal),
-                    "tax_rate": str(expected_rate),
-                    "expected_tax": str(expected_tax),
-                    "claimed_tax": str(tax_amount),
-                    "difference": str(abs(expected_tax - tax_amount)),
+                    "subtotal": show_text(subtotal),
+                    "tax_rate": show_text(expected_rate),
+                    "expected_tax": show_text(expected_tax),
+                    "claimed_tax": show_text(tax_amount),
+                    "difference": show_text(abs(expected_tax - tax_amount)),
                     "context": self.context.as_dict(),
                 }
             )

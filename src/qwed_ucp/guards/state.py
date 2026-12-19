@@ -11,7 +11,7 @@ from typing import Any
 
 from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.guards._money import show
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 # The checkout statuses of UCP 2026-04-08 and 2026-08-25 (Checkout,
 # "Checkout Status Lifecycle"), compared exactly.
@@ -57,6 +57,7 @@ class StateGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 class StateGuard:
@@ -123,7 +124,7 @@ class StateGuard:
             return StateGuardResult(
                 verified=False,
                 error=f"Invalid status {show(status)}. Valid: {', '.join(UCP_STATUSES)}",
-                details={"status": status, "valid_statuses": list(UCP_STATUSES)},
+                details={"status": show(status), "valid_statuses": list(UCP_STATUSES)},
             )
         rules = {
             "requires_escalation": (
@@ -262,7 +263,8 @@ class StateGuard:
                 details={
                     "from_status": from_status,
                     "to_status": to_status,
-                    "valid_transitions": sorted(valid_next)
+                    "valid_transitions": sorted(valid_next),
+                    "context": self.context.as_dict(),
                 }
             )
         else:
@@ -272,6 +274,7 @@ class StateGuard:
                 details={
                     "from_status": from_status,
                     "to_status": to_status,
-                    "valid_transitions": sorted(valid_next)
+                    "valid_transitions": sorted(valid_next),
+                    "context": self.context.as_dict(),
                 }
             )

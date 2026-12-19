@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from qwed_ucp.guards._money import fits_minor_units, percent_of, resolve_minor_units, round_money
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 
 @dataclass
@@ -29,6 +29,7 @@ class RefundGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 class RefundGuard:

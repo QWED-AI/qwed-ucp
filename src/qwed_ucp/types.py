@@ -1,4 +1,5 @@
 from enum import Enum, auto
+from typing import Any
 
 
 class TrustStatus(Enum):
@@ -35,6 +36,27 @@ def aggregate_status(statuses: list[TrustStatus]) -> TrustStatus:
     if any(s not in _TRUST_SEVERITY_INDEX for s in statuses):
         return TrustStatus.ENGINE_ERROR
     return min(statuses, key=lambda s: _TRUST_SEVERITY_INDEX[s], default=TrustStatus.FAILED)
+
+
+# str() and repr() refuse an int of more than 4300 digits (Python's
+# int_max_str_digits), so a result holding one could not be printed, logged
+# or sent as JSON.
+_TOO_LARGE_TO_WRITE = 10**4300
+
+
+def writable(value: Any) -> Any:
+    """``value`` with every int too large to write replaced by a note.
+
+    Results keep the caller's values in their ``details``; this keeps them
+    printable and JSON-encodable whatever the caller sent.
+    """
+    if isinstance(value, dict):
+        return {key: writable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [writable(item) for item in value]
+    if type(value) is int and abs(value) >= _TOO_LARGE_TO_WRITE:
+        return "<int too large to show>"
+    return value
 
 
 def reconcile_trust_status(

@@ -15,6 +15,7 @@ from qwed_ucp.guards import _ucp
 from qwed_ucp.guards._money import (
     DEFAULT_MINOR_UNITS,
     MAX_SAFE_INTEGER,
+    as_float,
     exact_mul,
     exact_sum,
     fits_minor_units,
@@ -25,7 +26,7 @@ from qwed_ucp.guards._money import (
     show_text,
     to_amount,
 )
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 
 @dataclass
@@ -39,6 +40,7 @@ class LineItemsGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 class _Line(NamedTuple):
@@ -356,20 +358,20 @@ class LineItemsGuard:
             return LineItemsGuardResult(
                 verified=True,
                 details={
-                    "price": float(price),
+                    "price": as_float(price),
                     "quantity": quantity,
-                    "calculated": float(calculated)
+                    "calculated": as_float(calculated)
                 }
             )
         else:
             return LineItemsGuardResult(
                 verified=False,
-                error=f"{price} × {quantity} = {calculated}, not {expected}",
+                error=f"{show_text(price)} × {show_text(quantity)} = {show_text(calculated)}, not {show_text(expected)}",
                 details={
-                    "price": float(price),
+                    "price": as_float(price),
                     "quantity": quantity,
-                    "calculated": float(calculated),
-                    "expected": float(expected),
-                    "difference": float(calculated - expected)
+                    "calculated": as_float(calculated),
+                    "expected": as_float(expected),
+                    "difference": as_float(calculated - expected)
                 }
             )

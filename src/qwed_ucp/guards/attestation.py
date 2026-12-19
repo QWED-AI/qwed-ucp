@@ -13,7 +13,7 @@ from typing import Any, Protocol, runtime_checkable
 import jwt
 
 from qwed_ucp.context import ReadingContext, context_matches, make_context
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 
 @dataclass
@@ -30,6 +30,7 @@ class AttestationResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 def _normalize_verification_result(verification_result):

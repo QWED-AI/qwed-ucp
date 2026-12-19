@@ -8,7 +8,7 @@ from qwed_ucp.guards.line_items import LineItemsGuard
 from qwed_ucp.guards.money import MoneyGuard
 from qwed_ucp.guards.schema import SchemaGuard
 from qwed_ucp.guards.state import StateGuard
-from qwed_ucp.types import TrustStatus, aggregate_status, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, aggregate_status, reconcile_trust_status, writable
 
 
 @dataclass
@@ -23,6 +23,7 @@ class GuardResult:
     
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 @dataclass
