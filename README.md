@@ -496,7 +496,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: QWED-AI/qwed-ucp@v0.7.0
+      - uses: QWED-AI/qwed-ucp@v0.7.1
         with:
           transaction-file: tests/checkouts.json
           # Optional, with their defaults:
@@ -712,7 +712,18 @@ containing PII, PCI-DSS compliant environments.
 
 ## 🗺️ Roadmap
 
-### Unreleased
+### v0.7.1 (Current)
+
+> **Security fix** ([GHSA-4342-qxrc-jf58](https://github.com/QWED-AI/qwed-ucp/security/advisories/GHSA-4342-qxrc-jf58)).
+> In the minor format, 0.7.0 returned `VERIFIED` for a checkout with no
+> `line_items` or no `ucp.version`. Upgrading:
+> - A checkout must declare `ucp.version`; one without it is now
+>   `UNVERIFIABLE`. Add `"ucp": {"version": "2026-08-25"}` (or your
+>   configured `spec_version`) to checkouts that leave it out.
+> - A checkout must carry `line_items`; one without them is now `FAILED`.
+> - Attestation tokens are not checked again: one that 0.7.0 issued for such
+>   a checkout is accepted until it expires (one hour). Rotate the signing
+>   key when you upgrade to refuse them at once.
 
 - [x] Minor format: a checkout with no `ucp`, `ucp: {}`, `ucp: null` or no
       `ucp.version` is `UNVERIFIABLE` (0.7.0 read it as the configured
