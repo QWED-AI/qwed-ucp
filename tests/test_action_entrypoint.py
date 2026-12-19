@@ -16,6 +16,7 @@ sys.path.insert(0, str(_REPO_ROOT))
 import action_entrypoint
 
 GOOD = {
+    "ucp": {"version": "2026-08-25"},
     "id": "order-1001",
     "currency": "USD",
     "status": "incomplete",
@@ -32,9 +33,10 @@ WRONG_TAX = {**GOOD, "id": "order-1002", "totals": [
     {"type": "tax", "amount": 800},
     {"type": "total", "amount": 10800},
 ]}
-# The same checkout as GOOD in the decimal format of qwed-ucp before 0.7.0.
+# The same checkout as GOOD in the decimal format of qwed-ucp before 0.7.0,
+# which declares no UCP version.
 GOOD_DECIMAL = {
-    **GOOD,
+    **{k: v for k, v in GOOD.items() if k != "ucp"},
     "line_items": [{"id": "a", "quantity": 1, "price": 100.00}],
     "totals": [
         {"type": "subtotal", "amount": 100.00},

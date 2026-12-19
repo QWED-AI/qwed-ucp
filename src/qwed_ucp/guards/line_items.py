@@ -85,7 +85,8 @@ class LineItemsGuard:
     ``quantity`` × 10^-``item.quantity_unit.scale``, rounded once with the
     context's rounding mode; a line's own ``totals`` must agree with it; and
     exactly one checkout ``subtotal`` must equal the sum of the lines. An
-    empty ``line_items`` list adds up to 0.
+    empty ``line_items`` list adds up to 0; a checkout with no
+    ``line_items`` (or ``null``) is FAILED, as UCP requires them.
     """
 
     def __init__(
@@ -131,7 +132,9 @@ class LineItemsGuard:
 
     def _verify_minor(self, checkout: dict[str, Any]) -> LineItemsGuardResult:
         if checkout.get("line_items") is None:
-            return LineItemsGuardResult(verified=True, details={"message": "No line items to verify", "count": 0})
+            # UCP requires line_items: without them the subtotal has no basis.
+            return LineItemsGuardResult(verified=False, error="line_items is required: the subtotal has no basis",
+                                        details={"item_count": 0})
         check = _ucp.check_lines(checkout, self.context)
         details = {"item_count": len(checkout["line_items"]) if isinstance(checkout["line_items"], list) else 0,
                    "calculated_subtotal": check.calculated_subtotal, "items": check.items}

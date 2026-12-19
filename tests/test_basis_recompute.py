@@ -422,6 +422,47 @@ def test_minor_line_items_property(mode, currency, lines, delta):
         assert verifier.verify_checkout(build(subtotal + delta)).status == TrustStatus.FAILED
 
 
+_DROP = object()
+# A required field removed or replaced: line_items (the subtotal's basis) and
+# ucp.version (what the amounts are read against). The verdicts are UCP's
+# requirements, so a checkout that verifies with the field never verifies
+# without it.
+REQUIRED_FIELD_VARIANTS = [
+    ("line_items", _DROP, TrustStatus.FAILED), ("line_items", None, TrustStatus.FAILED),
+    ("line_items", {}, TrustStatus.FAILED), ("line_items", "li-0", TrustStatus.FAILED),
+    ("ucp", _DROP, TrustStatus.UNVERIFIABLE), ("ucp", None, TrustStatus.UNVERIFIABLE),
+    ("ucp", {}, TrustStatus.UNVERIFIABLE), ("ucp", {"status": "success"}, TrustStatus.UNVERIFIABLE),
+    ("ucp", {"version": None}, TrustStatus.UNVERIFIABLE), ("ucp", "2026-08-25", TrustStatus.FAILED),
+]
+
+
+@given(modes, currencies,
+       st.lists(st.tuples(st.integers(0, 10**7), st.integers(1, 10**4), st.integers(0, 4)), min_size=1, max_size=5),
+       st.sampled_from(REQUIRED_FIELD_VARIANTS), st.integers(0, 10**9))
+@settings(max_examples=300, deadline=None)
+def test_minor_required_fields_property(mode, currency, lines, variant, other_subtotal):
+    """A minor checkout without line_items, or without ucp.version, never verifies,
+    whatever its subtotal: the line items' own or any other."""
+    items = [
+        {"id": f"li-{i}", "quantity": q,
+         "item": {"id": f"v-{i}", "price": p,
+                  **({"quantity_unit": {"unit": "KGM", "scale": scale, "display_text": "kg"}} if scale else {})}}
+        for i, (p, q, scale) in enumerate(lines)
+    ]
+    verifier = UCPVerifier(rounding_mode=mode)
+    field, value, status = variant
+    for sub in (sum(rounded(p * q, 10**scale, mode) for p, q, scale in lines), other_subtotal):
+        co = {"ucp": {"version": "2026-08-25"}, "currency": currency, "status": "incomplete",
+              "line_items": items, "totals": [{"type": "subtotal", "amount": sub}, {"type": "total", "amount": sub}]}
+        if value is _DROP:
+            del co[field]
+        else:
+            co[field] = value
+        # Without a version the guards read no amount, so the subtotal does
+        # not change the verdict.
+        assert verifier.verify_checkout(co).status == status
+
+
 # Every well-known type whose sign UCP fixes ("Well-Known Types"), with the
 # sign its amount must have.
 SIGNED_TYPES = [("discount", -1), ("items_discount", -1), ("fulfillment", 1), ("tax", 1), ("fee", 1)]
@@ -475,7 +516,8 @@ def test_a_minor_amount_that_is_not_a_safe_integer_is_failed(value):
 def test_a_safe_integer_is_read_exactly(value, as_json):
     """An integer, or a float with an integral value, up to 2^53 - 1."""
     totals = [{"type": "subtotal", "amount": as_json(value)}, {"type": "total", "amount": value}]
-    assert MoneyGuard().verify({"currency": "USD", "totals": totals}).status == TrustStatus.VERIFIED
+    checkout = {"ucp": {"version": "2026-08-25"}, "currency": "USD", "totals": totals}
+    assert MoneyGuard().verify(checkout).status == TrustStatus.VERIFIED
 
 
 @given(st.one_of(

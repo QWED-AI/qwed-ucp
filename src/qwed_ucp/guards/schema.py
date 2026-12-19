@@ -103,7 +103,7 @@ _UCP_INTEGER = {"type": "integer", "minimum": -MAX_SAFE_INTEGER, "maximum": MAX_
 UCP_CHECKOUT_SCHEMA = {
     _SCHEMA_KEY: _DRAFT_07,
     "type": "object",
-    "required": ["currency"],
+    "required": ["currency", "line_items"],
     "properties": {
         "currency": {
             "type": "string",
