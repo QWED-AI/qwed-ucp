@@ -1,8 +1,9 @@
 """Removed: the Commerce Controller from before the core guards (#87).
 
 Its ``UCPVerifier`` returned ``verified: True`` for a checkout it did not
-check: one without ``grand_total``, or without both ``status`` and
-``intent``, which is every UCP checkout. Importing this module raises, so an
+check: it skipped the money check without ``grand_total``, and the state
+check without ``status`` or without ``intent``. No UCP checkout has
+``grand_total`` or ``intent``. Importing this module raises, so an
 old import fails loudly instead of passing checkouts. It is to be removed in
 0.8.0.
 

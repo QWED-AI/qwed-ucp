@@ -1,7 +1,8 @@
 """The legacy Commerce Controller cannot pass a checkout (#87).
 
-qwed_ucp.verifier.UCPVerifier returned verified: True for any checkout without
-grand_total, or without both status and intent. Importing it raises, and its
+qwed_ucp.verifier.UCPVerifier skipped its money check without grand_total and
+its state check without status or without intent, and returned verified: True
+for a checkout with neither check run. Importing it raises, and its
 two helper modules are gone.
 """
 

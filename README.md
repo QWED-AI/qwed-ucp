@@ -716,8 +716,9 @@ containing PII, PCI-DSS compliant environments.
 
 - [x] The legacy Commerce Controller is removed (#87). Its
       `qwed_ucp.verifier.UCPVerifier` returned `verified: True` for a
-      checkout it did not check (any checkout without `grand_total`, or
-      without both `status` and `intent`). Importing `qwed_ucp.verifier` now
+      checkout it did not check: it skipped the money check without
+      `grand_total`, and the state check without `status` or without
+      `intent`). Importing `qwed_ucp.verifier` now
       raises `ImportError` naming `qwed_ucp.UCPVerifier`; it is to be removed
       in 0.8.0. `guards/money_guard.py` and `guards/state_guard.py`, which
       only it used, are gone, with their stale SymPy and Z3 docstrings (#42)
