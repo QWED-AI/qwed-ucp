@@ -118,13 +118,30 @@ def test_a_checkout_read_back_can_be_sent_again(client):
     assert client.get(f"/checkout-sessions/{stored['id']}").json() == stored
 
 
+def _schema_refs(response):
+    schema = response["content"]["application/json"]["schema"]
+    return {ref["$ref"].rsplit("/", 1)[1] for ref in schema.get("anyOf", [schema])}
+
+
 def test_every_error_a_handler_raises_is_in_the_openapi_schema(client):
+    """Each documented error names the bodies it can carry, and the 422 keeps
+    FastAPI's request validation errors beside the middleware's refusal."""
     paths = client.get("/openapi.json").json()["paths"]
-    assert "422" in paths["/checkout-sessions"]["post"]["responses"]
-    assert "404" in paths["/checkout-sessions/{checkout_id}"]["get"]["responses"]
-    assert {"404", "422"} <= set(paths["/checkout-sessions/{checkout_id}"]["put"]["responses"])
-    assert client.get("/checkout-sessions/missing").json() == {"detail": "Checkout not found"}
+    item = "/checkout-sessions/{checkout_id}"
+    for responses in (paths["/checkout-sessions"]["post"]["responses"], paths[item]["put"]["responses"]):
+        assert _schema_refs(responses["422"]) == {"VerificationFailed", "ErrorDetail"}
+    for responses in (paths[item]["get"]["responses"], paths[item]["put"]["responses"]):
+        assert _schema_refs(responses["404"]) == {"ErrorDetail"}
+
+    missing = client.get("/checkout-sessions/missing")
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "Checkout not found"}
     assert client.put("/checkout-sessions/missing", json=CHECKOUT).status_code == 404
+    # A request FastAPI cannot read (the middleware verifies it first; the model refuses it).
+    invalid = client.post("/checkout-sessions", json=_with(line_items=[{"id": "li_1", "quantity": 2,
+                                                                         "item": {"id": "x", "price": 5000}}]))
+    assert invalid.status_code == 422
+    assert isinstance(invalid.json()["detail"], list)
 
 
 def test_the_rate_may_be_a_json_number(client):

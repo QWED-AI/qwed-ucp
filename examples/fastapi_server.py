@@ -30,6 +30,7 @@ also refuse a checkout whose ``tax_rate`` is not the merchant's own
 
 import uuid
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict
@@ -122,13 +123,28 @@ def has_merchant_rate(request: CheckoutRequest) -> bool:
 WRONG_RATE = f"tax_rate must be the merchant's rate {MERCHANT_TAX_RATE}"
 NOT_FOUND = "Checkout not found"
 
-# The error responses, for the OpenAPI schema. The middleware's own 422
-# (VERIFICATION_FAILED) comes before any handler runs.
-REFUSED = f"The checkout does not verify (from the middleware), or {WRONG_RATE}"
+# The error responses, for the OpenAPI schema. A 422 is one of three bodies:
+# the middleware's VERIFICATION_FAILED (before any handler runs), FastAPI's
+# request validation errors, or the handler's wrong tax rate.
+REFUSED = f"The checkout does not verify (from the middleware), is not a valid request, or {WRONG_RATE}"
+
+
+class VerificationFailed(UcpModel):
+    """The middleware's 422: a checkout that does not verify."""
+
+    error: str
+    message: str
+    code: str  # VERIFICATION_FAILED
+
+
+class ErrorDetail(BaseModel):
+    """FastAPI's error body: a message, or the request validation errors."""
+
+    detail: str | list[dict[str, Any]]
 
 
 @app.post("/checkout-sessions", response_model=CheckoutResponse, response_model_exclude_none=True,
-          status_code=201, responses={422: {"description": REFUSED}})
+          status_code=201, responses={422: {"description": REFUSED, "model": VerificationFailed | ErrorDetail}})
 async def create_checkout(request: CheckoutRequest):
     """
     Create a new checkout session.
@@ -149,7 +165,7 @@ async def create_checkout(request: CheckoutRequest):
 
 
 @app.get("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True,
-         responses={404: {"description": NOT_FOUND}})
+         responses={404: {"description": NOT_FOUND, "model": ErrorDetail}})
 async def get_checkout(checkout_id: str):
     """Get checkout session by ID."""
     if checkout_id not in checkouts:
@@ -158,7 +174,8 @@ async def get_checkout(checkout_id: str):
 
 
 @app.put("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True,
-         responses={404: {"description": NOT_FOUND}, 422: {"description": REFUSED}})
+         responses={404: {"description": NOT_FOUND, "model": ErrorDetail},
+                    422: {"description": REFUSED, "model": VerificationFailed | ErrorDetail}})
 async def update_checkout(checkout_id: str, request: CheckoutRequest):
     """
     Update checkout session.
