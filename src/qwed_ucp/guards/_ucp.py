@@ -164,6 +164,34 @@ def _lines_error(label: str, entry: dict[str, Any], amount: int) -> str | None:
     return None
 
 
+def _entry_problem(where: str, entry: dict[str, Any], total_type: str, amount: int) -> str | None:
+    """An entry's sign, display_text and sub-lines: why it is refused, or None."""
+    problem = _sign_error(where, total_type, amount)
+    if problem:
+        return problem
+    display_text = entry.get("display_text")
+    if display_text is not None and type(display_text) is not str:
+        return f"{where}: display_text must be text"
+    if total_type not in WELL_KNOWN_TYPES and display_text is None:
+        return f"{where}: a business-defined type needs display_text"
+    return _lines_error(where, entry, amount)
+
+
+def _read_entry(entry: object, where: str) -> tuple[Entry | None, str | None]:
+    """One entry of a ``totals`` array: (entry, None) or (None, why it is refused)."""
+    if not isinstance(entry, dict) or type(entry.get("type")) is not str:
+        return None, f"{where} must be an object with a text type"
+    total_type = entry["type"]
+    where = f"{where} ({_show(total_type)})"
+    amount = to_minor(entry.get("amount"))
+    if amount is None:
+        return None, _amount_error(where, entry.get("amount"))
+    problem = _entry_problem(where, entry, total_type, amount)
+    if problem:
+        return None, problem
+    return Entry(total_type, amount), None
+
+
 def read_entries(entries: object, label: str, *, checkout_level: bool) -> tuple[list[Entry], str | None]:
     """Read a ``totals`` array: (entries, None) or ([], why it is refused).
 
@@ -175,25 +203,10 @@ def read_entries(entries: object, label: str, *, checkout_level: bool) -> tuple[
         return [], f"{label} must be a {'non-empty ' if checkout_level else ''}list"
     read = []
     for i, entry in enumerate(entries):
-        where = f"{label}[{i}]"
-        if not isinstance(entry, dict) or type(entry.get("type")) is not str:
-            return [], f"{where} must be an object with a text type"
-        total_type = entry["type"]
-        where = f"{where} ({_show(total_type)})"
-        amount = to_minor(entry.get("amount"))
-        if amount is None:
-            return [], _amount_error(where, entry.get("amount"))
-        problem = _sign_error(where, total_type, amount)
-        display_text = entry.get("display_text")
-        if problem is None and display_text is not None and type(display_text) is not str:
-            problem = f"{where}: display_text must be text"
-        if problem is None and total_type not in WELL_KNOWN_TYPES and display_text is None:
-            problem = f"{where}: a business-defined type needs display_text"
-        if problem is None:
-            problem = _lines_error(where, entry, amount)
+        checked, problem = _read_entry(entry, f"{label}[{i}]")
         if problem:
             return [], problem
-        read.append(Entry(total_type, amount))
+        read.append(checked)
     return read, None
 
 
@@ -341,6 +354,62 @@ def allocation_target(path: str, line_count: int) -> str:
     return _line_items_target(rest, line_count)
 
 
+def _read_allocation(where: str, allocation: object, line_count: int) -> tuple[int, str, Finding | None]:
+    """One allocation: (share, target, None), or (0, "", why it is refused).
+
+    The target is "lines", "other" or "unknown" (see ``allocation_target``);
+    a path that is not a query, or that selects no line, is refused.
+    """
+    path = allocation.get("path") if isinstance(allocation, dict) else None
+    share = to_minor(allocation.get("amount")) if isinstance(allocation, dict) else None
+    if type(path) is not str or share is None or share < 0:
+        return 0, "", failed("discount", f"{where} needs a text path and an amount of 0 or more")
+    target = allocation_target(path, line_count)
+    if target == "invalid":
+        return 0, "", failed("discount", f"{where}: path {_show(path)} is not a JSONPath query")
+    if target == "none":
+        return 0, "", failed("discount", f"{where}: path {_show(path)} selects no line item")
+    return share, target, None
+
+
+def _allocations_side(where: str, allocations: object, amount: int, line_count: int) -> tuple[str, Finding | None]:
+    """The side an entry's allocations put it on: "items" when all select line
+    items, "discount" when none does, "unplaced" when they select both or a
+    target that cannot be placed. They add up to the entry's amount."""
+    if not isinstance(allocations, list):
+        return "", failed("discount", f"{where}.allocations must be a list")
+    allocated = 0
+    targets = set()
+    for j, allocation in enumerate(allocations):
+        share, target, problem = _read_allocation(f"{where}.allocations[{j}]", allocation, line_count)
+        if problem:
+            return "", problem
+        allocated += share
+        targets.add(target)
+    if allocated != amount:
+        return "", failed("discount", f"{where}: allocations add up to {allocated}, not {amount}")
+    if "unknown" in targets or {"lines", "other"} <= targets:
+        return "unplaced", None
+    return ("items" if "lines" in targets else "discount"), None
+
+
+def _read_applied_entry(where: str, entry: object, line_count: int) -> tuple[int, str, Finding | None]:
+    """One ``discounts.applied`` entry: (amount, side, None) or (0, "", why it is refused)."""
+    raw = entry.get("amount") if isinstance(entry, dict) else None
+    amount = to_minor(raw)
+    if amount is None:
+        return 0, "", failed("discount", _amount_error(where, raw))
+    if amount <= 0:
+        return 0, "", failed("discount", f"{where}: amount must be positive (a magnitude), got {amount}")
+    allocations = entry.get("allocations")
+    if allocations is None:
+        return amount, "discount", None
+    side, problem = _allocations_side(where, allocations, amount, line_count)
+    if problem:
+        return 0, "", problem
+    return amount, side, None
+
+
 def _read_applied(applied: object, line_count: int) -> tuple[_Applied | None, list[Finding]]:
     """``discounts.applied``: positive magnitudes, split by their allocations.
 
@@ -352,55 +421,36 @@ def _read_applied(applied: object, line_count: int) -> tuple[_Applied | None, li
     """
     if not isinstance(applied, list):
         return None, [failed("discount", "discounts.applied must be a list")]
-    discount_side = items_side = total = 0
-    split = True
+    sides = {"discount": 0, "items": 0, "unplaced": 0}
     for i, entry in enumerate(applied):
-        where = f"discounts.applied[{i}]"
-        raw = entry.get("amount") if isinstance(entry, dict) else None
-        amount = to_minor(raw)
-        if amount is None:
-            return None, [failed("discount", _amount_error(where, raw))]
-        if amount <= 0:
-            return None, [failed("discount", f"{where}: amount must be positive (a magnitude), got {amount}")]
-        total += amount
-        allocations = entry.get("allocations")
-        if allocations is None:
-            discount_side += amount
-            continue
-        if not isinstance(allocations, list):
-            return None, [failed("discount", f"{where}.allocations must be a list")]
-        allocated, to_lines, elsewhere, unplaced = 0, 0, 0, 0
-        for j, allocation in enumerate(allocations):
-            path = allocation.get("path") if isinstance(allocation, dict) else None
-            share = to_minor(allocation.get("amount")) if isinstance(allocation, dict) else None
-            if type(path) is not str or share is None or share < 0:
-                return None, [failed("discount", f"{where}.allocations[{j}] needs a text path and an amount of 0 or more")]
-            allocated += share
-            target = allocation_target(path, line_count)
-            if target == "invalid":
-                return None, [failed("discount", f"{where}.allocations[{j}]: path {_show(path)} is not a JSONPath query")]
-            if target == "none":
-                return None, [failed("discount", f"{where}.allocations[{j}]: path {_show(path)} selects no line item")]
-            if target == "lines":
-                to_lines += 1
-            elif target == "other":
-                elsewhere += 1
-            else:
-                unplaced += 1
-        if allocated != amount:
-            return None, [failed("discount", f"{where}: allocations add up to {allocated}, not {amount}")]
-        if unplaced or (to_lines and elsewhere):
-            split = False
-        elif to_lines:
-            items_side += amount
-        else:
-            discount_side += amount
-    return _Applied(discount_side, items_side, total, split), []
+        amount, side, problem = _read_applied_entry(f"discounts.applied[{i}]", entry, line_count)
+        if problem:
+            return None, [problem]
+        sides[side] += amount
+    total = sum(sides.values())
+    return _Applied(sides["discount"], sides["items"], total, sides["unplaced"] == 0), []
 
 
 class _Rollup(NamedTuple):
     known: int  # the lines' items_discount entries, as a magnitude
     complete: bool  # every line has a totals list, so known is the whole sum
+
+
+def _line_items_discount(index: int, line: object) -> tuple[int | None, Finding | None]:
+    """One line's items_discount entries as a magnitude: (magnitude, None),
+    (None, None) when the line has no totals list, or (None, why it is refused)."""
+    totals = line.get("totals") if isinstance(line, dict) else None
+    if not isinstance(totals, list):
+        return None, None
+    magnitude = 0
+    for j, entry in enumerate(totals):
+        if not (isinstance(entry, dict) and entry.get("type") == "items_discount"):
+            continue
+        amount = to_minor(entry.get("amount"))
+        if amount is None or amount >= 0:
+            return None, failed("items_discount", f"line_items[{index}].totals[{j}]: items_discount must be a negative integer")
+        magnitude -= amount
+    return magnitude, None
 
 
 def _line_rollup(checkout: dict[str, Any]) -> tuple[_Rollup | None, list[Finding]]:
@@ -416,19 +466,75 @@ def _line_rollup(checkout: dict[str, Any]) -> tuple[_Rollup | None, list[Finding
         return None, []
     known, complete = 0, True
     for i, line in enumerate(lines):
-        totals = line.get("totals") if isinstance(line, dict) else None
-        if not isinstance(totals, list):
+        magnitude, problem = _line_items_discount(i, line)
+        if problem:
+            return None, [problem]
+        if magnitude is None:
             complete = False
-            continue
-        for j, entry in enumerate(totals):
-            if not (isinstance(entry, dict) and entry.get("type") == "items_discount"):
-                continue
-            amount = to_minor(entry.get("amount"))
-            if amount is None or amount >= 0:
-                return None, [failed("items_discount",
-                                     f"line_items[{i}].totals[{j}]: items_discount must be a negative integer")]
-            known -= amount
+        else:
+            known += magnitude
     return _Rollup(known, complete), []
+
+
+def _check_discount_rate(checkout: dict[str, Any], subtotal: int, discount: int,
+                         context: ReadingContext) -> tuple[list[Finding], bool]:
+    """``discount`` against ``discount_rate``: (findings, whether it proves the discount)."""
+    if not _given(checkout, "discount_rate"):
+        return [], False
+    rate = parse_rate(checkout["discount_rate"])
+    if rate is None:
+        return [unverifiable(
+            "discount", f"discount_rate {_show(checkout['discount_rate'])} is not a rate from 0 to 1")], False
+    expected = _round(exact_mul(Decimal(subtotal), rate), context)
+    if expected != discount:
+        return [failed("discount", f"discount at rate {rate} of {subtotal} is {expected}, not {discount}")], True
+    return [], True
+
+
+def _check_applied(checkout: dict[str, Any], discount: int, items: int) -> tuple[list[Finding], bool]:
+    """Both discounts against ``discounts.applied``: (findings, whether it proves them)."""
+    discounts = checkout.get("discounts")
+    if not _given(discounts, "applied"):
+        return [], False
+    lines = checkout.get("line_items")
+    applied, problems = _read_applied(discounts["applied"], len(lines) if isinstance(lines, list) else 0)
+    if applied is None:
+        return problems, False
+    if applied.total != discount + items:
+        return [failed(
+            "discount", f"discounts.applied add up to {applied.total}, but the discounts are {discount + items}")], False
+    if not applied.split:
+        return [unverifiable(
+            "discount", "discounts.applied has an entry allocated both to line items and elsewhere, "
+            "or to a path whose target cannot be placed")], False
+    findings = []
+    if applied.discount_side != discount:
+        findings.append(failed(
+            "discount", f"discounts.applied (not on line items) add up to {applied.discount_side}, "
+            f"but discount is {discount}"))
+    if applied.items_side != items:
+        findings.append(failed(
+            "items_discount", f"discounts.applied on line items add up to {applied.items_side}, "
+            f"but items_discount is {items}"))
+    return findings, True
+
+
+def _check_line_rollup(checkout: dict[str, Any], items: int) -> tuple[list[Finding], bool]:
+    """``items_discount`` against the lines' own entries: (findings, whether
+    they prove it, which needs every line to have totals)."""
+    rollup, problems = _line_rollup(checkout)
+    if rollup is None:
+        return problems, False
+    if rollup.complete and rollup.known != items:
+        return [failed(
+            "items_discount",
+            f"the line items' items_discount add up to {rollup.known}, but items_discount is {items}")], True
+    if rollup.known > items:
+        return [failed(
+            "items_discount",
+            f"the line items' items_discount add up to at least {rollup.known}, but items_discount is {items}")], \
+            rollup.complete
+    return [], rollup.complete
 
 
 def check_discounts(checkout: dict[str, Any], subtotal: int, discount: int, items: int,
@@ -436,60 +542,13 @@ def check_discounts(checkout: dict[str, Any], subtotal: int, discount: int, item
     """``discount`` and ``items_discount`` (as magnitudes) against their bases."""
     if discount + items > subtotal:
         return [failed("discount", f"discounts {discount + items} exceed the subtotal {subtotal}")]
-    findings: list[Finding] = []
-    discount_proven = items_proven = False
-
-    if _given(checkout, "discount_rate"):
-        rate = parse_rate(checkout["discount_rate"])
-        if rate is None:
-            findings.append(unverifiable(
-                "discount", f"discount_rate {_show(checkout['discount_rate'])} is not a rate from 0 to 1"))
-        else:
-            expected = _round(exact_mul(Decimal(subtotal), rate), context)
-            if expected != discount:
-                findings.append(failed("discount", f"discount at rate {rate} of {subtotal} is {expected}, not {discount}"))
-            discount_proven = True
-
-    discounts = checkout.get("discounts")
-    if _given(discounts, "applied"):
-        lines = checkout.get("line_items")
-        applied, problems = _read_applied(discounts["applied"], len(lines) if isinstance(lines, list) else 0)
-        findings.extend(problems)
-        if applied is not None:
-            if applied.total != discount + items:
-                findings.append(failed(
-                    "discount", f"discounts.applied add up to {applied.total}, but the discounts are {discount + items}"))
-            elif not applied.split:
-                findings.append(unverifiable(
-                    "discount", "discounts.applied has an entry allocated both to line items and elsewhere, "
-                    "or to a path whose target cannot be placed"))
-            else:
-                if applied.discount_side != discount:
-                    findings.append(failed(
-                        "discount", f"discounts.applied (not on line items) add up to {applied.discount_side}, "
-                        f"but discount is {discount}"))
-                if applied.items_side != items:
-                    findings.append(failed(
-                        "items_discount", f"discounts.applied on line items add up to {applied.items_side}, "
-                        f"but items_discount is {items}"))
-                discount_proven = items_proven = True
-
-    rollup, problems = _line_rollup(checkout)
-    findings.extend(problems)
-    if rollup is not None:
-        if rollup.complete and rollup.known != items:
-            findings.append(failed(
-                "items_discount",
-                f"the line items' items_discount add up to {rollup.known}, but items_discount is {items}"))
-        elif rollup.known > items:
-            findings.append(failed(
-                "items_discount",
-                f"the line items' items_discount add up to at least {rollup.known}, but items_discount is {items}"))
-        items_proven = items_proven or rollup.complete
-
-    if discount and not discount_proven:
+    rate_findings, rate_proven = _check_discount_rate(checkout, subtotal, discount, context)
+    applied_findings, applied_proven = _check_applied(checkout, discount, items)
+    rollup_findings, rollup_proven = _check_line_rollup(checkout, items)
+    findings = rate_findings + applied_findings + rollup_findings
+    if discount and not (rate_proven or applied_proven):
         findings.append(unverifiable("discount", f"discount {discount} has no discount_rate or discounts.applied"))
-    if items and not items_proven:
+    if items and not (applied_proven or rollup_proven):
         findings.append(unverifiable(
             "items_discount", f"items_discount {items} has no line item discounts or discounts.applied"))
     return findings
