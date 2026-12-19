@@ -80,7 +80,7 @@ class TestVerifierStatusPropagation:
             def verify(self, _):
                 raise RuntimeError("simulated failure")
 
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         verifier.money_guard = FailingGuard()
         result = verifier.verify_checkout(checkout)
         assert result.verified is False
@@ -96,7 +96,7 @@ class TestVerifierStatusPropagation:
             "totals": [{"type": "subtotal", "amount": 35.00}],
             "status": "incomplete",
         }
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         assert result.verified is False
         assert result.status == TrustStatus.FAILED

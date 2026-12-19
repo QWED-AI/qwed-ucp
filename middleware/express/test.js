@@ -11,7 +11,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
-const { createQWEDUCPMiddleware } = require('./qwed-ucp-middleware');
+const middleware = require('./qwed-ucp-middleware');
+
+// The tests in this file describe the decimal format of qwed-ucp before 0.7.0
+// (amountFormat: 'decimal'), except the shared fixture, which names each
+// case's format. The minor format, the default, is tested in test-minor.js.
+const DECIMAL = Object.freeze({ amountFormat: 'decimal' });
+const createQWEDUCPMiddleware = (options = {}) => middleware.createQWEDUCPMiddleware({ ...DECIMAL, ...options });
+const verifyTotalsMath = (checkout, options = DECIMAL) => middleware.verifyTotalsMath(checkout, options);
+const verifyCheckoutLocally = (checkout, options = DECIMAL) => middleware.verifyCheckoutLocally(checkout, options);
+const verifyLineItems = (checkout, options = DECIMAL) => middleware.verifyLineItems(checkout, options);
+const verifyState = (checkout, options = DECIMAL) => middleware.verifyState(checkout, options);
 
 // Totals that do not add up: the guards must refuse it.
 const BAD_CHECKOUT = JSON.stringify({
@@ -283,6 +293,30 @@ test('a body a guard cannot read is refused, not passed', async () => {
     }
 });
 
+test('every error response records the reading context', async () => {
+    const expected = { amount_format: 'minor', spec_version: '2026-04-08', rounding_mode: 'half_up' };
+    await withApp(
+        () => globalApp({ amountFormat: 'minor', specVersion: '2026-04-08' }),
+        async server => {
+            const cases = [
+                [BAD_CHECKOUT, 422, 'VERIFICATION_FAILED', {}],
+                ['[1]', 422, 'UNPARSEABLE_REQUEST', {}],
+                ['{}', 422, 'UNPARSEABLE_REQUEST', { 'content-type': 'text/plain' }],
+                [JSON.stringify({ currency: 'US\nX' }), 500, 'INTERNAL_VERIFICATION_ERROR', {}],
+            ];
+            await eachCase(cases, async ([body, status, code, headers]) => {
+                const resp = await request(server, 'POST', '/checkout', { body, headers });
+                assert.equal(resp.status, status, resp.body);
+                const parsed = JSON.parse(resp.body);
+                assert.equal(parsed.code, code);
+                const { qwed_ucp_version, ...context } = parsed.context;
+                assert.deepEqual(context, expected);
+                assert.equal(typeof qwed_ucp_version, 'string');
+            });
+        },
+    );
+});
+
 test('a request whose path cannot be read is verified', () => {
     const { shouldVerifyRequest } = require('./qwed-ucp-middleware');
     const unreadable = method => ({
@@ -306,7 +340,6 @@ test('a request whose path cannot be read is verified', () => {
 // Money Guard: fails closed like the Python MoneyGuard.
 // ---------------------------------------------------------------------------
 
-const { verifyTotalsMath, verifyCheckoutLocally } = require('./qwed-ucp-middleware');
 
 const ITEMS = [{ id: 'a', quantity: 1, price: 500 }];
 const checkoutWith = totals => ({ currency: 'USD', status: 'ready_for_complete', line_items: ITEMS, totals });
@@ -430,18 +463,34 @@ test('money: totals are compared exactly, with no tolerance', () => {
 // are shared with the Python guards (tests/test_basis_parity.py).
 // ---------------------------------------------------------------------------
 
-const { verifyLineItems } = require('./qwed-ucp-middleware');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const PARITY = JSON.parse(fs.readFileSync(
-    path.join(__dirname, '..', '..', 'tests', 'fixtures', 'basis_parity.json'), 'utf8')).cases;
+// basis_parity.json and basis_parity_ucp_*.json, as tests/test_basis_parity.py reads them.
+const FIXTURES = path.join(__dirname, '..', '..', 'tests', 'fixtures');
+const PARITY = fs.readdirSync(FIXTURES)
+    .filter(name => /^basis_parity(_ucp_\d+)?\.json$/.test(name))
+    .sort()
+    .flatMap(name => JSON.parse(fs.readFileSync(path.join(FIXTURES, name), 'utf8')).cases);
 
 test('basis: every shared case reaches the verdict the Python guards reach', () => {
-    assert.ok(PARITY.length > 100);
+    assert.ok(PARITY.length > 300);
     for (const c of PARITY) {
-        const got = { money: verifyTotalsMath(c.checkout).status, line_items: verifyLineItems(c.checkout).status };
-        assert.deepEqual(got, { money: c.money, line_items: c.line_items || 'VERIFIED' }, c.name);
+        const options = {
+            amountFormat: c.context.amount_format,
+            specVersion: c.context.spec_version,
+            roundingMode: c.context.rounding_mode,
+        };
+        const got = {
+            money: verifyTotalsMath(c.checkout, options).status,
+            line_items: verifyLineItems(c.checkout, options).status,
+        };
+        const expected = { money: c.money, line_items: c.line_items || 'VERIFIED' };
+        if (c.state) {
+            got.state = verifyState(c.checkout, options).status;
+            expected.state = c.state;
+        }
+        assert.deepEqual(got, expected, c.name);
     }
 });
 

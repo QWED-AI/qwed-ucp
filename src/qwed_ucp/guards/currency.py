@@ -19,9 +19,10 @@ from qwed_ucp.guards._money import (
     minor_units_for,
     normalize_currency_code,
     round_money,
+    show,
     to_amount,
 )
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 # Every ISO 4217 List One payment currency, plus the non-ISO codes earlier
 # releases accepted (BTC, ETH, USDT, USDC).
@@ -39,6 +40,7 @@ class CurrencyGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 class CurrencyGuard:
@@ -95,7 +97,7 @@ class CurrencyGuard:
         if code is None or len(code) != 3:
             return CurrencyGuardResult(
                 verified=False,
-                error=f"Currency must be 3-letter code, got: {currency!r}",
+                error=f"Currency must be 3-letter code, got: {show(currency)}",
                 details={"currency": currency}
             )
         currency = code
@@ -143,7 +145,7 @@ class CurrencyGuard:
             if not isinstance(total, dict):
                 return CurrencyGuardResult(
                     verified=False,
-                    error=f"Each total must be an object, got {total!r}",
+                    error=f"Each total must be an object, got {show(total)}",
                     details={"currency": currency}
                 )
             raw = total.get("amount")
@@ -153,7 +155,7 @@ class CurrencyGuard:
             if amount is None:
                 return CurrencyGuardResult(
                     verified=False,
-                    error=f"Amount is not a finite number: {raw!r}",
+                    error=f"Amount is not a finite number: {show(raw)}",
                     details={"currency": currency, "amount": raw, "type": total.get("type")}
                 )
             if not fits_minor_units(amount, units):

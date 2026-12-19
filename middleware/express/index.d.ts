@@ -5,6 +5,28 @@
 /** A guard's verdict, named as the Python TrustStatus values. */
 export type TrustStatus = 'VERIFIED' | 'FAILED' | 'UNVERIFIABLE';
 
+/** How a checkout's amounts are read. From your configuration, never from the checkout. */
+export interface VerificationOptions {
+    /**
+     * 'minor' (default): signed integers in the currency's minor units, as UCP
+     * defines them (5000 is 50.00 USD). 'decimal': the format before 0.7.0.
+     */
+    amountFormat?: 'minor' | 'decimal';
+    /** UCP version read in the minor format (default '2026-08-25') */
+    specVersion?: '2026-08-25' | '2026-04-08';
+    /** How a computed amount is rounded (default 'half_up') */
+    roundingMode?: 'half_up' | 'half_even' | 'down' | 'up';
+}
+
+/** The context a result was read in. */
+export interface ReadingContext {
+    amount_format: 'minor' | 'decimal';
+    /** null in the decimal format, which follows no UCP version */
+    spec_version: string | null;
+    rounding_mode: 'half_up' | 'half_even' | 'down' | 'up';
+    qwed_ucp_version: string;
+}
+
 export interface VerificationResult {
     verified: boolean;
     /** The most severe guard verdict */
@@ -13,6 +35,7 @@ export interface VerificationResult {
     guardsFailed: number;
     details: GuardResult[];
     error: string | null;
+    context: ReadingContext;
 }
 
 export interface GuardResult {
@@ -28,7 +51,7 @@ export interface GuardVerdict {
     error: string | null;
 }
 
-export interface MiddlewareOptions {
+export interface MiddlewareOptions extends VerificationOptions {
     /**
      * Path fragments to verify (default: ['/checkout', '/checkout-sessions', '/payment', '/cart']).
      * A request is verified when one occurs anywhere in its full path (req.originalUrl),
@@ -50,7 +73,10 @@ export interface MiddlewareOptions {
     onFailed?: (result: VerificationResult, req: any) => void;
 }
 
-/** A finite number, or plain ASCII decimal text such as "8.25". */
+/**
+ * Minor format: an integer within +-(2^53 - 1) in minor units.
+ * Decimal format: a finite number, or plain ASCII decimal text such as "8.25".
+ */
 export type Amount = number | string;
 
 /** A fraction from 0 to 1: 0.0825 is 8.25%. */
@@ -62,11 +88,14 @@ export interface ItemisedAmount {
 }
 
 export interface Checkout {
+    ucp?: { version?: string; [key: string]: unknown };
     currency?: string;
     status?: string;
     totals?: Total[];
     line_items?: LineItem[];
     order?: any;
+    /** Required (non-empty) when status is 'requires_escalation' */
+    continue_url?: string;
     /** tax = tax_rate x the tax base */
     tax_rate?: Rate;
     /** Each line's amount = its rate x the tax base; the amounts add up to the tax */
@@ -76,7 +105,10 @@ export interface Checkout {
     tax_basis?: 'subtotal' | 'subtotal_after_discount' | 'subtotal_after_discount_plus_fulfillment';
     /** discount = discount_rate x subtotal */
     discount_rate?: Rate;
-    discounts?: { codes?: string[]; applied?: ItemisedAmount[] };
+    discounts?: {
+        codes?: string[];
+        applied?: (ItemisedAmount & { allocations?: { path: string; amount: Amount }[] })[];
+    };
     /** Itemised fees, adding up to the fee total */
     fees?: ItemisedAmount[] | ItemisedAmount;
     /** Itemised shipping, adding up to the fulfillment total */
@@ -84,8 +116,11 @@ export interface Checkout {
 }
 
 export interface Total {
-    type: 'subtotal' | 'tax' | 'discount' | 'fulfillment' | 'fee' | 'total';
+    /** A well-known type, or (minor format) a business-defined one with display_text */
+    type: 'subtotal' | 'tax' | 'discount' | 'items_discount' | 'fulfillment' | 'fee' | 'total' | (string & {});
     amount: Amount;
+    display_text?: string;
+    lines?: { display_text: string; amount: Amount }[];
 }
 
 export interface LineItem {
@@ -96,7 +131,9 @@ export interface LineItem {
     line_total?: Amount;
     item?: {
         price?: Amount;
+        quantity_unit?: { unit: string; scale?: number; display_text: string };
     };
+    totals?: Total[];
 }
 
 /**
@@ -107,7 +144,7 @@ export function createQWEDUCPMiddleware(options?: MiddlewareOptions): (req: any,
 /**
  * Verify a checkout object locally
  */
-export function verifyCheckoutLocally(checkout: Checkout): VerificationResult;
+export function verifyCheckoutLocally(checkout: Checkout, options?: VerificationOptions): VerificationResult;
 
 /**
  * Verify currency is valid ISO 4217
@@ -117,17 +154,17 @@ export function verifyCurrency(checkout: Checkout): GuardVerdict;
 /**
  * Verify totals add up correctly
  */
-export function verifyTotalsMath(checkout: Checkout): GuardVerdict;
+export function verifyTotalsMath(checkout: Checkout, options?: VerificationOptions): GuardVerdict;
 
 /**
  * Verify checkout state is valid
  */
-export function verifyState(checkout: Checkout): GuardVerdict;
+export function verifyState(checkout: Checkout, options?: VerificationOptions): GuardVerdict;
 
 /**
  * Verify line items calculate correctly
  */
-export function verifyLineItems(checkout: Checkout): GuardVerdict;
+export function verifyLineItems(checkout: Checkout, options?: VerificationOptions): GuardVerdict;
 
 /**
  * Alias for createQWEDUCPMiddleware

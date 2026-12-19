@@ -1,7 +1,13 @@
 import os
 import sys
 import json
+from qwed_ucp.context import make_context
 from qwed_ucp.core import UCPVerifier
+
+
+def _summary_path():
+    """The job summary file (summary.md outside GitHub Actions)."""
+    return os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md')
 
 
 def _safe_resolve(path: str) -> str:
@@ -32,6 +38,17 @@ def _safe_resolve(path: str) -> str:
             f"allowed sandbox {base!r}"
         )
     return resolved
+
+
+def _context_from_args(args: list[str]):
+    """amount-format, spec-version and rounding-mode, in that order after the file.
+
+    An empty or missing input takes the default; any other value not listed
+    in qwed_ucp.context raises ValueError, a blank one (only spaces) included.
+    """
+    names = ("amount_format", "spec_version", "rounding_mode")
+    options = {name: value.strip() for name, value in zip(names, args, strict=False) if value != ""}
+    return make_context(**options)
 
 
 def main():
@@ -72,13 +89,24 @@ def main():
     # Nothing verified is not a pass: an empty list fails the step.
     if not transactions:
         print("❌ No transactions to verify: the file holds an empty list.")
-        with open(os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md'), 'a', encoding='utf-8') as f:
+        with open(_summary_path(), 'a', encoding='utf-8') as f:
             f.write("### 🛑 No transactions verified\n")
             f.write("- The transaction file holds an empty list; nothing was checked.\n")
         sys.exit(1)
 
     # 3. Verify
-    verifier = UCPVerifier(strict_mode=True)
+    try:
+        context = _context_from_args(sys.argv[2:5])
+    except ValueError as e:
+        print(f"\u274c Invalid input: {e}")
+        sys.exit(1)
+    verifier = UCPVerifier(strict_mode=True, context=context)
+    record = context.as_dict()
+    print("Amounts read as: " + ", ".join(f"{k}={v}" for k, v in record.items()))
+    with open(_summary_path(), 'a', encoding='utf-8') as f:
+        f.write("### QWED-UCP reading context\n")
+        for key, value in record.items():
+            f.write(f"- **{key}:** {value}\n")
     failures = 0
 
     print(f"{'ID':<20} | {'Status':<10} | {'Error'}")
@@ -98,7 +126,7 @@ def main():
             failures += 1
             
             # Write failure detail to GitHub Output
-            with open(os.environ.get('GITHUB_STEP_SUMMARY', 'summary.md'), 'a', encoding='utf-8') as f:
+            with open(_summary_path(), 'a', encoding='utf-8') as f:
                  f.write(f"### 🛑 Blocked Transaction: {txn_id}\n")
                  f.write(f"- **Reason:** {result.error}\n")
                  f.write(f"- **Guards:** {result}\n")

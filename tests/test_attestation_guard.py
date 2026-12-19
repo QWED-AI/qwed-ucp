@@ -44,11 +44,20 @@ def failing_checkout(total=999999.00):
     return checkout
 
 
+# The context a guard with amount_format="decimal" records in its tokens.
+DECIMAL_CONTEXT = {
+    "amount_format": "decimal",
+    "spec_version": None,
+    "rounding_mode": "half_up",
+    "qwed_ucp_version": "0.7.0",
+}
+
+
 def forged_payload(**overrides):
     """A payload signed with the guard's own secret, as an older or other signer could."""
     now = int(time.time())
     payload = {
-        "iss": "qwed-ucp-attestation",
+        "iss": "qwed-ucp-attestation/v2",
         "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": now + 3600,
@@ -57,6 +66,7 @@ def forged_payload(**overrides):
         "request_nonce": "nonce-1",
         "verified": True,
         "status": "VERIFIED",
+        "context": DECIMAL_CONTEXT,
     }
     payload.update(overrides)
     return {k: v for k, v in payload.items() if v is not _DROP}
@@ -69,7 +79,7 @@ class TestAttestationGuard:
     """Attestation replay and binding tests."""
 
     def setup_method(self):
-        self.guard = AttestationGuard(
+        self.guard = AttestationGuard(amount_format="decimal",
             secret_key=SECRET,
             allow_insecure=True,
         )
@@ -182,7 +192,7 @@ class TestAttestationSignsOnlyVerifiedCheckouts:
     """GHSA-qfqr-mpqv-rhrv and #41: the verdict is the guard's own."""
 
     def setup_method(self):
-        self.guard = AttestationGuard(secret_key=SECRET)
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
 
     def sign(self, checkout, result, **kwargs):
         kwargs.setdefault("transaction_attempt_id", "attempt-1")
@@ -261,7 +271,7 @@ class TestAttestationSignsOnlyVerifiedCheckouts:
             def verify_checkout(self, checkout):
                 raise RuntimeError("engine down")
 
-        guard = AttestationGuard(secret_key=SECRET, verifier=RaisingVerifier())
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=RaisingVerifier())
         signed = guard.sign_checkout(
             verified_checkout(), {"verified": True},
             transaction_attempt_id="attempt-1", request_nonce="nonce-1",
@@ -272,7 +282,7 @@ class TestAttestationSignsOnlyVerifiedCheckouts:
     def test_checkout_changed_after_verification_is_judged_as_signed(self):
         """The guard verifies the checkout it hashes, not an earlier copy."""
         checkout = verified_checkout()
-        result = UCPVerifier().verify_checkout(checkout)
+        result = UCPVerifier(amount_format="decimal").verify_checkout(checkout)
         assert result.verified is True
         tampered = copy.deepcopy(checkout)
         tampered["totals"][-1]["amount"] = 1.00
@@ -325,7 +335,7 @@ class TestVerifyAttestationReadsTheVerdict:
     """GHSA-qfqr-mpqv-rhrv: a valid signature is not a verified checkout."""
 
     def setup_method(self):
-        self.guard = AttestationGuard(secret_key=SECRET)
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
 
     def check(self, token, consume=False):
         return self.guard.verify_attestation(
@@ -371,7 +381,8 @@ class TestVerifyAttestationReadsTheVerdict:
         token = jwt.encode(forged_payload(**{claim: _DROP}), SECRET, algorithm="HS256")
         assert self.check(token).verified is False
 
-    @pytest.mark.parametrize("iss", ["qwed-attestation-service", "qwed-ucp-attestation ", "", "QWED-UCP-ATTESTATION"])
+    @pytest.mark.parametrize("iss", ["qwed-attestation-service", "qwed-ucp-attestation", "qwed-ucp-attestation/v2 ",
+                                 "", "QWED-UCP-ATTESTATION/V2", "qwed-ucp-attestation/v1"])
     def test_token_from_another_issuer_is_refused(self, iss):
         token = jwt.encode(forged_payload(iss=iss), SECRET, algorithm="HS256")
         assert self.check(token).verified is False
@@ -406,7 +417,7 @@ class TestVerifyAttestationBindsTheCheckout:
     """expected_checkout: the token must hash the checkout the receiver acts on."""
 
     def setup_method(self):
-        self.guard = AttestationGuard(secret_key=SECRET)
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
         self.checkout = verified_checkout()
         self.signed = self.guard.sign_checkout(
             self.checkout, None, transaction_attempt_id="attempt-1", request_nonce="nonce-1"
@@ -460,7 +471,7 @@ class TestSnapshotIsWhatIsVerifiedAndSigned:
     """The verifier sees, and the token hashes, one plain-JSON snapshot."""
 
     def guard_with(self, verifier):
-        return AttestationGuard(secret_key=SECRET, verifier=verifier)
+        return AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=verifier)
 
     def sign(self, guard, checkout, result=None):
         return guard.sign_checkout(
@@ -473,7 +484,7 @@ class TestSnapshotIsWhatIsVerifiedAndSigned:
         class Spy:
             def verify_checkout(self, checkout):
                 seen.append(copy.deepcopy(checkout))
-                return UCPVerifier().verify_checkout(checkout)
+                return UCPVerifier(amount_format="decimal").verify_checkout(checkout)
 
         signed = self.sign(self.guard_with(Spy()), verified_checkout())
         assert signed.verified is True
@@ -488,7 +499,7 @@ class TestSnapshotIsWhatIsVerifiedAndSigned:
         checkout nor the signed hash."""
         class Mutating:
             def verify_checkout(self, checkout):
-                result = UCPVerifier().verify_checkout(checkout)
+                result = UCPVerifier(amount_format="decimal").verify_checkout(checkout)
                 checkout["totals"][-1]["amount"] = 1.00
                 return result
 
@@ -558,7 +569,7 @@ class TestSnapshotIsWhatIsVerifiedAndSigned:
             def items(self):
                 return good.items()
 
-        signed = self.sign(AttestationGuard(secret_key=SECRET), Lying(failing_checkout()))
+        signed = self.sign(AttestationGuard(amount_format="decimal", secret_key=SECRET), Lying(failing_checkout()))
         assert (signed.verified, signed.token) == (False, None)
 
     def test_lying_list_iter_is_refused(self):
@@ -570,7 +581,7 @@ class TestSnapshotIsWhatIsVerifiedAndSigned:
 
         checkout = failing_checkout()
         checkout["totals"] = LyingList(checkout["totals"])
-        signed = self.sign(AttestationGuard(secret_key=SECRET), checkout)
+        signed = self.sign(AttestationGuard(amount_format="decimal", secret_key=SECRET), checkout)
         assert (signed.verified, signed.token) == (False, None)
 
     @pytest.mark.parametrize(
@@ -587,7 +598,7 @@ class TestSnapshotIsWhatIsVerifiedAndSigned:
     def test_values_that_are_not_plain_json_are_refused(self, make):
         checkout = verified_checkout()
         make(checkout)
-        signed = self.sign(AttestationGuard(secret_key=SECRET), checkout)
+        signed = self.sign(AttestationGuard(amount_format="decimal", secret_key=SECRET), checkout)
         assert (signed.verified, signed.token) == (False, None)
 
 
@@ -595,7 +606,7 @@ class TestCallerResultCanOnlyStopSigning:
     """A caller's result with a failing status stops signing, as an attribute or a key."""
 
     def sign(self, result):
-        return AttestationGuard(secret_key=SECRET).sign_checkout(
+        return AttestationGuard(amount_format="decimal", secret_key=SECRET).sign_checkout(
             verified_checkout(), result, transaction_attempt_id="attempt-1", request_nonce="nonce-1"
         )
 
@@ -634,7 +645,7 @@ class TestReceiptVerdict:
     """create_receipt records the guard's verdict, not the caller's."""
 
     def receipt(self, checkout, result):
-        return AttestationGuard(secret_key=SECRET).create_receipt(
+        return AttestationGuard(amount_format="decimal", secret_key=SECRET).create_receipt(
             checkout, result, attestation_id="att-1", transaction_attempt_id="attempt-1"
         )
 
@@ -864,8 +875,8 @@ class TestConsumeOnceAcrossGuards:
     def test_token_consumed_on_one_guard_is_refused_on_another(self):
         """The issue's case: workers A and B share a secret and a registry."""
         registry = InMemoryConsumedAttestationRegistry()
-        worker_a = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
-        worker_b = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        worker_a = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=registry)
+        worker_b = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=registry)
         token = self.sign(worker_a)
         assert self.check(worker_a, token).verified is True
         replay = self.check(worker_b, token)
@@ -875,8 +886,8 @@ class TestConsumeOnceAcrossGuards:
 
     def test_check_without_consuming_leaves_the_token_for_one_use(self):
         registry = InMemoryConsumedAttestationRegistry()
-        worker_a = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
-        worker_b = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        worker_a = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=registry)
+        worker_b = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=registry)
         token = self.sign(worker_a)
         assert self.check(worker_a, token, consume=False).verified is True
         assert self.check(worker_b, token).verified is True
@@ -884,8 +895,8 @@ class TestConsumeOnceAcrossGuards:
 
     def test_guards_without_a_shared_registry_do_not_see_each_other(self):
         """Documented scope of the default: one registry per guard."""
-        worker_a = AttestationGuard(secret_key=SECRET)
-        worker_b = AttestationGuard(secret_key=SECRET)
+        worker_a = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+        worker_b = AttestationGuard(amount_format="decimal", secret_key=SECRET)
         token = self.sign(worker_a)
         assert self.check(worker_a, token).verified is True
         assert self.check(worker_b, token).verified is True
@@ -898,16 +909,16 @@ class TestConsumeOnceAcrossGuards:
                 seen.append((attestation_id, expires_at))
                 return super().consume(attestation_id, expires_at)
 
-        guard = AttestationGuard(secret_key=SECRET, consumed_registry=Recording())
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=Recording())
         token = self.sign(guard)
-        payload = jwt.decode(token, SECRET, algorithms=["HS256"], issuer="qwed-ucp-attestation")
+        payload = jwt.decode(token, SECRET, algorithms=["HS256"], issuer="qwed-ucp-attestation/v2")
         assert self.check(guard, token).verified is True
         assert seen == [(payload["jti"], payload["exp"])]
 
     def test_consumed_id_outlives_the_token(self):
         """The record stays while the token can still verify."""
         mono = FakeClock()
-        guard = AttestationGuard(
+        guard = AttestationGuard(amount_format="decimal",
             secret_key=SECRET, consumed_registry=InMemoryConsumedAttestationRegistry(monotonic=mono),
         )
         token = self.sign(guard)
@@ -918,7 +929,7 @@ class TestConsumeOnceAcrossGuards:
     def test_consume_after_a_stall_past_expiry_is_refused(self):
         """The token decodes before exp, but consume runs after it: refused."""
         late = FakeClock(time.time() + 3600 + 61)
-        guard = AttestationGuard(
+        guard = AttestationGuard(amount_format="decimal",
             secret_key=SECRET, consumed_registry=InMemoryConsumedAttestationRegistry(clock=late),
         )
         token = self.sign(guard)
@@ -930,7 +941,7 @@ class TestConsumeOnceAcrossGuards:
     def test_full_registry_refuses_the_token(self):
         registry = InMemoryConsumedAttestationRegistry(max_entries=1)
         registry.consume("someone-else", int(time.time()) + 3600)
-        guard = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=registry)
         token = self.sign(guard)
         result = self.check(guard, token)
         assert result.verified is False
@@ -945,7 +956,7 @@ class TestConsumeOnceAcrossGuards:
             def is_consumed(self, attestation_id):
                 raise ConnectionError("store unreachable")
 
-        guard = AttestationGuard(secret_key=SECRET, consumed_registry=Down())
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=Down())
         token = self.sign(guard)
         for consume in (True, False):
             result = self.check(guard, token, consume=consume)
@@ -961,7 +972,7 @@ class TestConsumeOnceAcrossGuards:
             def is_consumed(self, attestation_id):
                 return False
 
-        guard = AttestationGuard(secret_key=SECRET, consumed_registry=Loose())
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=Loose())
         assert self.check(guard, self.sign(guard)).verified is False
 
     @pytest.mark.parametrize("answer", [0, "", None, [], "no"], ids=["0", "empty", "None", "list", "str"])
@@ -973,17 +984,17 @@ class TestConsumeOnceAcrossGuards:
             def is_consumed(self, attestation_id):
                 return answer
 
-        guard = AttestationGuard(secret_key=SECRET, consumed_registry=Loose())
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=Loose())
         assert self.check(guard, self.sign(guard), consume=False).verified is False
 
     @pytest.mark.parametrize("registry", [object(), set(), "redis://", type("Half", (), {"consume": lambda *a: True})()])
     def test_registry_without_the_two_methods_is_rejected(self, registry):
         with pytest.raises(TypeError):
-            AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+            AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=registry)
 
     @pytest.mark.parametrize("jti", [5, ["a"], {"a": 1}, "", True], ids=["int", "list", "object", "empty", "bool"])
     def test_token_with_a_non_string_jti_is_refused(self, jti):
-        guard = AttestationGuard(secret_key=SECRET)
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
         token = jwt.encode(forged_payload(jti=jti), SECRET, algorithm="HS256")
         result = guard.verify_attestation(
             token, expected_transaction_attempt_id="attempt-1", expected_request_nonce="nonce-1",
@@ -992,7 +1003,7 @@ class TestConsumeOnceAcrossGuards:
 
     def test_concurrent_verifications_of_one_token_get_one_success(self):
         registry = InMemoryConsumedAttestationRegistry()
-        guards = [AttestationGuard(secret_key=SECRET, consumed_registry=registry) for _ in range(4)]
+        guards = [AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=registry) for _ in range(4)]
         token = self.sign(guards[0])
         results = run_together(32, lambda: [self.check(g, token).verified for g in guards])
         flat = [v for row in results for v in row]
@@ -1000,7 +1011,7 @@ class TestConsumeOnceAcrossGuards:
 
     def test_refused_token_does_not_take_a_slot(self):
         registry = InMemoryConsumedAttestationRegistry(max_entries=1)
-        guard = AttestationGuard(secret_key=SECRET, consumed_registry=registry)
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=registry)
         token = self.sign(guard)
         wrong = guard.verify_attestation(
             token, expected_transaction_attempt_id="attempt-other", expected_request_nonce="nonce-1",

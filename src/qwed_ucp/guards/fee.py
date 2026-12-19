@@ -21,8 +21,9 @@ from qwed_ucp.guards._money import (
     ratio_percent,
     resolve_minor_units,
     round_money,
+    show,
 )
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 
 @dataclass
@@ -38,6 +39,7 @@ class FeeGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 class FeeGuard:
@@ -265,7 +267,7 @@ class FeeGuard:
             return FeeGuardResult(
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
-                error=f"Unknown currency code: {checkout.get('currency')!r}",
+                error=f"Unknown currency code: {show(checkout.get('currency'))}",
                 details={"currency": checkout.get("currency")}
             )
         totals = checkout.get("totals", [])

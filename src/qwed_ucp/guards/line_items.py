@@ -7,19 +7,26 @@ Validates that:
 """
 
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, DecimalException
 from typing import Any, NamedTuple
 
+from qwed_ucp.context import ReadingContext, make_context
+from qwed_ucp.guards import _ucp
 from qwed_ucp.guards._money import (
     DEFAULT_MINOR_UNITS,
+    MAX_SAFE_INTEGER,
+    as_float,
     exact_mul,
     exact_sum,
     fits_minor_units,
+    minor_decimal,
     minor_units_for,
     round_money,
+    show,
+    show_text,
     to_amount,
 )
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 
 @dataclass
@@ -33,6 +40,7 @@ class LineItemsGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 class _Line(NamedTuple):
@@ -60,8 +68,28 @@ class LineItemsGuard:
     subtotal must fit the minor units and equal the sum of the rounded lines
     exactly; it is never rounded before the comparison. A line with no price
     makes the result UNVERIFIABLE, and a subtotal given twice is refused.
+
+    That is the decimal format (``amount_format="decimal"``). In the minor
+    format (the default) amounts are integer minor units, as UCP defines
+    them (see ``qwed_ucp.guards._ucp``): a line is ``item.price`` ×
+    ``quantity`` × 10^-``item.quantity_unit.scale``, rounded once with the
+    context's rounding mode; a line's own ``totals`` must agree with it; and
+    exactly one checkout ``subtotal`` must equal the sum of the lines. An
+    empty ``line_items`` list adds up to 0.
     """
-    
+
+    def __init__(
+        self,
+        context: ReadingContext | None = None,
+        *,
+        amount_format: str | None = None,
+        spec_version: str | None = None,
+        rounding_mode: str | None = None,
+    ):
+        """Args: as for ``MoneyGuard``."""
+        self.context = make_context(
+            context, amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
+
     def verify(self, checkout: dict[str, Any]) -> LineItemsGuardResult:
         """
         Verify line items are mathematically consistent.
@@ -72,6 +100,51 @@ class LineItemsGuard:
         Returns:
             LineItemsGuardResult with verification status
         """
+        result = self._verify(checkout)
+        result.details["context"] = self.context.as_dict()
+        return result
+
+    def _verify(self, checkout: object) -> LineItemsGuardResult:
+        if not isinstance(checkout, dict):
+            return LineItemsGuardResult(verified=False, error="Checkout must be a JSON object")
+        version = _ucp.version_finding(checkout, self.context)
+        if version is not None:
+            return LineItemsGuardResult(verified=False, status=version.status, error=version.message)
+        if self.context.minor:
+            return self._verify_minor(checkout)
+        try:
+            return self._verify_decimal(checkout)
+        except DecimalException:
+            # The decimal format's amounts have no bound, and the exact
+            # arithmetic refuses to round past 1000 digits.
+            return LineItemsGuardResult(verified=False, error="An amount has too many digits to add up exactly")
+
+    def _verify_minor(self, checkout: dict[str, Any]) -> LineItemsGuardResult:
+        if checkout.get("line_items") is None:
+            return LineItemsGuardResult(verified=True, details={"message": "No line items to verify", "count": 0})
+        check = _ucp.check_lines(checkout, self.context)
+        details = {"item_count": len(checkout["line_items"]) if isinstance(checkout["line_items"], list) else 0,
+                   "calculated_subtotal": check.calculated_subtotal, "items": check.items}
+        # Minor units need no currency to add up, so a contradiction is
+        # FAILED whatever the currency; an unknown one leaves the rest unproven.
+        if check.errors:
+            return LineItemsGuardResult(verified=False, error="; ".join(check.errors),
+                                        details={**details, "errors": check.errors})
+        currency = checkout.get("currency")
+        if currency is None or minor_units_for(currency) is None:
+            return LineItemsGuardResult(
+                verified=False,
+                status=TrustStatus.UNVERIFIABLE,
+                error=f"Unknown currency code: {show(currency)}",
+                details={**details, "currency": currency},
+            )
+        if check.unproven:
+            return LineItemsGuardResult(verified=False, status=TrustStatus.UNVERIFIABLE,
+                                        error="; ".join(check.unproven), details={**details, "errors": check.unproven})
+        return LineItemsGuardResult(verified=True, details=details)
+
+    def _verify_decimal(self, checkout: dict[str, Any]) -> LineItemsGuardResult:
+        """The decimal format qwed-ucp read before 0.7.0."""
         line_items = checkout.get("line_items", [])
         
         if not line_items:
@@ -93,7 +166,7 @@ class LineItemsGuard:
             return LineItemsGuardResult(
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
-                error=f"Unknown currency code: {currency!r}",
+                error=f"Unknown currency code: {show(currency)}",
                 details={"currency": currency}
             )
         
@@ -147,7 +220,7 @@ class LineItemsGuard:
         )
 
     def _check_line(self, index: int, item: object, units: int) -> _Line:
-        """One line: price ? quantity rounded half up, against its stated total."""
+        """One line: price × quantity, rounded, against its stated total."""
         if not isinstance(item, dict):
             return _Line(errors=(f"Item {index}: not an object",))
         item_id = item.get("id", f"item-{index}")
@@ -161,20 +234,25 @@ class LineItemsGuard:
         if quantity is None:
             quantity = 1  # Default to 1 if not specified
         elif type(quantity) is not int or quantity < 1:
-            return _Line(errors=(f"Item {item_id}: quantity must be positive integer, got {quantity}",))
+            return _Line(errors=(f"Item {show_text(item_id)}: quantity must be positive integer, "
+                                 f"got {show_text(quantity)}",))
 
         # A line with no price cannot be added into the subtotal.
         if price is None:
-            return _Line(unproven=f"Item {item_id}: no price, so the subtotal cannot be checked")
+            return _Line(unproven=f"Item {show_text(item_id)}: no price, so the subtotal cannot be checked")
 
         price_decimal = to_amount(price)
         if price_decimal is None:
-            return _Line(errors=(f"Item {item_id}: invalid price format ({price})",))
+            return _Line(errors=(f"Item {show_text(item_id)}: invalid price format ({show_text(price)})",))
         if price_decimal < 0:
-            return _Line(errors=(f"Item {item_id}: price cannot be negative ({price})",))
+            return _Line(errors=(f"Item {show_text(item_id)}: price cannot be negative ({show_text(price)})",))
 
-        exact_total = exact_mul(price_decimal, Decimal(quantity))
-        line_total = round_money(exact_total, units)
+        try:
+            exact_total = exact_mul(price_decimal, Decimal(quantity))
+            line_total = round_money(exact_total, units, self.context.rounding_mode)
+        except DecimalException:
+            # Past the exact context's precision: the line cannot be priced.
+            return _Line(errors=(f"Item {show_text(item_id)}: price × quantity is too large to compute",))
         detail = {
             "id": item_id,
             "price": float(price_decimal),
@@ -190,11 +268,11 @@ class LineItemsGuard:
         if provided_total is not None:
             provided_decimal = to_amount(provided_total)
             if provided_decimal is None:
-                errors.append(f"Item {item_id}: invalid line_total format ({provided_total})")
+                errors.append(f"Item {show_text(item_id)}: invalid line_total format ({show_text(provided_total)})")
             elif provided_decimal not in (line_total, exact_total):
                 errors.append(
-                    f"Item {item_id}: {price} ? {quantity} = {line_total}, "
-                    f"but line_total shows {provided_total}"
+                    f"Item {show_text(item_id)}: {show_text(price)} ? {quantity} = {line_total}, "
+                    f"but line_total shows {show_text(provided_total)}"
                 )
         return _Line(total=line_total, detail=detail, errors=tuple(errors))
 
@@ -220,7 +298,7 @@ class LineItemsGuard:
         stated = subtotal_entries[0].get("amount")
         provided_subtotal = to_amount(stated)
         if provided_subtotal is None:
-            return [f"Subtotal is not a finite number: {stated!r}"]
+            return [f"Subtotal is not a finite number: {show(stated)}"]
         if not fits_minor_units(provided_subtotal, units):
             return [f"Subtotal {stated} has more decimal places than the currency allows ({units})"]
         if calculated_subtotal != provided_subtotal:
@@ -241,45 +319,71 @@ class LineItemsGuard:
         Verify a single line item calculation.
         
         Args:
-            price: Unit price
+            price: Unit price, in the guard's amount format (minor units by
+                default)
             quantity: Number of items
             expected_total: Expected line total: price × quantity, either
-                exact or rounded half up to the currency's minor units
-            currency: ISO 4217 code (2 decimal places when omitted)
+                exact or rounded with the context's rounding mode to a whole
+                minor unit (in the decimal format, to the currency's minor
+                units)
+            currency: ISO 4217 code (2 decimal places when omitted, in the
+                decimal format)
             
         Returns:
             LineItemsGuardResult
         """
+        result = self._verify_item(price, quantity, expected_total, currency)
+        result.details["context"] = self.context.as_dict()
+        return result
+
+    def _verify_item(self, price: Decimal, quantity: int, expected_total: Decimal,
+                     currency: str | None) -> LineItemsGuardResult:
+        if self.context.minor:
+            for name, value, least in (("price", price, 0), ("quantity", quantity, 1),
+                                       ("expected_total", expected_total, 0)):
+                number = minor_decimal(value)
+                if number is None or number < least:
+                    return LineItemsGuardResult(
+                        verified=False,
+                        error=f"{name} {show(value)} is not an integer from {least} to {MAX_SAFE_INTEGER}",
+                        details={name: show(value)},
+                    )
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
+        if units is not None and self.context.minor:
+            units = 0
         if units is None:
             return LineItemsGuardResult(
                 verified=False,
                 status=TrustStatus.UNVERIFIABLE,
-                error=f"Unknown currency code: {currency!r}",
+                error=f"Unknown currency code: {show(currency)}",
                 details={"currency": currency}
             )
-        exact = exact_mul(price, Decimal(quantity))
-        calculated = round_money(exact, units)
+        try:
+            exact = exact_mul(price, Decimal(quantity))
+            calculated = round_money(exact, units, self.context.rounding_mode)
+        except (DecimalException, TypeError, ValueError):
+            return LineItemsGuardResult(verified=False, error="price × quantity cannot be computed exactly",
+                                        details={"price": show(price), "quantity": show(quantity)})
         expected = expected_total
         
         if expected in (calculated, exact):
             return LineItemsGuardResult(
                 verified=True,
                 details={
-                    "price": float(price),
+                    "price": as_float(price),
                     "quantity": quantity,
-                    "calculated": float(calculated)
+                    "calculated": as_float(calculated)
                 }
             )
         else:
             return LineItemsGuardResult(
                 verified=False,
-                error=f"{price} × {quantity} = {calculated}, not {expected}",
+                error=f"{show_text(price)} × {show_text(quantity)} = {show_text(calculated)}, not {show_text(expected)}",
                 details={
-                    "price": float(price),
+                    "price": as_float(price),
                     "quantity": quantity,
-                    "calculated": float(calculated),
-                    "expected": float(expected),
-                    "difference": float(calculated - expected)
+                    "calculated": as_float(calculated),
+                    "expected": as_float(expected),
+                    "difference": as_float(calculated - expected)
                 }
             )

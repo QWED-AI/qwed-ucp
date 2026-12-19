@@ -13,6 +13,7 @@ import pytest
 from qwed_ucp.core import UCPVerifier
 from qwed_ucp.guards.money import MoneyGuard
 from qwed_ucp.guards.state import StateGuard
+from qwed_ucp.types import TrustStatus
 
 # =============================================================================
 # UCP Flower Shop Test Data (from ucp-samples/rest/python/test_data/flower_shop)
@@ -142,7 +143,7 @@ class TestFlowerShopHappyPath:
         # Customer buys 1 bouquet of roses ($35)
         checkout = create_checkout([("bouquet_roses", 1)])
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         
         assert result.verified is True
@@ -156,7 +157,7 @@ class TestFlowerShopHappyPath:
             ("pot_ceramic", 2),
         ])
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         
         assert result.verified is True
@@ -169,7 +170,7 @@ class TestFlowerShopHappyPath:
             discount="10OFF"
         )
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         
         assert result.verified is True
@@ -181,7 +182,7 @@ class TestFlowerShopHappyPath:
             discount="WELCOME20"  # 20% off = $9 discount
         )
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         
         assert result.verified is True
@@ -193,7 +194,7 @@ class TestFlowerShopHappyPath:
             discount="FIXED500"  # $5 off
         )
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         
         assert result.verified is True
@@ -205,7 +206,7 @@ class TestFlowerShopHappyPath:
             shipping="exp-ship-us"  # $15 express
         )
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         
         assert result.verified is True
@@ -217,7 +218,7 @@ class TestFlowerShopHappyPath:
             shipping="exp-ship-intl"  # $25 international
         )
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         
         assert result.verified is True
@@ -237,7 +238,7 @@ class TestFlowerShopErrors:
         # Corrupt the subtotal
         checkout["totals"][0]["amount"] = 40.00  # Should be 35.00
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         
         # Should fail because math doesn't add up
@@ -257,7 +258,7 @@ class TestFlowerShopErrors:
             "line_items": [{"id": "item-1"}],
         }
         
-        guard = MoneyGuard()
+        guard = MoneyGuard(amount_format="decimal")
         result = guard.verify(checkout)
         
         assert result.verified is False
@@ -284,7 +285,7 @@ class TestFlowerShopErrors:
             "line_items": [{"id": "item-1"}],
         }
         
-        guard = MoneyGuard()
+        guard = MoneyGuard(amount_format="decimal")
         result = guard.verify(checkout)
         
         assert result.verified is False
@@ -298,7 +299,7 @@ class TestFlowerShopErrors:
         )
         # No order object added
         
-        guard = StateGuard()
+        guard = StateGuard(amount_format="decimal")
         result = guard.verify(checkout)
         
         assert result.verified is False
@@ -317,7 +318,7 @@ class TestFullVerificationChain:
         # Step 1: Create checkout with roses
         checkout = create_checkout([("bouquet_roses", 1)])
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         assert result.verified is True
         
@@ -350,7 +351,7 @@ class TestFullVerificationChain:
             shipping="exp-ship-us"  # $15
         )
         
-        verifier = UCPVerifier()
+        verifier = UCPVerifier(amount_format="decimal")
         result = verifier.verify_checkout(checkout)
         
         # This checkout should be safe to process
@@ -369,7 +370,7 @@ class TestVerifierFailClosedModes:
         """Invalid state must still block verified=True in compatibility mode."""
         checkout = create_checkout([("bouquet_roses", 1)], status="completed")
 
-        verifier = UCPVerifier(strict_mode=False)
+        verifier = UCPVerifier(amount_format="decimal", strict_mode=False)
         result = verifier.verify_checkout(checkout)
 
         assert result.verified is False
@@ -381,7 +382,7 @@ class TestVerifierFailClosedModes:
         checkout = create_checkout([("bouquet_roses", 1)])
         del checkout["currency"]
 
-        verifier = UCPVerifier(strict_mode=False)
+        verifier = UCPVerifier(amount_format="decimal", strict_mode=False)
         result = verifier.verify_checkout(checkout)
 
         assert result.verified is False
@@ -399,11 +400,95 @@ class TestVerifierFailClosedModes:
             "tax_rate": 0.0825,
         }
 
-        verifier = UCPVerifier(strict_mode=False)
+        verifier = UCPVerifier(amount_format="decimal", strict_mode=False)
         result = verifier.verify_totals_only(checkout)
 
         assert result.guard_name == "Money Guard"
         assert result.verified is True
+
+
+# =============================================================================
+# The same scenarios in the default (minor) format
+# =============================================================================
+
+def to_ucp(checkout: dict) -> dict:
+    """create_checkout's checkout as UCP 2026-08-25 writes it: integer minor
+    units, the discount negative (and left out when there is none, since a
+    discount entry of 0 is not negative), discounts.applied as positive
+    magnitudes."""
+    def cents(amount):
+        return int((Decimal(str(amount)) * 100).to_integral_exact())
+
+    ucp = {**checkout, "ucp": {"version": "2026-08-25"}}
+    ucp["totals"] = [{"type": t["type"], "amount": -cents(t["amount"]) if t["type"] == "discount" else cents(t["amount"])}
+                     for t in checkout["totals"] if not (t["type"] == "discount" and t["amount"] == 0)]
+    ucp["line_items"] = [{**line, "item": {**line["item"], "price": cents(line["item"]["price"])}}
+                         for line in checkout["line_items"]]
+    ucp["shipping"] = [{**s, "amount": cents(s["amount"])} for s in checkout["shipping"]]
+    if "discounts" in checkout:
+        ucp["discounts"] = {**checkout["discounts"], "applied": [
+            {**a, "amount": cents(a["amount"])} for a in checkout["discounts"]["applied"]]}
+    return ucp
+
+
+SCENARIOS = {
+    "single item": ([("bouquet_roses", 1)], {}),
+    "multi item": ([("bouquet_roses", 1), ("pot_ceramic", 2)], {}),
+    "10 percent discount": ([("bouquet_roses", 1), ("pot_ceramic", 2)], {"discount": "10OFF"}),
+    "20 percent discount": ([("orchid_white", 1)], {"discount": "WELCOME20"}),
+    "fixed discount": ([("gardenias", 2)], {"discount": "FIXED500"}),
+    "express shipping": ([("bouquet_sunflowers", 1)], {"shipping": "exp-ship-us"}),
+    "international shipping": ([("bouquet_tulips", 2)], {"shipping": "exp-ship-intl"}),
+    "before payment": ([("orchid_white", 1), ("gardenias", 2)], {"discount": "WELCOME20", "shipping": "exp-ship-us"}),
+}
+
+
+class TestFlowerShopMinor:
+    """The flower shop in minor units, read with the default verifier."""
+
+    @pytest.mark.parametrize("name", SCENARIOS)
+    def test_happy_path(self, name):
+        items, options = SCENARIOS[name]
+        result = UCPVerifier().verify_checkout(to_ucp(create_checkout(items, **options)))
+        assert result.verified is True, [g.error for g in result.guards if not g.verified]
+        assert [g.guard_name for g in result.guards] == [
+            "Money Guard", "State Guard", "Structure Guard", "Line Items Guard"]
+
+    @pytest.mark.parametrize("name", SCENARIOS)
+    def test_the_decimal_spelling_is_not_read_as_minor_units(self, name):
+        items, options = SCENARIOS[name]
+        assert UCPVerifier().verify_checkout(create_checkout(items, **options)).verified is False
+
+    def test_wrong_subtotal(self):
+        checkout = to_ucp(create_checkout([("bouquet_roses", 1)]))
+        checkout["totals"][0]["amount"] = 4000
+        assert UCPVerifier().verify_checkout(checkout).verified is False
+
+    def test_wrong_tax(self):
+        checkout = to_ucp(create_checkout([("bouquet_roses", 1)]))
+        tax = next(t for t in checkout["totals"] if t["type"] == "tax")
+        total = next(t for t in checkout["totals"] if t["type"] == "total")
+        tax["amount"] += 1
+        total["amount"] += 1
+        result = MoneyGuard().verify(checkout)
+        assert result.status == TrustStatus.FAILED
+
+    def test_a_positive_discount_is_refused(self):
+        checkout = to_ucp(create_checkout([("bouquet_roses", 1), ("pot_ceramic", 2)], discount="10OFF"))
+        discount = next(t for t in checkout["totals"] if t["type"] == "discount")
+        discount["amount"] = -discount["amount"]
+        assert UCPVerifier().verify_checkout(checkout).verified is False
+
+    def test_completed_without_order(self):
+        checkout = to_ucp(create_checkout([("bouquet_roses", 1)], status="completed"))
+        result = StateGuard().verify(checkout)
+        assert result.verified is False
+        assert "order" in result.error.lower()
+
+    def test_tax_rate(self):
+        guard = MoneyGuard()
+        assert guard.verify_tax_rate(Decimal(10000), Decimal(825), TAX_RATE).verified is True
+        assert guard.verify_tax_rate(Decimal(10000), Decimal(1000), TAX_RATE).verified is False
 
 
 if __name__ == "__main__":

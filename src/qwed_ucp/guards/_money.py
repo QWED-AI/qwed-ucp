@@ -16,8 +16,20 @@ Rules:
   be made in it.
 """
 
+import math
 from collections.abc import Iterable, Mapping
-from decimal import ROUND_HALF_UP, Context, Decimal, DivisionByZero, Inexact, InvalidOperation, Overflow
+from decimal import (
+    ROUND_DOWN,
+    ROUND_HALF_EVEN,
+    ROUND_HALF_UP,
+    ROUND_UP,
+    Context,
+    Decimal,
+    DivisionByZero,
+    Inexact,
+    InvalidOperation,
+    Overflow,
+)
 from types import MappingProxyType
 
 # ISO 4217 List One, published 2026-09-17 (SIX Financial Information, the ISO
@@ -118,6 +130,11 @@ def exact_mul(*factors: Decimal) -> Decimal:
     return product
 
 
+def exact_scaled(value: int, scale: int) -> Decimal:
+    """value × 10^-scale, exactly, whatever the caller's decimal context."""
+    return _EXACT.scaleb(Decimal(value), -scale)
+
+
 def percent_of(amount: Decimal, percentage: Decimal) -> Decimal:
     """amount × percentage / 100, exactly."""
     return _EXACT.divide(_EXACT.multiply(amount, percentage), Decimal(100))
@@ -209,6 +226,26 @@ def to_amount(value: object) -> Decimal | None:
     return amount
 
 
+# The most digits, and the largest exponent either way, a rate may have.
+_RATE_BOUND = 64
+
+
+def parse_rate(value: object) -> Decimal | None:
+    """A rate as a fraction from 0 to 1 (0.0825 is 8.25%), or None.
+
+    No real rate needs more than 64 digits or an exponent beyond ±64 (the
+    bounds the Express middleware reads amounts within); a longer one is
+    refused rather than worked through.
+    """
+    rate = to_amount(value)
+    if rate is None or rate < 0 or rate > 1:
+        return None
+    _, digits, exponent = rate.as_tuple()
+    if len(digits) > _RATE_BOUND or not -_RATE_BOUND <= exponent <= _RATE_BOUND:
+        return None
+    return rate
+
+
 def decimal_places(amount: Decimal) -> int:
     """Return how many decimal places an amount needs (trailing zeros ignored).
 
@@ -230,10 +267,90 @@ def fits_minor_units(amount: Decimal, units: int) -> bool:
     return amount.is_finite() and decimal_places(amount) <= units
 
 
-def round_money(amount: Decimal, units: int) -> Decimal:
-    """Round half up (away from zero on a tie) to the given minor units."""
-    return amount.quantize(Decimal(1).scaleb(-units), context=_CONTEXT)
+ROUNDING = MappingProxyType({
+    "half_up": ROUND_HALF_UP,
+    "half_even": ROUND_HALF_EVEN,
+    "down": ROUND_DOWN,
+    "up": ROUND_UP,
+})
 
+# The largest integer UCP allows on the wire, 2^53 - 1 (Overview,
+# "Integer range and ingestion"): every JSON implementation reads integers up
+# to it exactly.
+MAX_SAFE_INTEGER = 2**53 - 1
+
+
+def round_money(amount: Decimal, units: int, mode: str = "half_up") -> Decimal:
+    """Round to the given minor units: half up (away from zero on a tie) by
+    default, or by one of the other ``ROUNDING`` modes."""
+    return amount.quantize(Decimal(1).scaleb(-units), rounding=ROUNDING[mode], context=_CONTEXT)
+
+
+def to_minor(value: object) -> int | None:
+    """Read a UCP amount: an integer within ±(2^53 - 1), or None.
+
+    A JSON integer, or a float with an integral value (100.0 is 100; -0.0 is
+    0), since JavaScript reads both alike. A bool, a string, a fraction, NaN,
+    infinity and anything out of range are refused.
+    """
+    if type(value) is int:
+        number = value
+    elif type(value) is float and math.isfinite(value) and value.is_integer():
+        number = int(value)
+    else:
+        return None
+    return number if -MAX_SAFE_INTEGER <= number <= MAX_SAFE_INTEGER else None
+
+
+
+def show(value: object, limit: int = 60) -> str:
+    """A caller's value in a message, cut short.
+
+    repr() refuses an int of more than 4300 digits (and a container holding
+    one) with ValueError; such a value is named, not shown, so a guard
+    reports it instead of raising.
+    """
+    try:
+        text = repr(value)
+    except ValueError:
+        text = f"<{type(value).__name__} too large to show>"
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def as_float(value: object) -> float | str:
+    """float(value) for a result's details, or its text when no float holds it."""
+    try:
+        result = float(value)
+    except (OverflowError, ValueError, TypeError):
+        return show_text(value)
+    return result if math.isfinite(result) else show_text(value)
+
+
+def show_text(value: object) -> str:
+    """str(value) for a message, or a name for an int too large to write."""
+    try:
+        return str(value)
+    except ValueError:
+        return f"<{type(value).__name__} too large to show>"
+
+
+def minor_decimal(value: object) -> int | None:
+    """A minor-unit amount passed to a guard helper as an int or a Decimal:
+    an integer within ?(2^53 - 1), or None (a bool, a fraction, NaN,
+    infinity, anything out of range)."""
+    if type(value) is int:
+        number = value
+    elif not isinstance(value, Decimal) or not value.is_finite():
+        return None
+    elif value.is_zero():
+        # Any exponent: 0E+21 is zero, though its adjusted exponent is 21.
+        number = 0
+    elif value.adjusted() <= 20 and value == value.to_integral_value():
+        # The exponent bound keeps 1E+999999 from being expanded.
+        number = int(value)
+    else:
+        return None
+    return number if -MAX_SAFE_INTEGER <= number <= MAX_SAFE_INTEGER else None
 
 
 def resolve_minor_units(currency: object) -> int:

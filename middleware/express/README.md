@@ -33,18 +33,65 @@ app.post('/checkout-sessions', (req, res) => {
 app.listen(8182);
 ```
 
+## Amounts (v0.7.0)
+
+Since 0.7.0 a checkout is read as the
+[UCP checkout specification](https://ucp.dev/latest/specification/shopping/checkout/)
+(2026-08-25) defines it: every amount is a signed integer in the currency's
+minor units (`5000` is $50.00), worked with as a `BigInt`. The options come
+from your configuration, never from the checkout:
+
+```javascript
+app.use(createQWEDUCPMiddleware({
+  amountFormat: 'minor',      // default; 'decimal' reads the format before 0.7.0 (deprecated)
+  specVersion: '2026-08-25',  // default; or '2026-04-08'
+  roundingMode: 'half_up',    // default; or 'half_even', 'down', 'up'
+}));
+```
+
+An unknown value throws a `TypeError`.
+
+The checkout's `ucp.version`:
+
+- minor format: absent, it is read as `specVersion`. A well-formed version
+  that is not `specVersion`, or not supported, is `UNVERIFIABLE`; a malformed
+  one (`2026-1-23`, a number, `ucp` that is not an object) is `FAILED`.
+  `null` counts as absent, for `ucp` and for `ucp.version`.
+- decimal format: only for checkouts that declare no `ucp.version`. One that
+  declares any version, even `specVersion`, is `UNVERIFIABLE`, because a UCP
+  checkout's amounts are minor units. Every `verifyCheckoutLocally` result carries
+the `context` it was read in. The rules are the Python package's: see its
+README, "Amounts, spec version and rounding".
+
+In the minor format:
+
+- exactly one `subtotal` and one `total`; other types may repeat;
+- `discount` and `items_discount` are negative, `subtotal`, `fulfillment`,
+  `tax`, `fee` and `total` are not; a wrong sign is refused, never repaired;
+- a business-defined type needs `display_text`, and is `UNVERIFIABLE`;
+- every entry other than `total` adds up to `total`;
+- every amount is an integer within ±(2^53 − 1);
+- a line is `item.price × quantity × 10^-scale`, rounded once; in a line's
+  own `totals` only `subtotal`, `items_discount` and `total` can be checked.
+  Any other well-formed entry is `UNVERIFIABLE`. A malformed one is `FAILED`:
+  a wrong sign, or a business-defined type without `display_text`.
+
+The rest of this page describes the decimal format
+(`amountFormat: 'decimal'`) where it differs.
+
 ## What It Verifies
 
 | Guard | Verification |
 |-------|-------------|
 | **Currency** | Valid ISO 4217 codes (USD, EUR, JPY, etc.) |
-| **Money** | `total = subtotal - discount + fulfillment + tax + fee`, exactly, with each component worked out again from its basis |
-| **State** | Valid checkout state transitions |
+| **Money** | Every entry but `total` adds up to `total` (decimal format: `total = subtotal - discount + fulfillment + tax + fee`), exactly, with each component worked out again from its basis |
+| **State** | A UCP checkout status, and what it needs: `requires_escalation` a non-empty `continue_url`; `ready_for_complete`, `complete_in_progress` and `completed` non-empty `line_items`; `completed` an `order`; `complete_in_progress` no `order` at all |
 | **Line Items** | `price × quantity = line_total`, and the lines add up to the subtotal exactly |
 
-## What the Money guard refuses
+## What the Money guard refuses (decimal format)
 
-A checked request must carry its totals. The Money guard refuses:
+A checked request must carry its totals. In the decimal format the Money
+guard refuses:
 
 - a body with no `totals`, or without a `subtotal` or a `total` entry;
 - an amount that is not a finite number or plain decimal text (no spaces,
@@ -70,11 +117,14 @@ the guard can check is `UNVERIFIABLE`. Both are refused.
 | `tax` | `tax_rate` × the tax base, and/or `tax_lines` / `tax_breakdown`: `[{ rate, amount }]`, each at its rate, adding up to the tax |
 | tax base | `tax_basis`: exactly `"subtotal"`, `"subtotal_after_discount"` or `"subtotal_after_discount_plus_fulfillment"`; may be left out only when discount, fulfillment and fee are all zero |
 | `discount` | `discount_rate` × subtotal, and/or `discounts.applied: [{ amount }]` adding up; never more than the subtotal |
+| `items_discount` (minor format) | the line items' own `items_discount` entries, and/or `discounts.applied` entries allocated to `$.line_items` |
 | `fee` | `fees: [{ amount }]` adding up |
 | `fulfillment` | `shipping: [{ amount }]` adding up |
 
-Rates are fractions from 0 to 1 (`0.0825` is 8.25%). Computed amounts round
-half up to the currency's minor units. `discount_code`, `fee_type`,
+Rates are fractions from 0 to 1 (`0.0825` is 8.25%). Computed amounts are
+rounded once with `roundingMode` (half up by default): to a whole minor unit,
+or in the decimal format to the currency's minor units. These bases are not
+part of UCP: they must come from your own systems, never from the agent. `discount_code`, `fee_type`,
 `shipping_address` and similar fields prove nothing on their own.
 
 ## Which requests are verified
@@ -129,17 +179,20 @@ app.use(createQWEDUCPMiddleware({ blockOnFailure: false, acknowledgeFailOpen: tr
 const { verifyCheckoutLocally } = require('qwed-ucp');
 
 const result = verifyCheckoutLocally({
+  ucp: { version: '2026-08-25' },
+  status: 'incomplete',
   currency: 'USD',
   tax_rate: 0.0825,
   totals: [
-    { type: 'subtotal', amount: 100.00 },
-    { type: 'tax', amount: 8.25 },
-    { type: 'total', amount: 108.25 }
+    { type: 'subtotal', amount: 10000 },
+    { type: 'tax', amount: 825 },
+    { type: 'total', amount: 10825 }
   ]
-});
+});                                            // or verifyCheckoutLocally(checkout, { amountFormat, ... })
 
 console.log(result.verified); // true
-console.log(result.status);   // 'VERIFIED'; 'FAILED' with tax 8.00, 'UNVERIFIABLE' without tax_rate
+console.log(result.status);   // 'VERIFIED'; 'FAILED' with tax 800, 'UNVERIFIABLE' without tax_rate
+console.log(result.context);  // { amount_format: 'minor', spec_version: '2026-08-25', rounding_mode: 'half_up', ... }
 ```
 
 ## Links

@@ -10,7 +10,7 @@ class TestSchemaGuardBasic:
     
     def test_valid_checkout(self):
         """Test valid checkout passes schema validation."""
-        guard = SchemaGuard()
+        guard = SchemaGuard(amount_format="decimal")
         
         checkout = {
             "currency": "USD",
@@ -29,7 +29,7 @@ class TestSchemaGuardBasic:
     
     def test_minimal_valid_checkout(self):
         """Test minimal valid checkout (just currency)."""
-        guard = SchemaGuard()
+        guard = SchemaGuard(amount_format="decimal")
         
         checkout = {"currency": "USD"}
         
@@ -42,7 +42,7 @@ class TestSchemaGuardRequired:
     
     def test_missing_currency(self):
         """Test missing required currency fails."""
-        guard = SchemaGuard()
+        guard = SchemaGuard(amount_format="decimal")
         
         checkout = {
             "status": "incomplete",
@@ -55,7 +55,7 @@ class TestSchemaGuardRequired:
     
     def test_invalid_currency_format(self):
         """Test invalid currency format fails."""
-        guard = SchemaGuard()
+        guard = SchemaGuard(amount_format="decimal")
         
         checkout = {
             "currency": "dollars"  # Should be 3-letter ISO code
@@ -70,7 +70,7 @@ class TestSchemaGuardTotals:
     
     def test_valid_totals_array(self):
         """Test valid totals array passes."""
-        guard = SchemaGuard()
+        guard = SchemaGuard(amount_format="decimal")
         
         checkout = {
             "currency": "USD",
@@ -86,7 +86,7 @@ class TestSchemaGuardTotals:
     
     def test_totals_missing_type(self):
         """Test totals item missing type fails."""
-        guard = SchemaGuard()
+        guard = SchemaGuard(amount_format="decimal")
         
         checkout = {
             "currency": "USD",
@@ -104,7 +104,7 @@ class TestSchemaGuardStatus:
     
     def test_valid_statuses(self):
         """Test all valid statuses pass."""
-        guard = SchemaGuard()
+        guard = SchemaGuard(amount_format="decimal")
         
         valid_statuses = ["incomplete", "ready_for_complete", "completed", "failed", "cancelled"]
         
@@ -115,7 +115,7 @@ class TestSchemaGuardStatus:
     
     def test_invalid_status(self):
         """Test invalid status fails."""
-        guard = SchemaGuard()
+        guard = SchemaGuard(amount_format="decimal")
         
         checkout = {"currency": "USD", "status": "processing"}
         

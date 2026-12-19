@@ -213,38 +213,38 @@ class TestCurrencyGuard:
 
 class TestCoreMinorUnits:
     def test_kwd_total_three_fils_high_is_refused(self):
-        assert UCPVerifier().verify_checkout(checkout("KWD", 12.341, 12.341, 12.344)).verified is False
+        assert UCPVerifier(amount_format="decimal").verify_checkout(checkout("KWD", 12.341, 12.341, 12.344)).verified is False
 
     def test_kwd_exact_total_verifies(self):
-        assert UCPVerifier().verify_checkout(checkout("KWD", 12.341, 12.341, 12.341)).verified is True
+        assert UCPVerifier(amount_format="decimal").verify_checkout(checkout("KWD", 12.341, 12.341, 12.341)).verified is True
 
     @pytest.mark.parametrize("total", ["12.342", "12.340", "12.3405"])
     def test_kwd_total_one_fils_off_or_finer_is_refused(self, total):
-        assert UCPVerifier().verify_checkout(checkout("KWD", 12.341, 12.341, total)).verified is False
+        assert UCPVerifier(amount_format="decimal").verify_checkout(checkout("KWD", 12.341, 12.341, total)).verified is False
 
     @pytest.mark.parametrize("code", ["kwd", "Kwd"])
     def test_case_of_the_code_does_not_change_the_precision(self, code):
-        assert MoneyGuard().verify(checkout(code, 1, "12.341", "12.344")).verified is False
+        assert MoneyGuard(amount_format="decimal").verify(checkout(code, 1, "12.341", "12.344")).verified is False
 
     def test_jpy_fraction_is_refused(self):
-        assert MoneyGuard().verify(checkout("JPY", 1000, "1000.4", "1000.4")).verified is False
-        assert MoneyGuard().verify(checkout("JPY", 1000, 1000, 1000)).verified is True
+        assert MoneyGuard(amount_format="decimal").verify(checkout("JPY", 1000, "1000.4", "1000.4")).verified is False
+        assert MoneyGuard(amount_format="decimal").verify(checkout("JPY", 1000, 1000, 1000)).verified is True
 
     @pytest.mark.parametrize("code", ["XYZ", "XAU", "КWD"])
     def test_unknown_currency_is_unverifiable_on_the_core_path(self, code):
-        result = MoneyGuard().verify(checkout(code, 1, "1", "1"))
+        result = MoneyGuard(amount_format="decimal").verify(checkout(code, 1, "1", "1"))
         assert result.status == TrustStatus.UNVERIFIABLE
-        assert UCPVerifier().verify_checkout(checkout(code, 1, "1", "1")).verified is False
+        assert UCPVerifier(amount_format="decimal").verify_checkout(checkout(code, 1, "1", "1")).verified is False
 
     def test_missing_currency_checks_two_places(self):
-        guard = MoneyGuard()
+        guard = MoneyGuard(amount_format="decimal")
         assert guard.verify({"totals": [{"type": "subtotal", "amount": "1.00"},
                                         {"type": "total", "amount": "1.00"}]}).verified is True
         assert guard.verify({"totals": [{"type": "subtotal", "amount": "1.005"},
                                         {"type": "total", "amount": "1.01"}]}).verified is False
 
     def test_claimed_total_is_not_rounded(self):
-        result = MoneyGuard().verify(checkout("USD", 10, "10.00", "10.004"))
+        result = MoneyGuard(amount_format="decimal").verify(checkout("USD", 10, "10.00", "10.004"))
         assert result.verified is False
         assert result.details["too_precise"] == ["total"]
 
@@ -252,19 +252,19 @@ class TestCoreMinorUnits:
         co = checkout("USD", 10, "10.00", "10.00")
         co["totals"].insert(1, {"type": "tax", "amount": "0.004"})
         co["tax_rate"] = 0.0004
-        assert MoneyGuard().verify(co).verified is False
+        assert MoneyGuard(amount_format="decimal").verify(co).verified is False
 
     def test_small_kwd_component_still_needs_proof(self):
         co = checkout("KWD", 10, "10.000", "10.005")
         co["totals"].insert(1, {"type": "tax", "amount": "0.005"})
-        result = MoneyGuard().verify(co)
+        result = MoneyGuard(amount_format="decimal").verify(co)
         assert result.verified is False
         assert result.details["unproven_types"] == ["tax"]
         co["tax_rate"] = 0.0005
-        assert MoneyGuard().verify(co).verified is True
+        assert MoneyGuard(amount_format="decimal").verify(co).verified is True
 
     def test_tax_rate_rounds_to_the_currency(self):
-        guard = MoneyGuard()
+        guard = MoneyGuard(amount_format="decimal")
         # 10.005 * 0.0825 = 0.8254125
         assert guard.verify_tax_rate(D("10.005"), D("0.825"), D("0.0825"), currency="KWD").verified is True
         assert guard.verify_tax_rate(D("10.005"), D("0.83"), D("0.0825"), currency="KWD").verified is False
@@ -276,58 +276,58 @@ class TestOneCentOvercharge:
     CO = staticmethod(lambda: checkout("USD", 10.00, 10.005, 10.01))
 
     def test_core_refuses(self):
-        assert UCPVerifier().verify_checkout(self.CO()).verified is False
+        assert UCPVerifier(amount_format="decimal").verify_checkout(self.CO()).verified is False
 
     def test_line_items_refuse(self):
-        result = LineItemsGuard().verify(self.CO())
+        result = LineItemsGuard(amount_format="decimal").verify(self.CO())
         assert result.verified is False
         assert "more decimal places" in result.error
 
     def test_middleware_refuses(self):
-        result = QWEDUCPMiddleware(_app)._verify_checkout(self.CO())
+        result = QWEDUCPMiddleware(_app, amount_format="decimal")._verify_checkout(self.CO())
         assert result["verified"] is False
         assert result["guards_failed"] >= 3
 
     def test_middleware_refuses_on_a_fresh_instance_after_a_pass(self):
-        mw = QWEDUCPMiddleware(_app)
+        mw = QWEDUCPMiddleware(_app, amount_format="decimal")
         assert mw._verify_checkout(checkout("USD", 10.00, 10.00, 10.00))["verified"] is True
         assert mw._verify_checkout(self.CO())["verified"] is False
 
     def test_subtotal_equal_to_the_items_still_verifies(self):
-        assert LineItemsGuard().verify(checkout("USD", 10.00, "10.00", "10.00")).verified is True
+        assert LineItemsGuard(amount_format="decimal").verify(checkout("USD", 10.00, "10.00", "10.00")).verified is True
 
 
 class TestLineItems:
     def test_exact_line_total_is_accepted(self):
         co = {"currency": "USD", "line_items": [{"id": "a", "quantity": 1, "price": 0.125, "line_total": 0.125}]}
-        assert LineItemsGuard().verify(co).verified is True
+        assert LineItemsGuard(amount_format="decimal").verify(co).verified is True
 
     @pytest.mark.parametrize(("line_total", "ok"), [("0.13", True), ("0.125", True), ("0.12", False), ("0.1250", True)])
     def test_line_total_is_exact_or_rounded_half_up(self, line_total, ok):
         co = {"currency": "USD", "line_items": [{"id": "a", "quantity": 1, "price": "0.125", "line_total": line_total}]}
-        assert LineItemsGuard().verify(co).verified is ok
+        assert LineItemsGuard(amount_format="decimal").verify(co).verified is ok
 
     def test_subtotal_is_the_sum_of_rounded_lines(self):
         co = checkout("USD", "0.125", "0.13", "0.13")
-        assert LineItemsGuard().verify(co).verified is True
-        assert LineItemsGuard().verify(checkout("USD", "0.125", "0.12", "0.12")).verified is False
+        assert LineItemsGuard(amount_format="decimal").verify(co).verified is True
+        assert LineItemsGuard(amount_format="decimal").verify(checkout("USD", "0.125", "0.12", "0.12")).verified is False
 
     def test_kwd_lines_round_to_three_places(self):
-        assert LineItemsGuard().verify(checkout("KWD", "1.2345", "1.235", "1.235")).verified is True
-        assert LineItemsGuard().verify(checkout("KWD", "1.2345", "1.23", "1.23")).verified is False
+        assert LineItemsGuard(amount_format="decimal").verify(checkout("KWD", "1.2345", "1.235", "1.235")).verified is True
+        assert LineItemsGuard(amount_format="decimal").verify(checkout("KWD", "1.2345", "1.23", "1.23")).verified is False
 
     def test_jpy_lines_round_to_whole_yen(self):
-        assert LineItemsGuard().verify(checkout("JPY", "99.5", "100", "100")).verified is True
+        assert LineItemsGuard(amount_format="decimal").verify(checkout("JPY", "99.5", "100", "100")).verified is True
 
     def test_unknown_currency_is_unverifiable(self):
-        assert LineItemsGuard().verify(checkout("XYZ", 1, 1, 1)).status == TrustStatus.UNVERIFIABLE
+        assert LineItemsGuard(amount_format="decimal").verify(checkout("XYZ", 1, 1, 1)).status == TrustStatus.UNVERIFIABLE
 
     @pytest.mark.parametrize("price", ["NaN", "Infinity", "abc", True])
     def test_non_numeric_price_is_refused(self, price):
-        assert LineItemsGuard().verify(checkout("USD", price, 1, 1)).verified is False
+        assert LineItemsGuard(amount_format="decimal").verify(checkout("USD", price, 1, 1)).verified is False
 
     def test_verify_item(self):
-        guard = LineItemsGuard()
+        guard = LineItemsGuard(amount_format="decimal")
         assert guard.verify_item(D("0.125"), 1, D("0.125")).verified is True
         assert guard.verify_item(D("0.125"), 1, D("0.13")).verified is True
         assert guard.verify_item(D("0.125"), 1, D("0.12")).verified is False
@@ -408,8 +408,8 @@ class TestReviewFollowUps:
     def test_non_finite_amounts_never_fit(self, value):
         assert fits_minor_units(D(value), 2) is False
         co = checkout("USD", 1, value, value)
-        assert MoneyGuard().verify(co).verified is False
-        assert UCPVerifier().verify_checkout(co).verified is False
+        assert MoneyGuard(amount_format="decimal").verify(co).verified is False
+        assert UCPVerifier(amount_format="decimal").verify_checkout(co).verified is False
 
     def test_non_finite_full_refund_is_refused(self):
         assert RefundGuard().verify_full_refund(D("Infinity"), D("Infinity")).verified is False
@@ -419,12 +419,12 @@ class TestReviewFollowUps:
         with decimal.localcontext() as ctx:
             ctx.prec = prec
             ctx.rounding = decimal.ROUND_DOWN
-            assert MoneyGuard().verify(checkout("USD", 11.25, "11.25", "11.20")).verified is False
-            assert MoneyGuard().verify(checkout("USD", 11.25, "11.25", "11.25")).verified is True
-            assert LineItemsGuard().verify(checkout("USD", "11.25", "11.20", "11.20")).verified is False
-            assert LineItemsGuard().verify(checkout("USD", "11.25", "11.25", "11.25")).verified is True
-            assert LineItemsGuard().verify_item(D("11.25"), 1, D("11.20")).verified is False
-            guard = MoneyGuard()
+            assert MoneyGuard(amount_format="decimal").verify(checkout("USD", 11.25, "11.25", "11.20")).verified is False
+            assert MoneyGuard(amount_format="decimal").verify(checkout("USD", 11.25, "11.25", "11.25")).verified is True
+            assert LineItemsGuard(amount_format="decimal").verify(checkout("USD", "11.25", "11.20", "11.20")).verified is False
+            assert LineItemsGuard(amount_format="decimal").verify(checkout("USD", "11.25", "11.25", "11.25")).verified is True
+            assert LineItemsGuard(amount_format="decimal").verify_item(D("11.25"), 1, D("11.20")).verified is False
+            guard = MoneyGuard(amount_format="decimal")
             assert guard.verify_tax_rate(D("12.345"), D("1.234"), D("0.1"), currency="KWD").verified is False
             assert guard.verify_tax_rate(D("12.345"), D("1.235"), D("0.1"), currency="KWD").verified is True
             assert CurrencyGuard().verify_conversion(
@@ -435,16 +435,22 @@ class TestReviewFollowUps:
             assert FeeGuard().verify_delivery_fee(D("15.66"), D("12.5"), D("1.25"), D("0.04")).verified is False
             assert RefundGuard().verify_partial_refund(D("11.25"), D("1.13"), D("10")).verified is True
 
-    def test_arithmetic_that_would_lose_digits_raises_instead(self):
+    def test_arithmetic_that_would_lose_digits_is_refused_instead(self):
         # Rounded to 1000 digits, the subtotal would equal the claimed total.
         subtotal = "1" + "0" * 1200 + ".01"
         total = "1" + "0" * 1200 + ".00"
-        result = UCPVerifier().verify_checkout(checkout("USD", 1, subtotal, total))
+        result = UCPVerifier(amount_format="decimal").verify_checkout(checkout("USD", 1, subtotal, total))
         assert result.verified is False
-        guard = MoneyGuard()
-        co = checkout("USD", 1, subtotal, total)
-        with pytest.raises(decimal.Inexact):
-            guard.verify(co)
+        result = MoneyGuard(amount_format="decimal").verify(checkout("USD", 1, subtotal, total))
+        assert result.status == TrustStatus.FAILED
+        assert "too many digits" in result.error
+        # A line priced past 1000 digits, and lines adding up past it.
+        for lines in ([{"id": "a", "price": subtotal}],
+                      [{"id": "a", "price": int("1" + "0" * 1200)}, {"id": "b", "price": 1}]):
+            co = {**checkout("USD", 1, subtotal, total), "line_items": lines}
+            result = LineItemsGuard(amount_format="decimal").verify(co)
+            assert result.status == TrustStatus.FAILED
+            assert "too" in result.error
 
     def test_low_precision_context_does_not_touch_fulfillment_minus_discount(self):
         co = checkout("USD", 10, "10.00", "14.25")
@@ -453,7 +459,7 @@ class TestReviewFollowUps:
                   discounts={"codes": ["SAVE1"], "applied": [{"code": "SAVE1", "amount": "1.00"}]})
         with decimal.localcontext() as ctx:
             ctx.prec = 1
-            assert MoneyGuard().verify(co).verified is True
+            assert MoneyGuard(amount_format="decimal").verify(co).verified is True
 
     def test_fixed_discount_precision(self):
         assert DiscountGuard("JPY").verify_fixed_discount(D("100"), D("1.5")).verified is False
@@ -502,11 +508,11 @@ class TestAmountText:
     def test_only_ascii_decimal_text_is_an_amount(self, text):
         assert to_amount(text) is None
         assert CurrencyGuard().verify(totals("USD", text)).verified is False
-        assert LineItemsGuard().verify(checkout("USD", text, 10, 10)).verified is False
-        result = MoneyGuard().verify(checkout("USD", 1, text, text))
+        assert LineItemsGuard(amount_format="decimal").verify(checkout("USD", text, 10, 10)).verified is False
+        result = MoneyGuard(amount_format="decimal").verify(checkout("USD", 1, text, text))
         assert result.verified is False
         assert "Invalid amount" in result.error
-        assert UCPVerifier().verify_checkout(checkout("USD", 1, text, text)).verified is False
+        assert UCPVerifier(amount_format="decimal").verify_checkout(checkout("USD", 1, text, text)).verified is False
 
     @pytest.mark.parametrize(("text", "value"), [("10", "10"), ("10.", "10"), (".5", "0.5"), ("+1", "1"),
                                                  ("-1.25", "-1.25"), ("1e2", "100"), ("1E-2", "0.01")])

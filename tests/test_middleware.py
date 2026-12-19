@@ -21,7 +21,7 @@ def _app():
         Route("/checkout-sessions", handler, methods=["POST", "GET"]),
         Route("/health", handler, methods=["GET"]),
     ]
-    middleware = [Middleware(QWEDUCPMiddleware)]
+    middleware = [Middleware(QWEDUCPMiddleware, amount_format="decimal")]
     return Starlette(routes=routes, middleware=middleware)
 
 
@@ -147,7 +147,7 @@ class TestVerificationDependency:
 
         from qwed_ucp.middleware.fastapi import create_verification_dependency
 
-        verify = create_verification_dependency()
+        verify = create_verification_dependency(amount_format="decimal")
 
         request = AsyncMock()
         request.json = AsyncMock(return_value=[])
@@ -163,7 +163,7 @@ class TestVerificationDependency:
 
         from qwed_ucp.middleware.fastapi import create_verification_dependency
 
-        verify = create_verification_dependency()
+        verify = create_verification_dependency(amount_format="decimal")
 
         request = AsyncMock()
         request.json = AsyncMock(return_value=42)
@@ -178,7 +178,7 @@ class TestVerificationDependency:
 
         from qwed_ucp.middleware.fastapi import create_verification_dependency
 
-        verify = create_verification_dependency()
+        verify = create_verification_dependency(amount_format="decimal")
 
         request = AsyncMock()
         request.json = AsyncMock(side_effect=json.JSONDecodeError("msg", "doc", 0))
@@ -194,7 +194,7 @@ class TestVerificationDependency:
 
         from qwed_ucp.middleware.fastapi import create_verification_dependency
 
-        verify = create_verification_dependency()
+        verify = create_verification_dependency(amount_format="decimal")
 
         request = AsyncMock()
         request.json = AsyncMock(side_effect=json.JSONDecodeError("Expecting value", "", 0))

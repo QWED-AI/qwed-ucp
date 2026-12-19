@@ -10,7 +10,10 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.context import ReadingContext, make_context
+from qwed_ucp.guards._money import MAX_SAFE_INTEGER, show_text, to_minor
+from qwed_ucp.guards.state import UCP_STATUSES
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 try:
     import jsonschema
@@ -30,12 +33,16 @@ class SchemaGuardResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
+
+_SCHEMA_KEY = "$schema"
+_DRAFT_07 = "http://json-schema.org/draft-07/schema#"
 
 # Minimal checkout schema (subset of UCP spec)
 # Full schema available at: https://github.com/Universal-Commerce-Protocol/ucp
 CHECKOUT_SCHEMA = {
-    "$schema": "http://json-schema.org/draft-07/schema#",
+    _SCHEMA_KEY: _DRAFT_07,
     "type": "object",
     "required": ["currency"],
     "properties": {
@@ -88,6 +95,89 @@ CHECKOUT_SCHEMA = {
 }
 
 
+_UCP_INTEGER = {"type": "integer", "minimum": -MAX_SAFE_INTEGER, "maximum": MAX_SAFE_INTEGER}
+
+# The money-relevant subset of the UCP 2026-08-25 checkout schema, used in
+# the minor format: amounts are integers in minor units. Validating against
+# the specification's full JSON Schema is a follow-up.
+UCP_CHECKOUT_SCHEMA = {
+    _SCHEMA_KEY: _DRAFT_07,
+    "type": "object",
+    "required": ["currency"],
+    "properties": {
+        "currency": {
+            "type": "string",
+            "description": "ISO 4217 currency code",
+            "pattern": "^[A-Z]{3}$"
+        },
+        "status": {"type": "string", "enum": list(UCP_STATUSES)},
+        "totals": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["type", "amount"],
+                "properties": {
+                    "type": {"type": "string"},
+                    "amount": _UCP_INTEGER,
+                }
+            }
+        },
+        "line_items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "quantity": {**_UCP_INTEGER, "minimum": 1},
+                    "item": {
+                        "type": "object",
+                        "properties": {"price": {**_UCP_INTEGER, "minimum": 0}},
+                    },
+                }
+            }
+        },
+    }
+}
+
+
+def _at_least(value: object, low: int) -> bool:
+    number = to_minor(value)
+    return number is not None and number >= low
+
+
+def _line_errors(i: int, line: object) -> list[str]:
+    """What UCP_CHECKOUT_SCHEMA says of one line item. A key that is present
+    must hold a valid value: "item": null is not an object."""
+    if not isinstance(line, dict):
+        return [f"line_items[{i}] must be an object"]
+    errors = []
+    if "quantity" in line and not _at_least(line["quantity"], 1):
+        errors.append(f"line_items[{i}].quantity must be an integer from 1 to {MAX_SAFE_INTEGER}")
+    if "item" not in line:
+        return errors
+    item = line["item"]
+    if not isinstance(item, dict):
+        errors.append(f"line_items[{i}].item must be an object")
+    elif "price" in item and not _at_least(item["price"], 0):
+        errors.append(f"line_items[{i}].item.price must be an integer from 0 to {MAX_SAFE_INTEGER}")
+    return errors
+
+
+def _minor_amount_errors(checkout: dict[str, Any]) -> list[str]:
+    """What UCP_CHECKOUT_SCHEMA says of amounts, for the manual fallback."""
+    totals = checkout.get("totals")
+    errors = [f"totals[{i}].amount must be an integer within ±{MAX_SAFE_INTEGER}"
+              for i, entry in enumerate(totals if isinstance(totals, list) else [])
+              if isinstance(entry, dict) and "amount" in entry and to_minor(entry["amount"]) is None]
+    if "line_items" not in checkout:
+        return errors
+    lines = checkout["line_items"]
+    if not isinstance(lines, list):
+        return [*errors, f"'line_items' must be an array, got {type(lines).__name__}"]
+    for i, line in enumerate(lines):
+        errors.extend(_line_errors(i, line))
+    return errors
+
+
 class SchemaGuard:
     """
     Verify UCP schema compliance.
@@ -97,14 +187,28 @@ class SchemaGuard:
     manual validation for required fields.
     """
     
-    def __init__(self, schema: dict | None = None):
+    def __init__(
+        self,
+        schema: dict | None = None,
+        context: ReadingContext | None = None,
+        *,
+        amount_format: str | None = None,
+        spec_version: str | None = None,
+        rounding_mode: str | None = None,
+    ):
         """
         Initialize Schema Guard.
         
         Args:
-            schema: Optional custom schema. Defaults to UCP checkout schema.
+            schema: Optional custom schema. Defaults to the money-relevant
+                subset of the UCP checkout schema in the minor format, and
+                to the pre-0.7.0 schema in the decimal format.
+            context, amount_format, spec_version, rounding_mode: as for
+                ``MoneyGuard``
         """
-        self.schema = schema or CHECKOUT_SCHEMA
+        self.context = make_context(
+            context, amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
+        self.schema = schema or (UCP_CHECKOUT_SCHEMA if self.context.minor else CHECKOUT_SCHEMA)
     
     def verify(self, checkout: dict[str, Any]) -> SchemaGuardResult:
         """
@@ -117,9 +221,11 @@ class SchemaGuard:
             SchemaGuardResult with validation status
         """
         if HAS_JSONSCHEMA:
-            return self._verify_with_jsonschema(checkout)
+            result = self._verify_with_jsonschema(checkout)
         else:
-            return self._verify_manual(checkout)
+            result = self._verify_manual(checkout)
+        result.details["context"] = self.context.as_dict()
+        return result
     
     def _verify_with_jsonschema(self, checkout: dict[str, Any]) -> SchemaGuardResult:
         """Verify using jsonschema library."""
@@ -129,7 +235,7 @@ class SchemaGuard:
                 verified=True,
                 details={
                     "validation_method": "jsonschema",
-                    "schema_version": self.schema.get("$schema", "unknown")
+                    "schema_version": self.schema.get(_SCHEMA_KEY, "unknown")
                 }
             )
         except jsonschema.ValidationError as e:
@@ -149,6 +255,14 @@ class SchemaGuard:
                 error=f"Invalid schema: {e.message}",
                 details={"validation_method": "jsonschema", "schema_error": True}
             )
+        except ValueError:
+            # jsonschema writes the offending value into its message, and
+            # repr() refuses an int of more than 4300 digits.
+            return SchemaGuardResult(
+                verified=False,
+                error="Schema validation failed: a value is too large to show",
+                details={"validation_method": "jsonschema"}
+            )
     
     def _verify_manual(self, checkout: dict[str, Any]) -> SchemaGuardResult:
         """Fallback manual validation for required fields."""
@@ -164,7 +278,7 @@ class SchemaGuard:
         currency = checkout.get("currency")
         if currency is not None:
             if not isinstance(currency, str) or len(currency) != 3:
-                errors.append(f"Invalid currency format: '{currency}' (expected 3-letter ISO code)")
+                errors.append(f"Invalid currency format: '{show_text(currency)}' (expected 3-letter ISO code)")
         
         # Check totals format if present
         totals = checkout.get("totals")
@@ -180,9 +294,11 @@ class SchemaGuard:
         
         # Check status if present
         status = checkout.get("status")
-        valid_statuses = {"incomplete", "ready_for_complete", "completed", "failed", "cancelled"}
-        if status is not None and status not in valid_statuses:
-            errors.append(f"Invalid status: '{status}'")
+        valid_statuses = self.schema.get("properties", {}).get("status", {}).get("enum")
+        if status is not None and valid_statuses is not None and status not in valid_statuses:
+            errors.append(f"Invalid status: '{show_text(status)}'")
+        if self.schema is UCP_CHECKOUT_SCHEMA:
+            errors.extend(_minor_amount_errors(checkout))
         
         if errors:
             return SchemaGuardResult(
@@ -200,6 +316,7 @@ class SchemaGuard:
                 details={
                     "validation_method": "manual",
                     "fields_checked": ["currency", "totals", "status"]
+                    + (["amounts"] if self.schema is UCP_CHECKOUT_SCHEMA else [])
                 }
             )
     

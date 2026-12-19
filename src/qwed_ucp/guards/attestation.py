@@ -12,7 +12,8 @@ from typing import Any, Protocol, runtime_checkable
 
 import jwt
 
-from qwed_ucp.types import TrustStatus, reconcile_trust_status
+from qwed_ucp.context import ReadingContext, context_matches, make_context
+from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
 
 @dataclass
@@ -29,6 +30,7 @@ class AttestationResult:
 
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+        self.details = writable(self.details)
 
 
 def _normalize_verification_result(verification_result):
@@ -44,7 +46,11 @@ def _normalize_verification_result(verification_result):
     )
 
 
-_ATTESTATION_ISSUER = "qwed-ucp-attestation"
+# Since 0.7.0 a token's verdict depends on its context (how the amounts were
+# read). The issuer changed with it, so a reader from before 0.7.0, which
+# ignores the context, refuses these tokens instead of trusting them, and a
+# reader from 0.7.0 on refuses the old ones.
+_ATTESTATION_ISSUER = "qwed-ucp-attestation/v2"
 _JSON_SCALARS = (str, int, float, bool, type(None))
 
 
@@ -225,6 +231,11 @@ class AttestationGuard:
         allow_insecure: bool = False,
         verifier: Any = None,
         consumed_registry: ConsumedAttestationRegistry | None = None,
+        *,
+        context: ReadingContext | None = None,
+        amount_format: str | None = None,
+        spec_version: str | None = None,
+        rounding_mode: str | None = None,
     ):
         """
         Initialize AttestationGuard.
@@ -234,12 +245,34 @@ class AttestationGuard:
             allow_insecure: Allow dev mode with insecure default secret
             verifier: Verifier whose ``verify_checkout`` decides what is signed
                 (default: ``UCPVerifier()``). It is trusted completely: a
-                verifier that verifies everything gets everything signed.
+                verifier that verifies everything gets everything signed. Its
+                result must record this guard's context (``result.context``,
+                as a ``UCPVerifier`` result does), or nothing is signed.
             consumed_registry: Where consumed token ids are kept (default: a
                 new ``InMemoryConsumedAttestationRegistry``, this guard's
                 alone). Guards that verify tokens of the same key must share
                 one, or a token consumed on one verifies again on another.
+            context, amount_format, spec_version, rounding_mode: How the
+                checkout's amounts are read (as for ``UCPVerifier``). Every
+                token records this context, and ``verify_attestation``
+                refuses a token without it or with another one. Default: the
+                ``verifier``'s own ``context`` if it has one, else the
+                default context. Giving one that differs from the
+                verifier's raises ``ValueError``.
         """
+        options = (context, amount_format, spec_version, rounding_mode)
+        verifier_context = getattr(verifier, "context", None)
+        if any(option is not None for option in options):
+            self.context = make_context(
+                context, amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
+            # Compared as recorded: in the decimal format the spec version
+            # is not part of the context.
+            if isinstance(verifier_context, ReadingContext) and verifier_context.as_dict() != self.context.as_dict():
+                raise ValueError("the verifier reads amounts in another context than the one given")
+        elif isinstance(verifier_context, ReadingContext):
+            self.context = verifier_context
+        else:
+            self.context = make_context()
         if consumed_registry is None:
             consumed_registry = InMemoryConsumedAttestationRegistry()
         elif not (
@@ -305,12 +338,14 @@ class AttestationGuard:
             canonical, derived, checkout_verified = self._verify_snapshot(checkout)
             if not checkout_verified:
                 status = getattr(derived, "status", None)
+                reason = getattr(derived, "error", None) or getattr(status, "name", status)
+                if status is TrustStatus.VERIFIED and getattr(derived, "verified", None) is True:
+                    reason = "the verifier's result does not record this guard's context"
                 return AttestationResult(
                     verified=False,
                     status=status if isinstance(status, TrustStatus) and status is not TrustStatus.VERIFIED
                     else TrustStatus.FAILED,
-                    error="Checkout did not verify; no attestation issued: "
-                    f"{getattr(derived, 'error', None) or getattr(status, 'name', status)}",
+                    error=f"Checkout did not verify; no attestation issued: {reason}",
                 )
             if verification_result is not None and not _caller_marked_verified(verification_result):
                 return AttestationResult(
@@ -342,7 +377,8 @@ class AttestationGuard:
                 "guards_passed": signed_guards,
                 "errors": errors,
                 "engine": "QWED-Deterministic-v1",
-                "verification_mode": "deterministic"
+                "verification_mode": "deterministic",
+                "context": self.context.as_dict(),
             }
             
             token = jwt.encode(payload, self.secret, algorithm="HS256")
@@ -385,8 +421,9 @@ class AttestationGuard:
         ``verified=True`` means: the token was issued by this guard's key and
         issuer, is unexpired, matches the expected bindings, has not been
         consumed, and attests a verified checkout (``verified`` is ``true``
-        and ``status`` is ``"VERIFIED"``). Tokens issued before 0.4.0 carry no
-        ``status`` and are refused.
+        and ``status`` is ``"VERIFIED"``), read in this guard's context.
+        Tokens issued before 0.4.0 carry no ``status``, and tokens issued
+        before 0.7.0 no ``context``; both are refused.
 
         "Consumed" is as this guard's ``consumed_registry`` records it: only
         guards given the same registry see each other's tokens, and a guard
@@ -438,6 +475,16 @@ class AttestationGuard:
                 return AttestationResult(
                     verified=False,
                     error="Attestation does not attest a verified checkout",
+                    details=payload,
+                )
+            # A token says a checkout verified when read in its context; in
+            # another (amounts as decimals rather than minor units, say) the
+            # same checkout means other amounts.
+            if not context_matches(payload.get("context"), self.context):
+                return AttestationResult(
+                    verified=False,
+                    error="Invalid attestation context: the token was not issued for this reading "
+                    f"context ({self.context.as_dict()})",
                     details=payload,
                 )
             if expected_checkout is not None:
@@ -499,7 +546,7 @@ class AttestationGuard:
             previous_receipt_id: Optional audit-chain predecessor
 
         Returns:
-            Receipt dictionary
+            Receipt dictionary, with the ``context`` the checkout was read in
         """
         try:
             _, derived, checkout_verified = self._verify_snapshot(checkout)
@@ -530,6 +577,7 @@ class AttestationGuard:
             "verified": verified,
             "engine": "QWED-Deterministic-v1",
             "verification_mode": "deterministic",
+            "context": self.context.as_dict(),
             "errors": errors,
         }
 
@@ -562,9 +610,13 @@ class AttestationGuard:
         """
         canonical = _canonical_checkout(checkout)
         derived = self._get_verifier().verify_checkout(json.loads(canonical))
+        # The token claims this guard's context, so the verdict must have
+        # been reached in it: a verifier (or a wrapper around one) that read
+        # the amounts another way, or does not say how, gets nothing signed.
         checkout_verified = (
             getattr(derived, "status", None) is TrustStatus.VERIFIED
             and getattr(derived, "verified", None) is True
+            and context_matches(getattr(derived, "context", None), self.context)
         )
         return canonical, derived, checkout_verified
 
@@ -573,7 +625,7 @@ class AttestationGuard:
         if self._verifier is None:
             from qwed_ucp.core import UCPVerifier
 
-            self._verifier = UCPVerifier()
+            self._verifier = UCPVerifier(context=self.context)
         return self._verifier
 
     def _validate_attestation_context(

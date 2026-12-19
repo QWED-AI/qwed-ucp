@@ -21,6 +21,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.core import UCPVerifier
 from qwed_ucp.guards.currency import CurrencyGuard
 from qwed_ucp.guards.discount import DiscountGuard
@@ -102,6 +103,9 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         include_details: bool = True,
         use_advanced_guards: bool = True,
         acknowledge_fail_open: bool = False,
+        amount_format: str | None = None,
+        spec_version: str | None = None,
+        rounding_mode: str | None = None,
     ):
         """
         Initialize QWED-UCP middleware.
@@ -114,10 +118,16 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
             block_on_failure: Block request if verification fails
             include_details: Include guard details in error response
             use_advanced_guards: Also run the Discount and Currency guards
-                (the Line Items Guard always runs, as a core guard)
+                (the Line Items Guard always runs, as a core guard). They
+                read decimal amounts, so they run only with
+                ``amount_format="decimal"``; in the minor format the Money
+                Guard checks the discount.
             acknowledge_fail_open: Required (exactly True) with
                 ``block_on_failure=False``, which lets checkouts that fail
                 verification reach the handler
+            amount_format, spec_version, rounding_mode: How amounts are read,
+                as for ``UCPVerifier`` (default: integer minor units, UCP
+                2026-08-25, half up)
         """
         super().__init__(app)
         if type(block_on_failure) is not bool:
@@ -148,11 +158,13 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         self._methods = {m.upper() for m in self.verify_methods}
         self.block_on_failure = block_on_failure
         self.include_details = include_details
-        self.use_advanced_guards = use_advanced_guards
-        
-        self.verifier = UCPVerifier()
-        self.discount_guard = DiscountGuard() if use_advanced_guards else None
-        self.currency_guard = CurrencyGuard() if use_advanced_guards else None
+        self.context = make_context(
+            amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
+        self.use_advanced_guards = use_advanced_guards and not self.context.minor
+
+        self.verifier = UCPVerifier(context=self.context)
+        self.discount_guard = DiscountGuard() if self.use_advanced_guards else None
+        self.currency_guard = CurrencyGuard() if self.use_advanced_guards else None
     
     async def dispatch(
         self, 
@@ -252,7 +264,8 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
             "verified": True,
             "guards_passed": 0,
             "guards_failed": 0,
-            "details": []
+            "details": [],
+            "context": self.context.as_dict(),
         }
         
         # Core verification (Money, State, Schema, Line Items)
@@ -311,7 +324,8 @@ class QWEDUCPMiddleware(BaseHTTPMiddleware):
         content = {
             "error": "QWED-UCP Verification Failed",
             "message": verification_result.get("error", "Transaction verification failed"),
-            "code": code
+            "code": code,
+            "context": self.context.as_dict(),
         }
         
         if self.include_details:
@@ -346,7 +360,11 @@ def _run_advanced_guards(body, result, disc_guard, curr_guard):
 
 def create_verification_dependency(
     verifier: UCPVerifier | None = None,
-    use_advanced_guards: bool = True
+    use_advanced_guards: bool = True,
+    *,
+    amount_format: str | None = None,
+    spec_version: str | None = None,
+    rounding_mode: str | None = None,
 ):
     """
     Create a FastAPI dependency for manual verification.
@@ -364,23 +382,37 @@ def create_verification_dependency(
             if not verification["verified"]:
                 raise HTTPException(422, verification["error"])
             ...
+
+    The amounts are read in ``verifier``'s context when it is given, else in
+    the one the options make (as for ``UCPVerifier``). The Discount and
+    Currency guards run in the decimal format, and with a verifier that has
+    no ``context``; not in the minor format.
     """
-    _verifier = verifier or UCPVerifier()
-    _disc_guard = DiscountGuard() if use_advanced_guards else None
-    _curr_guard = CurrencyGuard() if use_advanced_guards else None
+    if verifier is not None and any(o is not None for o in (amount_format, spec_version, rounding_mode)):
+        raise ValueError("pass either verifier or amount_format/spec_version/rounding_mode, not both")
+    _verifier = verifier or UCPVerifier(
+        amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
+    _context = getattr(_verifier, "context", None)
+    # A verifier that does not say how it reads amounts keeps the Discount and
+    # Currency guards, as before 0.7.0: an unknown context waives nothing.
+    _decimal = not isinstance(_context, ReadingContext) or not _context.minor
+    _record = _context.as_dict() if isinstance(_context, ReadingContext) else None
+    _disc_guard = DiscountGuard() if use_advanced_guards and _decimal else None
+    _curr_guard = CurrencyGuard() if use_advanced_guards and _decimal else None
     
     async def verify_checkout(request: Request):
         try:
             body = await request.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
-            return {"verified": False, "error": "Malformed request body: expected JSON", "guards": []}
+            return {"verified": False, "error": "Malformed request body: expected JSON", "guards": [],
+                    "context": _record}
         
         if not isinstance(body, dict):
-            return {"verified": False, "error": "Invalid request body: expected JSON object", "guards": []}
-        
-        result = {"verified": True, "guards": []}
+            return {"verified": False, "error": "Invalid request body: expected JSON object", "guards": [],
+                    "context": _record}
         
         core = _verifier.verify_checkout(body)
+        result = {"verified": True, "guards": [], "context": getattr(core, "context", _record)}
         if not core.verified:
             result["verified"] = False
             result["error"] = "Core verification failed"

@@ -1,34 +1,95 @@
 [
   {
+    "ucp": {
+      "version": "2026-08-25"
+    },
     "id": "order-1001",
     "currency": "USD",
     "status": "ready_for_complete",
     "tax_rate": 0.0825,
-    "line_items": [{"id": "bouquet_roses", "quantity": 1, "price": 100.00}],
+    "line_items": [
+      {
+        "id": "li_roses",
+        "item": {
+          "id": "bouquet_roses",
+          "title": "Roses",
+          "price": 10000
+        },
+        "quantity": 1
+      }
+    ],
     "totals": [
-      {"type": "subtotal", "amount": 100.00},
-      {"type": "tax", "amount": 8.25},
-      {"type": "total", "amount": 108.25}
+      {
+        "type": "subtotal",
+        "amount": 10000
+      },
+      {
+        "type": "tax",
+        "amount": 825
+      },
+      {
+        "type": "total",
+        "amount": 10825
+      }
     ]
   },
   {
+    "ucp": {
+      "version": "2026-08-25"
+    },
     "id": "order-1002",
     "currency": "USD",
     "status": "incomplete",
-    "discount_rate": 0.10,
+    "discount_rate": 0.1,
     "tax_rate": 0.0825,
     "tax_basis": "subtotal_after_discount",
-    "shipping": [{"id": "std-ship", "amount": 5.00}],
+    "shipping": [
+      {
+        "id": "std-ship",
+        "amount": 500
+      }
+    ],
     "line_items": [
-      {"id": "pot_ceramic", "quantity": 2, "price": 15.00},
-      {"id": "bouquet_tulips", "quantity": 1, "price": 30.00}
+      {
+        "id": "li_pot",
+        "item": {
+          "id": "pot_ceramic",
+          "title": "Ceramic pot",
+          "price": 1500
+        },
+        "quantity": 2
+      },
+      {
+        "id": "li_tulips",
+        "item": {
+          "id": "bouquet_tulips",
+          "title": "Tulips",
+          "price": 3000
+        },
+        "quantity": 1
+      }
     ],
     "totals": [
-      {"type": "subtotal", "amount": 60.00},
-      {"type": "discount", "amount": 6.00},
-      {"type": "fulfillment", "amount": 5.00},
-      {"type": "tax", "amount": 4.46},
-      {"type": "total", "amount": 63.46}
+      {
+        "type": "subtotal",
+        "amount": 6000
+      },
+      {
+        "type": "discount",
+        "amount": -600
+      },
+      {
+        "type": "fulfillment",
+        "amount": 500
+      },
+      {
+        "type": "tax",
+        "amount": 446
+      },
+      {
+        "type": "total",
+        "amount": 6346
+      }
     ]
   }
 ]
