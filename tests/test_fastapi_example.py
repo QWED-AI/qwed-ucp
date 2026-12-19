@@ -118,6 +118,15 @@ def test_a_checkout_read_back_can_be_sent_again(client):
     assert client.get(f"/checkout-sessions/{stored['id']}").json() == stored
 
 
+def test_every_error_a_handler_raises_is_in_the_openapi_schema(client):
+    paths = client.get("/openapi.json").json()["paths"]
+    assert "422" in paths["/checkout-sessions"]["post"]["responses"]
+    assert "404" in paths["/checkout-sessions/{checkout_id}"]["get"]["responses"]
+    assert {"404", "422"} <= set(paths["/checkout-sessions/{checkout_id}"]["put"]["responses"])
+    assert client.get("/checkout-sessions/missing").json() == {"detail": "Checkout not found"}
+    assert client.put("/checkout-sessions/missing", json=CHECKOUT).status_code == 404
+
+
 def test_the_rate_may_be_a_json_number(client):
     created = client.post("/checkout-sessions", json=_with(tax_rate=0.0825))
     assert created.status_code == 201, created.text

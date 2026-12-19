@@ -110,18 +110,26 @@ def checkout_fields(request: CheckoutRequest) -> dict:
     return request.model_dump(exclude={"id"})
 
 
-def require_merchant_rate(request: CheckoutRequest) -> None:
-    """Refuse a checkout whose tax_rate is not the merchant's (422)."""
+def has_merchant_rate(request: CheckoutRequest) -> bool:
+    """Whether the checkout's tax_rate is the merchant's own."""
     try:
         rate = Decimal(str(request.tax_rate)) if request.tax_rate is not None else None
     except InvalidOperation:
-        rate = None
-    if rate != MERCHANT_TAX_RATE:
-        raise HTTPException(422, f"tax_rate must be the merchant's rate {MERCHANT_TAX_RATE}")
+        return False
+    return rate == MERCHANT_TAX_RATE
+
+
+WRONG_RATE = f"tax_rate must be the merchant's rate {MERCHANT_TAX_RATE}"
+NOT_FOUND = "Checkout not found"
+
+# The error responses, for the OpenAPI schema. The middleware's own 422
+# (VERIFICATION_FAILED) comes before any handler runs.
+REFUSED = {422: {"description": f"The checkout does not verify (from the middleware), or {WRONG_RATE}"}}
+MISSING = {404: {"description": NOT_FOUND}}
 
 
 @app.post("/checkout-sessions", response_model=CheckoutResponse, response_model_exclude_none=True,
-          status_code=201)
+          status_code=201, responses=REFUSED)
 async def create_checkout(request: CheckoutRequest):
     """
     Create a new checkout session.
@@ -134,21 +142,24 @@ async def create_checkout(request: CheckoutRequest):
     A checkout that fails gets a 422 with details and never reaches here.
     The handler then checks what only the merchant knows: the tax rate.
     """
-    require_merchant_rate(request)
+    if not has_merchant_rate(request):
+        raise HTTPException(422, WRONG_RATE)
     checkout = CheckoutResponse(id=str(uuid.uuid4()), **checkout_fields(request))
     checkouts[checkout.id] = checkout
     return checkout
 
 
-@app.get("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True)
+@app.get("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True,
+         responses=MISSING)
 async def get_checkout(checkout_id: str):
     """Get checkout session by ID."""
     if checkout_id not in checkouts:
-        raise HTTPException(404, "Checkout not found")
+        raise HTTPException(404, NOT_FOUND)
     return checkouts[checkout_id]
 
 
-@app.put("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True)
+@app.put("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True,
+         responses={**MISSING, **REFUSED})
 async def update_checkout(checkout_id: str, request: CheckoutRequest):
     """
     Update checkout session.
@@ -156,8 +167,9 @@ async def update_checkout(checkout_id: str, request: CheckoutRequest):
     As on create: the middleware verified the updated checkout first.
     """
     if checkout_id not in checkouts:
-        raise HTTPException(404, "Checkout not found")
-    require_merchant_rate(request)
+        raise HTTPException(404, NOT_FOUND)
+    if not has_merchant_rate(request):
+        raise HTTPException(422, WRONG_RATE)
     checkout = CheckoutResponse(id=checkout_id, **checkout_fields(request))
     checkouts[checkout_id] = checkout
     return checkout
