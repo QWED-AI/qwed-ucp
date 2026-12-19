@@ -15,6 +15,7 @@ import json
 import logging
 import unicodedata
 from collections.abc import Callable
+from typing import Any, NamedTuple
 from urllib.parse import unquote
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -390,38 +391,55 @@ def create_verification_dependency(
     """
     if verifier is not None and any(o is not None for o in (amount_format, spec_version, rounding_mode)):
         raise ValueError("pass either verifier or amount_format/spec_version/rounding_mode, not both")
-    _verifier = verifier or UCPVerifier(
-        amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode)
-    _context = getattr(_verifier, "context", None)
+    setup = _dependency_setup(
+        verifier or UCPVerifier(amount_format=amount_format, spec_version=spec_version, rounding_mode=rounding_mode),
+        use_advanced_guards)
+
+    async def verify_checkout(request: Request):
+        return await _verify_request(request, setup)
+
+    return verify_checkout
+
+
+class _DependencySetup(NamedTuple):
+    verifier: Any
+    record: dict | None  # the verifier's context as recorded, if it has one
+    discount_guard: DiscountGuard | None
+    currency_guard: CurrencyGuard | None
+
+
+def _dependency_setup(verifier: Any, use_advanced_guards: bool) -> _DependencySetup:
+    context = getattr(verifier, "context", None)
     # A verifier that does not say how it reads amounts keeps the Discount and
     # Currency guards, as before 0.7.0: an unknown context waives nothing.
-    _decimal = not isinstance(_context, ReadingContext) or not _context.minor
-    _record = _context.as_dict() if isinstance(_context, ReadingContext) else None
-    _disc_guard = DiscountGuard() if use_advanced_guards and _decimal else None
-    _curr_guard = CurrencyGuard() if use_advanced_guards and _decimal else None
-    
-    async def verify_checkout(request: Request):
-        try:
-            body = await request.json()
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return {"verified": False, "error": "Malformed request body: expected JSON", "guards": [],
-                    "context": _record}
-        
-        if not isinstance(body, dict):
-            return {"verified": False, "error": "Invalid request body: expected JSON object", "guards": [],
-                    "context": _record}
-        
-        core = _verifier.verify_checkout(body)
-        result = {"verified": True, "guards": [], "context": getattr(core, "context", _record)}
-        if not core.verified:
-            result["verified"] = False
-            result["error"] = "Core verification failed"
-        
-        for g in core.guards:
-            result["guards"].append({"name": g.guard_name, "ok": g.verified})
-        
-        _run_advanced_guards(body, result, _disc_guard, _curr_guard)
-        
-        return result
-    
-    return verify_checkout
+    decimal = not isinstance(context, ReadingContext) or not context.minor
+    record = context.as_dict() if isinstance(context, ReadingContext) else None
+    advanced = use_advanced_guards and decimal
+    return _DependencySetup(verifier, record, DiscountGuard() if advanced else None,
+                            CurrencyGuard() if advanced else None)
+
+
+async def _verify_request(request: Request, setup: _DependencySetup) -> dict:
+    """The dependency's result for one request."""
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return {"verified": False, "error": "Malformed request body: expected JSON", "guards": [],
+                "context": setup.record}
+
+    if not isinstance(body, dict):
+        return {"verified": False, "error": "Invalid request body: expected JSON object", "guards": [],
+                "context": setup.record}
+
+    core = setup.verifier.verify_checkout(body)
+    result = {"verified": True, "guards": [], "context": getattr(core, "context", setup.record)}
+    if not core.verified:
+        result["verified"] = False
+        result["error"] = "Core verification failed"
+
+    for g in core.guards:
+        result["guards"].append({"name": g.guard_name, "ok": g.verified})
+
+    _run_advanced_guards(body, result, setup.discount_guard, setup.currency_guard)
+
+    return result
