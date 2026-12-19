@@ -21,12 +21,18 @@ Try it:
                       {"type": "total", "amount": 10825}]}'
 
 The same request with a tax of 800 gets a 422.
+
+The middleware proves the tax follows from the ``tax_rate`` the checkout
+carries; only the merchant knows the rate is the right one. So the handlers
+also refuse a checkout whose ``tax_rate`` is not the merchant's own
+(``MERCHANT_TAX_RATE``): a caller cannot send 0% and a tax of 0.
 """
 
 import uuid
+from decimal import Decimal, InvalidOperation
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 # Import QWED-UCP middleware
 from qwed_ucp.middleware.fastapi import QWEDUCPMiddleware
@@ -47,35 +53,45 @@ app.add_middleware(
 )
 
 
-# Models: the UCP checkout fields this example uses. Amounts are integer
-# minor units.
-class Ucp(BaseModel):
+# The merchant's tax rate, from the merchant's own system, never from the caller.
+MERCHANT_TAX_RATE = Decimal("0.0825")
+
+
+# Models: the UCP checkout fields this example reads. Amounts are integer
+# minor units. Every model keeps the fields it does not name (extra="allow"),
+# so the stored checkout is the one the middleware verified: a line's
+# quantity_unit, discounts, an order.
+class UcpModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class Ucp(UcpModel):
     version: str
 
 
-class Item(BaseModel):
+class Item(UcpModel):
     id: str
     title: str
     price: int
 
 
-class LineItem(BaseModel):
+class LineItem(UcpModel):
     id: str
     item: Item
     quantity: int = 1
 
 
-class Total(BaseModel):
+class Total(UcpModel):
     type: str  # subtotal, tax, discount (negative), fulfillment, fee, total
     amount: int
 
 
-class CheckoutRequest(BaseModel):
+class CheckoutRequest(UcpModel):
     ucp: Ucp
     currency: str = "USD"
     status: str = "incomplete"
-    # The integrator's tax rate, as a fraction: the basis the tax is checked against.
-    tax_rate: str | None = None
+    # The basis the tax is checked against, as a fraction (text or a JSON number).
+    tax_rate: str | float | None = None
     line_items: list[LineItem]
     totals: list[Total]
 
@@ -86,6 +102,16 @@ class CheckoutResponse(CheckoutRequest):
 
 # Simple in-memory store
 checkouts: dict[str, CheckoutResponse] = {}
+
+
+def require_merchant_rate(request: CheckoutRequest) -> None:
+    """Refuse a checkout whose tax_rate is not the merchant's (422)."""
+    try:
+        rate = Decimal(str(request.tax_rate)) if request.tax_rate is not None else None
+    except InvalidOperation:
+        rate = None
+    if rate != MERCHANT_TAX_RATE:
+        raise HTTPException(422, f"tax_rate must be the merchant's rate {MERCHANT_TAX_RATE}")
 
 
 @app.post("/checkout-sessions", response_model=CheckoutResponse, response_model_exclude_none=True,
@@ -100,7 +126,9 @@ async def create_checkout(request: CheckoutRequest):
     - Totals: every entry other than total adds up to total
 
     A checkout that fails gets a 422 with details and never reaches here.
+    The handler then checks what only the merchant knows: the tax rate.
     """
+    require_merchant_rate(request)
     checkout = CheckoutResponse(id=str(uuid.uuid4()), **request.model_dump())
     checkouts[checkout.id] = checkout
     return checkout
@@ -123,6 +151,7 @@ async def update_checkout(checkout_id: str, request: CheckoutRequest):
     """
     if checkout_id not in checkouts:
         raise HTTPException(404, "Checkout not found")
+    require_merchant_rate(request)
     checkout = CheckoutResponse(id=checkout_id, **request.model_dump())
     checkouts[checkout_id] = checkout
     return checkout

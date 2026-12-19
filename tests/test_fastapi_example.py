@@ -78,6 +78,42 @@ def test_a_checkout_that_does_not_verify_never_reaches_a_handler(client, checkou
     refused = client.post("/checkout-sessions", json=checkout)
     assert refused.status_code == 422
     assert refused.json()["code"] == "VERIFICATION_FAILED"
-    checkout_id = client.post("/checkout-sessions", json=CHECKOUT).json()["id"]
-    assert client.put(f"/checkout-sessions/{checkout_id}", json=checkout).status_code == 422
-    assert client.get(f"/checkout-sessions/{checkout_id}").json()["totals"] == CHECKOUT["totals"]
+    _assert_a_refused_update_changes_nothing(client, checkout)
+
+
+def _assert_a_refused_update_changes_nothing(client, checkout):
+    stored = client.post("/checkout-sessions", json=CHECKOUT).json()
+    assert client.put(f"/checkout-sessions/{stored['id']}", json=checkout).status_code == 422
+    assert client.get(f"/checkout-sessions/{stored['id']}").json() == stored
+
+
+@pytest.mark.parametrize("rate,tax", [("0", 0), ("0.05", 500), (None, 0)], ids=["zero", "lower", "none"])
+def test_a_rate_that_is_not_the_merchants_is_refused(client, rate, tax):
+    """The middleware proves tax = rate x base; only the merchant can say the rate is right."""
+    totals = [{"type": "subtotal", "amount": 10000}, *([{"type": "tax", "amount": tax}] if tax else []),
+              {"type": "total", "amount": 10000 + tax}]
+    checkout = _with(totals=totals, tax_rate=rate)
+    if rate is None:
+        del checkout["tax_rate"]
+    refused = client.post("/checkout-sessions", json=checkout)
+    assert refused.status_code == 422
+    assert "merchant's rate" in refused.json()["detail"]
+    _assert_a_refused_update_changes_nothing(client, checkout)
+
+
+def test_the_rate_may_be_a_json_number(client):
+    created = client.post("/checkout-sessions", json=_with(tax_rate=0.0825))
+    assert created.status_code == 201, created.text
+
+
+def test_the_stored_checkout_keeps_every_field_the_middleware_verified(client):
+    """quantity_unit changes the line's amount, so dropping it would store a different checkout."""
+    line = {"id": "li_1", "quantity": 125,
+            "item": {"id": "fasteners", "title": "Fasteners", "price": 1299,
+                     "quantity_unit": {"unit": "KGM", "scale": 2, "display_text": "kg"}}}
+    totals = [{"type": "subtotal", "amount": 1624}, {"type": "tax", "amount": 134},
+              {"type": "total", "amount": 1758}]
+    checkout = _with(line_items=[line], totals=totals, messages=[{"type": "info", "content": "converted"}])
+    created = client.post("/checkout-sessions", json=checkout)
+    assert created.status_code == 201, created.text
+    assert {k: v for k, v in created.json().items() if k != "id"} == checkout
