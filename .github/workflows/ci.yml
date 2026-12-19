@@ -243,11 +243,12 @@ jobs:
       - name: Run the tests on the image's Python
         # Adds the locked dev extra inside a throwaway container (the image
         # itself ships without it), wheel-only as in the test job. The tests
-        # are not in the image: tests/ and middleware/ (the licence copies a
-        # test compares) are mounted read-only.
+        # are not in the image: tests/, middleware/ (the licence copies a
+        # test compares) and examples/ (the FastAPI example a test runs) are
+        # mounted read-only.
         run: >-
           docker run --rm
-          -v "$PWD/tests:/app/tests:ro" -v "$PWD/middleware:/app/middleware:ro"
+          -v "$PWD/tests:/app/tests:ro" -v "$PWD/middleware:/app/middleware:ro" -v "$PWD/examples:/app/examples:ro"
           --entrypoint sh qwed-ucp:ci -c
           "uv sync --locked --no-build --no-install-project --extra dev
           && PYTHONPATH=src .venv/bin/python -m pytest tests/ -q -p no:cacheprovider"
