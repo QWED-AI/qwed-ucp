@@ -597,6 +597,25 @@ class MoneyGuard:
             amounts.append(amount)
         return findings + self._check_amounts("tax", key, amounts, tax, units)
     
+    def _minor_tax_inputs(self, subtotal: object, tax_amount: object, rate: object) -> MoneyGuardResult | None:
+        """verify_tax_rate's inputs in the minor format: amounts as integers
+        of minor units, the rate as a fraction from 0 to 1. None when fine."""
+        for name, value in (("subtotal", subtotal), ("tax_amount", tax_amount)):
+            number = minor_decimal(value)
+            if number is None or number < 0:
+                return MoneyGuardResult(
+                    verified=False,
+                    error=f"{name} {show(value)} is not an integer of minor units from 0 to {MAX_SAFE_INTEGER}",
+                    details={name: show(value), "context": self.context.as_dict()},
+                )
+        if parse_rate(rate) is None:
+            return MoneyGuardResult(
+                verified=False,
+                error=f"tax rate {show(rate)} is not a fraction from 0 to 1",
+                details={"tax_rate": show(rate), "context": self.context.as_dict()},
+            )
+        return None
+
     def verify_tax_rate(
         self, 
         subtotal: Decimal, 
@@ -619,21 +638,9 @@ class MoneyGuard:
         Returns:
             MoneyGuardResult with verification status
         """
-        if self.context.minor:
-            for name, value in (("subtotal", subtotal), ("tax_amount", tax_amount)):
-                number = minor_decimal(value)
-                if number is None or number < 0:
-                    return MoneyGuardResult(
-                        verified=False,
-                        error=f"{name} {show(value)} is not an integer of minor units from 0 to {MAX_SAFE_INTEGER}",
-                        details={name: show(value), "context": self.context.as_dict()},
-                    )
-            if parse_rate(expected_rate) is None:
-                return MoneyGuardResult(
-                    verified=False,
-                    error=f"tax rate {show(expected_rate)} is not a fraction from 0 to 1",
-                    details={"tax_rate": show(expected_rate), "context": self.context.as_dict()},
-                )
+        refusal = self._minor_tax_inputs(subtotal, tax_amount, expected_rate) if self.context.minor else None
+        if refusal is not None:
+            return refusal
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
         if units is not None and self.context.minor:
             units = 0

@@ -659,7 +659,7 @@ def test_as_float_keeps_an_ordinary_value():
 def test_decimal_line_details_stay_json_for_a_value_past_the_float_range():
     result = LineItemsGuard(amount_format="decimal").verify_item(Decimal("1E+400"), 1, Decimal(0))
     assert result.verified is False
-    json.dumps(result.details, allow_nan=False, default=str)
+    json.dumps(result.details, allow_nan=False)
 
 
 def test_writable_replaces_an_int_key_too_large_to_write():
@@ -786,6 +786,13 @@ def test_a_fastapi_verification_that_raises_records_the_context(monkeypatch):
     ({"line_items": [{"id": "l", "quantity": 1, "item": {"price": 1.5}}]}, False),
     ({"line_items": [{"id": "l", "quantity": 1, "item": "x"}]}, False),
     ({"line_items": ["x"]}, False),
+    ({"line_items": [{"id": "l", "quantity": 1, "item": None}]}, False),
+    ({"line_items": [{"id": "l", "quantity": None, "item": {"price": 1}}]}, False),
+    ({"line_items": [{"id": "l", "quantity": 1, "item": {"price": None}}]}, False),
+    ({"line_items": [{"id": "l", "item": {}}]}, True),
+    ({"line_items": None}, False),
+    ({"line_items": {"id": "l"}}, False),
+    ({"line_items": []}, True),
 ])
 def test_the_manual_schema_fallback_checks_minor_amounts(monkeypatch, change, ok):
     from qwed_ucp.guards import schema

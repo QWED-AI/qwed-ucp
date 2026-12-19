@@ -139,29 +139,42 @@ UCP_CHECKOUT_SCHEMA = {
 }
 
 
+def _at_least(value: object, low: int) -> bool:
+    number = to_minor(value)
+    return number is not None and number >= low
+
+
+def _line_errors(i: int, line: object) -> list[str]:
+    """What UCP_CHECKOUT_SCHEMA says of one line item. A key that is present
+    must hold a valid value: "item": null is not an object."""
+    if not isinstance(line, dict):
+        return [f"line_items[{i}] must be an object"]
+    errors = []
+    if "quantity" in line and not _at_least(line["quantity"], 1):
+        errors.append(f"line_items[{i}].quantity must be an integer from 1 to {MAX_SAFE_INTEGER}")
+    if "item" not in line:
+        return errors
+    item = line["item"]
+    if not isinstance(item, dict):
+        errors.append(f"line_items[{i}].item must be an object")
+    elif "price" in item and not _at_least(item["price"], 0):
+        errors.append(f"line_items[{i}].item.price must be an integer from 0 to {MAX_SAFE_INTEGER}")
+    return errors
+
+
 def _minor_amount_errors(checkout: dict[str, Any]) -> list[str]:
     """What UCP_CHECKOUT_SCHEMA says of amounts, for the manual fallback."""
-    errors = []
     totals = checkout.get("totals")
-    for i, entry in enumerate(totals if isinstance(totals, list) else []):
-        if isinstance(entry, dict) and "amount" in entry and to_minor(entry["amount"]) is None:
-            errors.append(f"totals[{i}].amount must be an integer within ±{MAX_SAFE_INTEGER}")
-    lines = checkout.get("line_items")
-    for i, line in enumerate(lines if isinstance(lines, list) else []):
-        if not isinstance(line, dict):
-            errors.append(f"line_items[{i}] must be an object")
-            continue
-        if "quantity" in line:
-            quantity = to_minor(line["quantity"])
-            if quantity is None or quantity < 1:
-                errors.append(f"line_items[{i}].quantity must be an integer from 1 to {MAX_SAFE_INTEGER}")
-        item = line.get("item")
-        if item is not None and not isinstance(item, dict):
-            errors.append(f"line_items[{i}].item must be an object")
-        elif isinstance(item, dict) and "price" in item:
-            price = to_minor(item["price"])
-            if price is None or price < 0:
-                errors.append(f"line_items[{i}].item.price must be an integer from 0 to {MAX_SAFE_INTEGER}")
+    errors = [f"totals[{i}].amount must be an integer within ±{MAX_SAFE_INTEGER}"
+              for i, entry in enumerate(totals if isinstance(totals, list) else [])
+              if isinstance(entry, dict) and "amount" in entry and to_minor(entry["amount"]) is None]
+    if "line_items" not in checkout:
+        return errors
+    lines = checkout["line_items"]
+    if not isinstance(lines, list):
+        return [*errors, f"'line_items' must be an array, got {type(lines).__name__}"]
+    for i, line in enumerate(lines):
+        errors.extend(_line_errors(i, line))
     return errors
 
 

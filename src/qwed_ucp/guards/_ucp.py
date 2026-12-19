@@ -269,13 +269,41 @@ _BRACKET_SEGMENT = re.compile(r"\$\[[ \t\n\r]*('[^'\\]*'|\"[^\"\\]*\")[ \t\n\r]*
 # RFC 9535 index: no sign, no leading zero), then a path inside that line.
 _ALL_LINES = re.compile(r"(?:\[[ \t\n\r]*\*[ \t\n\r]*\]|\.\*)(?=[.\[]|\Z)")
 _ONE_LINE = re.compile(r"\[[ \t\n\r]*(0|[1-9]\d*)[ \t\n\r]*\](?=[.\[]|\Z)", re.ASCII)
-# Inside a line: member names (dot or quoted), indices and wildcards only.
-# Anything else (a filter, a slice, a union, a stray character) is not read.
-_IN_LINE = re.compile(
-    r"(?:\.[A-Za-z_]\w*|\.\*"
-    r"|\[[ \t\n\r]*(?:'[^'\\]*'|\"[^\"\\]*\"|\*|0|[1-9]\d*)[ \t\n\r]*\])*",
-    re.ASCII,
+# Inside a line, one step at a time: a member name (dot or quoted), an index
+# or a wildcard. Anything else (a filter, a slice, a union, a stray
+# character) is not read.
+_IN_LINE_STEPS = (
+    re.compile(r"\.(?:[A-Za-z_]\w*|\*)", re.ASCII),
+    re.compile(r"\[[ \t\n\r]*(?:'[^'\\]*'|\"[^\"\\]*\")[ \t\n\r]*\]"),
+    re.compile(r"\[[ \t\n\r]*(?:\*|0|[1-9]\d*)[ \t\n\r]*\]", re.ASCII),
 )
+
+
+def _in_line(path: str, pos: int) -> bool:
+    """True if path[pos:] is only steps of _IN_LINE_STEPS."""
+    while pos < len(path):
+        step = next((m for m in (r.match(path, pos) for r in _IN_LINE_STEPS) if m), None)
+        if step is None:
+            return False
+        pos = step.end()
+    return True
+
+
+def _line_items_target(rest: str, line_count: int) -> str:
+    """allocation_target for a path on line_items, from what follows it."""
+    if not rest:
+        return "lines" if line_count else "none"
+    lines = _ALL_LINES.match(rest) or _ONE_LINE.match(rest)
+    if not lines or not _in_line(rest, lines.end()):
+        return "unknown"
+    if lines.re is _ALL_LINES:
+        return "lines" if line_count else "none"
+    # Compared as text first: int() refuses more than 4300 digits, and an
+    # index longer than the line count is past the last line anyway.
+    digits = lines.group(1)
+    if len(digits) > len(str(line_count)):
+        return "none"
+    return "lines" if int(digits) < line_count else "none"
 
 
 def allocation_target(path: str, line_count: int) -> str:
@@ -304,20 +332,7 @@ def allocation_target(path: str, line_count: int) -> str:
     name = match.group(1) if dot else match.group(1)[1:-1]
     if name != "line_items":
         return "other"
-    if not rest:
-        return "lines" if line_count else "none"
-    lines = _ALL_LINES.match(rest) or _ONE_LINE.match(rest)
-    if not lines or not _IN_LINE.fullmatch(rest, lines.end()):
-        return "unknown"
-    if lines.re is _ALL_LINES:
-        return "lines" if line_count else "none"
-    index = lines
-    # Compared as text first: int() refuses more than 4300 digits, and an
-    # index longer than the line count is past the last line anyway.
-    digits = index.group(1)
-    if len(digits) > len(str(line_count)):
-        return "none"
-    return "lines" if int(digits) < line_count else "none"
+    return _line_items_target(rest, line_count)
 
 
 def _read_applied(applied: object, line_count: int) -> tuple[_Applied | None, list[Finding]]:

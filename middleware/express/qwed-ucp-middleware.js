@@ -1121,11 +1121,48 @@ function checkItemisedMinor(checkout, component, field, claimed) {
 const DOT_SEGMENT = /^\$\.([A-Za-z_]\w*)/;
 const BRACKET_SEGMENT = /^\$\[[ \t\n\r]*('[^'\\]*'|"[^"\\]*")[ \t\n\r]*\]/;
 // After line_items, as the Python _ALL_LINES and _ONE_LINE: every line, or
-// one line by its RFC 9535 index, then a path inside that line (IN_LINE, as
-// the Python _IN_LINE: member names, indices and wildcards only).
+// one line by its RFC 9535 index, then a path inside that line.
 const ALL_LINES = /^(?:\[[ \t\n\r]*\*[ \t\n\r]*\]|\.\*)(?=[.[]|$)/;
 const ONE_LINE = /^\[[ \t\n\r]*(0|[1-9]\d*)[ \t\n\r]*\](?=[.[]|$)/;
-const IN_LINE = /^(?:\.[A-Za-z_]\w*|\.\*|\[[ \t\n\r]*(?:'[^'\\]*'|"[^"\\]*"|\*|0|[1-9]\d*)[ \t\n\r]*\])*$/;
+// Inside a line, one step at a time, as the Python _IN_LINE_STEPS: a member
+// name (dot or quoted), an index or a wildcard.
+const IN_LINE_STEPS = [
+    /\.(?:[A-Za-z_]\w*|\*)/y,
+    /\[[ \t\n\r]*(?:'[^'\\]*'|"[^"\\]*")[ \t\n\r]*\]/y,
+    /\[[ \t\n\r]*(?:\*|0|[1-9]\d*)[ \t\n\r]*\]/y,
+];
+
+/** True if path.slice(pos) is only steps of IN_LINE_STEPS (as the Python _in_line). */
+function inLine(path, pos) {
+    while (pos < path.length) {
+        let next = -1;
+        for (const step of IN_LINE_STEPS) {
+            step.lastIndex = pos;
+            if (step.test(path)) {
+                next = step.lastIndex;
+                break;
+            }
+        }
+        if (next < 0) return false;
+        pos = next;
+    }
+    return true;
+}
+
+/** allocationTarget for a path on line_items, from what follows it (as the Python _line_items_target). */
+function lineItemsTarget(rest, lineCount) {
+    if (rest === '') return lineCount > 0 ? 'lines' : 'none';
+    const all = ALL_LINES.exec(rest);
+    const index = all ? null : ONE_LINE.exec(rest);
+    const lines = all || index;
+    if (!lines || !inLine(rest, lines[0].length)) return 'unknown';
+    if (all) return lineCount > 0 ? 'lines' : 'none';
+    // Compared by length first, as the Python: an index longer than the
+    // line count is past the last line, and is never converted.
+    const digits = index[1];
+    if (digits.length > String(lineCount).length) return 'none';
+    return BigInt(digits) < BigInt(lineCount) ? 'lines' : 'none';
+}
 
 /**
  * Where an allocation path points: 'lines', 'none', 'other', 'unknown' or
@@ -1142,17 +1179,7 @@ function allocationTarget(path, lineCount) {
     if (rest !== '' && rest[0] !== '.' && rest[0] !== '[') return 'unknown';
     const name = dot ? match[1] : match[1].slice(1, -1);
     if (name !== 'line_items') return 'other';
-    if (rest === '') return lineCount > 0 ? 'lines' : 'none';
-    const all = ALL_LINES.exec(rest);
-    const index = all ? null : ONE_LINE.exec(rest);
-    const lines = all || index;
-    if (!lines || !IN_LINE.test(rest.slice(lines[0].length))) return 'unknown';
-    if (all) return lineCount > 0 ? 'lines' : 'none';
-    // Compared by length first, as the Python: an index longer than the
-    // line count is past the last line, and is never converted.
-    const digits = index[1];
-    if (digits.length > String(lineCount).length) return 'none';
-    return BigInt(digits) < BigInt(lineCount) ? 'lines' : 'none';
+    return lineItemsTarget(rest, lineCount);
 }
 
 /** discounts.applied: positive magnitudes, split between discount and items_discount by their allocations. */
