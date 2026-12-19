@@ -104,6 +104,12 @@ class CheckoutResponse(CheckoutRequest):
 checkouts: dict[str, CheckoutResponse] = {}
 
 
+def checkout_fields(request: CheckoutRequest) -> dict:
+    """The checkout as sent, without an id: the server assigns the session id,
+    so a checkout read back and sent again updates the session in the path."""
+    return request.model_dump(exclude={"id"})
+
+
 def require_merchant_rate(request: CheckoutRequest) -> None:
     """Refuse a checkout whose tax_rate is not the merchant's (422)."""
     try:
@@ -129,7 +135,7 @@ async def create_checkout(request: CheckoutRequest):
     The handler then checks what only the merchant knows: the tax rate.
     """
     require_merchant_rate(request)
-    checkout = CheckoutResponse(id=str(uuid.uuid4()), **request.model_dump())
+    checkout = CheckoutResponse(id=str(uuid.uuid4()), **checkout_fields(request))
     checkouts[checkout.id] = checkout
     return checkout
 
@@ -152,7 +158,7 @@ async def update_checkout(checkout_id: str, request: CheckoutRequest):
     if checkout_id not in checkouts:
         raise HTTPException(404, "Checkout not found")
     require_merchant_rate(request)
-    checkout = CheckoutResponse(id=checkout_id, **request.model_dump())
+    checkout = CheckoutResponse(id=checkout_id, **checkout_fields(request))
     checkouts[checkout_id] = checkout
     return checkout
 

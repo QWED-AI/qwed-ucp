@@ -101,6 +101,23 @@ def test_a_rate_that_is_not_the_merchants_is_refused(client, rate, tax):
     _assert_a_refused_update_changes_nothing(client, checkout)
 
 
+def test_a_checkout_read_back_can_be_sent_again(client):
+    """A caller's id never replaces the session id: on create the server assigns
+    one, on update the path names it."""
+    first = client.post("/checkout-sessions", json=_with(id="chosen-by-caller"))
+    assert first.status_code == 201, first.text
+    stored = first.json()
+    assert stored["id"] != "chosen-by-caller"
+    again = client.put(f"/checkout-sessions/{stored['id']}", json=stored)
+    assert again.status_code == 200, again.text
+    assert again.json() == stored
+    other = client.post("/checkout-sessions", json=CHECKOUT).json()["id"]
+    moved = client.put(f"/checkout-sessions/{other}", json=stored)
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["id"] == other
+    assert client.get(f"/checkout-sessions/{stored['id']}").json() == stored
+
+
 def test_the_rate_may_be_a_json_number(client):
     created = client.post("/checkout-sessions", json=_with(tax_rate=0.0825))
     assert created.status_code == 201, created.text
