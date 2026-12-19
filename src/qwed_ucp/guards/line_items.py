@@ -52,6 +52,15 @@ class _Line(NamedTuple):
     unproven: str | None = None
 
 
+def _past_safe_integer(quantity: object) -> bool:
+    """Whether a quantity is a number above 2**53 - 1."""
+    if isinstance(quantity, bool) or not isinstance(quantity, (int, Decimal)):
+        return False
+    if isinstance(quantity, Decimal) and not quantity.is_finite():
+        return False
+    return quantity > MAX_SAFE_INTEGER
+
+
 class LineItemsGuard:
     """
     Verify line item calculations.
@@ -349,6 +358,13 @@ class LineItemsGuard:
                         error=f"{name} {show(value)} is not an integer from {least} to {MAX_SAFE_INTEGER}",
                         details={name: show(value)},
                     )
+        elif _past_safe_integer(quantity):
+            # The same bound the checkout's lines are read within.
+            return LineItemsGuardResult(
+                verified=False,
+                error=f"quantity {show(quantity)} is larger than {MAX_SAFE_INTEGER}",
+                details={"quantity": show(quantity)},
+            )
         units = DEFAULT_MINOR_UNITS if currency is None else minor_units_for(currency)
         if units is not None and self.context.minor:
             units = 0

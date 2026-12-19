@@ -574,6 +574,15 @@ class TestAmountText:
         co["line_items"].append({"id": "sku-2", "quantity": quantity})
         assert LineItemsGuard(amount_format="decimal").verify(co).status == verdict
 
+    @pytest.mark.parametrize(("quantity", "verified"), [(2**53 - 1, True), (2**53, False), (D(2**53), False),
+                                                         (2**64, False)])
+    def test_verify_item_takes_the_same_quantity_bound(self, quantity, verified):
+        guard = LineItemsGuard(amount_format="decimal")
+        result = guard.verify_item(D("0.01"), quantity, D(quantity) * D("0.01"))
+        assert result.verified is verified
+        if not verified:
+            assert "is larger than 9007199254740991" in result.error
+
     def test_a_decimal_rate_keeps_its_digit_and_exponent_bounds(self):
         assert parse_rate(D("0.1")) == D("0.1")
         assert parse_rate(D("5E-64")) == D("5E-64")
