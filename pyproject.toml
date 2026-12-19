@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 [project]
 name = "qwed-ucp"
 version = "0.6.1"
-description = "QWED verification for Universal Commerce Protocol (UCP) transactions"
+description = "Verification for agent checkouts before payment: works out every amount again from its basis, and checks state and structure. Reads its own decimal checkout format; the UCP 2026-08-25 minor-unit format is not yet supported."
 readme = "README.md"
 license = {text = "Apache-2.0"}
 authors = [

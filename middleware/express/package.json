@@ -1,7 +1,7 @@
 {
     "name": "qwed-ucp",
     "version": "0.6.1",
-    "description": "Verification guards for Universal Commerce Protocol (UCP) - Catch AI math errors before payment",
+    "description": "Verification for agent checkouts before payment: works out every amount again from its basis, and checks state and structure. Reads its own decimal checkout format; the UCP 2026-08-25 minor-unit format is not yet supported.",
     "main": "index.js",
     "types": "index.d.ts",
     "scripts": {
