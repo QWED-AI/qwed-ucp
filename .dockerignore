@@ -1,7 +1,7 @@
 # The image (the GitHub Action) gets only what it runs: the package, its lock
 # and the entrypoint (#42). Tests, fixtures, .git, samples, docs and the
-# Express middleware stay out. The docker CI job mounts tests/ and
-# middleware/ read-only to run the suite on the image's Python.
+# Express middleware stay out. The docker CI job mounts tests/, middleware/
+# and examples/ read-only to run the suite on the image's Python.
 *
 !src/
 !pyproject.toml
