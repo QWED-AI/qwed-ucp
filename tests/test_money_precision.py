@@ -5,6 +5,8 @@ import random
 from decimal import Decimal as D
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from qwed_ucp.core import UCPVerifier
 from qwed_ucp.guards._money import (
@@ -12,6 +14,7 @@ from qwed_ucp.guards._money import (
     decimal_places,
     fits_minor_units,
     minor_units_for,
+    parse_rate,
     round_money,
     to_amount,
 )
@@ -437,8 +440,15 @@ class TestReviewFollowUps:
 
     def test_arithmetic_that_would_lose_digits_is_refused_instead(self):
         # Rounded to 1000 digits, the subtotal would equal the claimed total.
-        subtotal = "1" + "0" * 1200 + ".01"
-        total = "1" + "0" * 1200 + ".00"
+        # As text this long they are refused before any arithmetic, as the
+        # Express middleware refuses them; a Python caller can still pass
+        # them as Decimals.
+        text_result = MoneyGuard(amount_format="decimal").verify(
+            checkout("USD", 1, "1" + "0" * 1200 + ".01", "1" + "0" * 1200 + ".00"))
+        assert text_result.status == TrustStatus.FAILED
+        assert "not plain decimal text" in text_result.error
+        subtotal = D("1" + "0" * 1200 + ".01")
+        total = D("1" + "0" * 1200 + ".00")
         result = UCPVerifier(amount_format="decimal").verify_checkout(checkout("USD", 1, subtotal, total))
         assert result.verified is False
         result = MoneyGuard(amount_format="decimal").verify(checkout("USD", 1, subtotal, total))
@@ -518,3 +528,51 @@ class TestAmountText:
                                                  ("-1.25", "-1.25"), ("1e2", "100"), ("1E-2", "0.01")])
     def test_plain_decimal_text_is_read(self, text, value):
         assert to_amount(text) == D(value)
+
+    # The Express middleware refuses text longer than 64 characters or written
+    # with an exponent beyond ±64; the Python guards refuse the same text, so
+    # both reach the same verdict.
+    @pytest.mark.parametrize(("text", "read"), [
+        ("0" * 61 + "0.1", True), ("0" * 62 + "0.1", False),
+        ("0.1" + "0" * 61, True), ("0.1" + "0" * 62, False),
+        ("1e-" + "0" * 60 + "1", True), ("1e-" + "0" * 61 + "1", False),
+        ("5e-64", True), ("5e-65", False), ("0.5e-64", True), ("100e-65", False), ("1E+064", True),
+        ("1e65", False), ("0e-65", False), ("-" + "0" * 59 + "0.25", True), ("-" + "0" * 60 + "0.25", False),
+    ])
+    def test_text_is_read_within_the_express_bounds(self, text, read):
+        assert (to_amount(text) is not None) is read
+        if D(text) <= 1 and D(text) >= 0:
+            assert (parse_rate(text) is not None) is read
+
+    @pytest.mark.parametrize(("value", "read"), [(1e-64, True), (1e-65, False), (5e-324, False), (1e64, True),
+                                                 (1e65, False), (1e308, False), (0.0825, True)])
+    def test_floats_are_read_within_the_express_bounds(self, value, read):
+        assert (to_amount(value) is not None) is read
+
+    def test_a_decimal_rate_keeps_its_digit_and_exponent_bounds(self):
+        assert parse_rate(D("0.1")) == D("0.1")
+        assert parse_rate(D("5E-64")) == D("5E-64")
+        assert parse_rate(D("5E-65")) is None
+        assert parse_rate(D("0." + "1" * 65)) is None
+
+    def test_a_padded_amount_or_rate_is_refused_by_the_guards(self):
+        padded = "0" * 60 + "10.00"
+        assert to_amount(padded[1:]) == D("10.00")
+        result = MoneyGuard(amount_format="decimal").verify(checkout("USD", 10, padded, padded))
+        assert result.verified is False
+        assert "Invalid amount" in result.error
+        co = {**checkout("USD", "10.00", "10.00", "9.00"), "discount_rate": "0" * 62 + "0.1"}
+        co["totals"].insert(1, {"type": "discount", "amount": "1.00"})
+        assert MoneyGuard(amount_format="decimal").verify(co).status == TrustStatus.UNVERIFIABLE
+        co["discount_rate"] = co["discount_rate"][1:]
+        assert MoneyGuard(amount_format="decimal").verify(co).verified is True
+
+    @given(st.decimals(min_value=0, max_value=1, places=4), st.integers(0, 80), st.booleans())
+    def test_a_rate_padded_to_any_length_is_read_only_within_64_characters(self, rate, width, leading):
+        text = str(rate)
+        if "e" in text.lower():
+            return
+        padded = text.rjust(width, "0") if leading else (text if "." in text else text + ".").ljust(width, "0")
+        assert (parse_rate(padded) is not None) is (len(padded) <= 64)
+        if len(padded) <= 64:
+            assert parse_rate(padded) == rate
