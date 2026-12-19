@@ -234,7 +234,7 @@ class LineItemsGuard:
         if quantity is None:
             quantity = 1  # Default to 1 if not specified
         elif type(quantity) is not int or not 1 <= quantity <= _ucp.MAX_SAFE_INTEGER:
-            # Express reads a JSON integer past 2**53 - 1 as an inexact float and refuses it.
+            # Express refuses a quantity past 2**53 - 1: Number.isSafeInteger is false for it.
             return _Line(errors=(f"Item {show_text(item_id)}: quantity must be positive integer, "
                                  f"got {show_text(quantity)}",))
 
