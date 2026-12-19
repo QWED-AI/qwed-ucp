@@ -124,12 +124,11 @@ NOT_FOUND = "Checkout not found"
 
 # The error responses, for the OpenAPI schema. The middleware's own 422
 # (VERIFICATION_FAILED) comes before any handler runs.
-REFUSED = {422: {"description": f"The checkout does not verify (from the middleware), or {WRONG_RATE}"}}
-MISSING = {404: {"description": NOT_FOUND}}
+REFUSED = f"The checkout does not verify (from the middleware), or {WRONG_RATE}"
 
 
 @app.post("/checkout-sessions", response_model=CheckoutResponse, response_model_exclude_none=True,
-          status_code=201, responses=REFUSED)
+          status_code=201, responses={422: {"description": REFUSED}})
 async def create_checkout(request: CheckoutRequest):
     """
     Create a new checkout session.
@@ -150,7 +149,7 @@ async def create_checkout(request: CheckoutRequest):
 
 
 @app.get("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True,
-         responses=MISSING)
+         responses={404: {"description": NOT_FOUND}})
 async def get_checkout(checkout_id: str):
     """Get checkout session by ID."""
     if checkout_id not in checkouts:
@@ -159,7 +158,7 @@ async def get_checkout(checkout_id: str):
 
 
 @app.put("/checkout-sessions/{checkout_id}", response_model=CheckoutResponse, response_model_exclude_none=True,
-         responses={**MISSING, **REFUSED})
+         responses={404: {"description": NOT_FOUND}, 422: {"description": REFUSED}})
 async def update_checkout(checkout_id: str, request: CheckoutRequest):
     """
     Update checkout session.
