@@ -729,6 +729,14 @@ containing PII, PCI-DSS compliant environments.
 >   a decimal checkout that carries one is `UNVERIFIABLE`, so drop the tag or
 >   convert the amounts. The decimal format is to be deprecated in 0.8.0 and
 >   removed in 1.0.0.
+> - The Python guards read amounts, rates and quantities within the bounds the
+>   Express middleware already used (#83), and refuse:
+>   - text longer than 64 characters, or written with an exponent beyond ±64;
+>   - an integer amount of 1e65 or more;
+>   - in the decimal format, a quantity past 2**53 − 1.
+>
+>   Express gave these verdicts in 0.6.1 already. A Python caller can still
+>   pass a larger amount as a `Decimal`.
 > - Statuses are UCP's: `canceled` (not `cancelled`); `failed` is gone. A
 >   checkout must have a status.
 > - Line items carry their price in `item.price`. A top-level `price` is no
@@ -760,7 +768,10 @@ containing PII, PCI-DSS compliant environments.
       `rounding-mode`
 - [x] Python and Express reach the same verdict on every case in
       `tests/fixtures/basis_parity*.json`, now including the specification's
-      own examples
+      own examples, and on amounts, rates and quantities at the bounds Express
+      reads them within (#83)
+- [x] The minor-format readers and discount checks split into smaller
+      functions, with no verdict change (#79)
 
 ### v0.6.1
 
