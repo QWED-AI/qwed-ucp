@@ -5,7 +5,7 @@
     "main": "index.js",
     "types": "index.d.ts",
     "scripts": {
-        "test": "node test.js && node test-minor.js"
+        "test": "node test.js && node test-minor.js && node test-context.js"
     },
     "keywords": [
         "ucp",
@@ -37,6 +37,8 @@
         "index.js",
         "index.d.ts",
         "qwed-ucp-middleware.js",
+        "canonical.js",
+        "verification-context.js",
         "README.md",
         "LICENSE",
         "NOTICE"

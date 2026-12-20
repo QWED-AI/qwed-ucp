@@ -36,6 +36,49 @@ export interface VerificationResult {
     details: GuardResult[];
     error: string | null;
     context: ReadingContext;
+    /**
+     * "sha256:" and the SHA-256 of the checkout's canonical JSON (RFC 8785),
+     * as the Python verifier records it; null when the checkout has no
+     * canonical encoding.
+     */
+    checkoutHash: string | null;
+}
+
+/** QWED Verification Context v1.0 (qwed-verification spec v1.0). */
+export type VerificationContextVerdict = 'VERIFIED' | 'UNVERIFIABLE' | 'BLOCKED';
+export type Admission = 'ADMIT' | 'DENY';
+
+export interface VerificationContextDocument {
+    spec_version: '1.0';
+    object: { formal_statement: string };
+    context: {
+        interpretation: { dialect: string };
+        proof: {
+            verifier: 'qwed-ucp';
+            verifier_version: string;
+            configuration: {
+                implementation: 'express' | 'python';
+                guards: string[];
+                amount_format?: 'minor' | 'decimal';
+                spec_version?: string | null;
+                rounding_mode?: string;
+            };
+            outcome_treatment: string;
+        };
+        evidence: {
+            evidence: {
+                checkout_hash: string | null;
+                status: string | null;
+                guards: { guard: string; status: string }[] | null;
+            };
+            /** "sha256:<hex>" when the verdict is VERIFIED, else null */
+            proof_ref: string | null;
+        };
+        /** Gate on admission === 'ADMIT', never on the verdict. */
+        decision: { admission: Admission };
+    };
+    /** FAILED is VERIFIED with admission DENY: the checkout was proven wrong. */
+    verdict: VerificationContextVerdict;
 }
 
 export interface GuardResult {
@@ -170,6 +213,13 @@ export function verifyState(checkout: Checkout, options?: VerificationOptions): 
  * Verify line items calculate correctly
  */
 export function verifyLineItems(checkout: Checkout, options?: VerificationOptions): GuardVerdict;
+
+/**
+ * The result as a QWED Verification Context v1.0 document. Never throws: a
+ * result verifyCheckoutLocally did not record is BLOCKED. Gate on
+ * `document.context.decision.admission === 'ADMIT'`.
+ */
+export function toVerificationContext(result: VerificationResult): VerificationContextDocument;
 
 /**
  * Alias for createQWEDUCPMiddleware

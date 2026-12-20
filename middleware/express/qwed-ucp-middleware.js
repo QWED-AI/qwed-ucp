@@ -13,6 +13,8 @@
 const DEFAULT_VERIFY_PATHS = ['/checkout', '/checkout-sessions', '/payment', '/cart'];
 const DEFAULT_VERIFY_METHODS = ['POST', 'PUT', 'PATCH'];
 const PACKAGE_VERSION = require('./package.json').version;
+const { sha256Ref } = require('./canonical');
+const { toVerificationContext } = require('./verification-context');
 
 /**
  * Create QWED-UCP verification middleware for Express.js
@@ -275,7 +277,19 @@ function verifyCheckoutLocally(checkout, options) {
     const lineItemsResult = verifyLineItems(checkout, context);
     addGuardResult(result, 'Line Items Guard', lineItemsResult);
 
+    // "sha256:" and the SHA-256 of the checkout's canonical JSON (RFC 8785),
+    // as the Python verifier records it; null when the checkout has no
+    // canonical encoding. toVerificationContext(result) names it.
+    result.checkoutHash = checkoutHash(checkout);
     return result;
+}
+
+function checkoutHash(checkout) {
+    try {
+        return sha256Ref(checkout);
+    } catch (error) {
+        return null;
+    }
 }
 
 function addGuardResult(result, name, guardResult) {
@@ -1651,4 +1665,5 @@ module.exports = {
     verifyState,
     verifyLineItems,
     makeContext,
+    toVerificationContext,
 };

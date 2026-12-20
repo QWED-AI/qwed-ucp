@@ -1,0 +1,108 @@
+/**
+ * The canonical JSON encoding of the QWED Verification Context, as
+ * src/qwed_ucp/canonical.py: qwed-verification spec v1.0 section 3.3
+ * (RFC 8785). UTF-8, keys sorted by UTF-16 code units (JavaScript's own
+ * string order), no whitespace, numbers as Number.prototype.toString writes
+ * them. A proof_ref and a checkout's hash are SHA-256 of this encoding.
+ *
+ * Takes plain JSON values only (null, booleans, finite numbers, strings,
+ * arrays, and objects whose prototype is Object.prototype or null, with own
+ * data properties) and throws CanonicalJsonError for anything else, for a
+ * lone UTF-16 surrogate, and for nesting deeper than 64.
+ *
+ * Tested against qwed-verification's shared vectors (test-context.js).
+ */
+
+'use strict';
+
+const crypto = require('crypto');
+
+const MAX_DEPTH = 64;
+
+class CanonicalJsonError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'CanonicalJsonError';
+    }
+}
+
+function string(value) {
+    for (let i = 0; i < value.length; i++) {
+        const unit = value.charCodeAt(i);
+        if (unit >= 0xd800 && unit <= 0xdbff) {
+            const next = value.charCodeAt(i + 1);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                i++;
+                continue;
+            }
+            throw new CanonicalJsonError('a string holds a lone UTF-16 surrogate');
+        }
+        if (unit >= 0xdc00 && unit <= 0xdfff) {
+            throw new CanonicalJsonError('a string holds a lone UTF-16 surrogate');
+        }
+    }
+    // JSON.stringify escapes what RFC 8785 escapes: '"', '\\' and characters
+    // below U+0020 (as \b \t \n \f \r or \u00xx, lowercase).
+    return JSON.stringify(value);
+}
+
+function number(value) {
+    if (!Number.isFinite(value)) {
+        throw new CanonicalJsonError('NaN and infinities have no canonical encoding');
+    }
+    return Object.is(value, -0) ? '0' : String(value);
+}
+
+function isPlainObject(value) {
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
+
+function encode(value, depth) {
+    if (value === null) return 'null';
+    switch (typeof value) {
+        case 'boolean': return value ? 'true' : 'false';
+        case 'number': return number(value);
+        case 'string': return string(value);
+        case 'object': break;
+        default: throw new CanonicalJsonError(`${typeof value} is not a JSON value`);
+    }
+    if (depth >= MAX_DEPTH) throw new CanonicalJsonError('a value nested too deeply');
+    if (Array.isArray(value)) {
+        if (Object.getPrototypeOf(value) !== Array.prototype) {
+            throw new CanonicalJsonError('an array subclass is not a JSON value');
+        }
+        const items = [];
+        for (let i = 0; i < value.length; i++) {
+            const desc = Object.getOwnPropertyDescriptor(value, i);
+            if (!desc || !('value' in desc)) throw new CanonicalJsonError('an array with a hole or an accessor');
+            items.push(encode(desc.value, depth + 1));
+        }
+        return '[' + items.join(',') + ']';
+    }
+    if (!isPlainObject(value)) {
+        throw new CanonicalJsonError('only plain objects are JSON values');
+    }
+    if (Object.getOwnPropertySymbols(value).length) {
+        throw new CanonicalJsonError('an object with symbol keys');
+    }
+    const keys = Object.keys(value).sort();
+    const members = keys.map(key => {
+        const desc = Object.getOwnPropertyDescriptor(value, key);
+        if (!('value' in desc)) throw new CanonicalJsonError('an object with an accessor property');
+        return string(key) + ':' + encode(desc.value, depth + 1);
+    });
+    return '{' + members.join(',') + '}';
+}
+
+/** `value` in the canonical encoding, or a CanonicalJsonError. */
+function canonicalJson(value) {
+    return encode(value, 0);
+}
+
+/** "sha256:" and the hex SHA-256 of `value`'s canonical encoding. */
+function sha256Ref(value) {
+    return 'sha256:' + crypto.createHash('sha256').update(canonicalJson(value), 'utf8').digest('hex');
+}
+
+module.exports = { CanonicalJsonError, canonicalJson, sha256Ref };

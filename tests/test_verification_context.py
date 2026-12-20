@@ -259,3 +259,55 @@ def test_never_raises(result):
 
     document = check_document(verification_context(result))
     assert (document["verdict"], admission(document)) == ("BLOCKED", "DENY")
+
+
+# The cases the Express middleware's documents must agree on
+# (middleware/express/test-context.js reads the same file).
+PARITY = json.loads(
+    (Path(__file__).parent / "fixtures" / "verification_context_parity.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", PARITY["cases"], ids=lambda c: c["name"])
+def test_parity_cases(case):
+    result = UCPVerifier(**case["options"]).verify_checkout(case["checkout"])
+    document = check_document(result.to_verification_context())
+    expected = case["expected"]
+    assert result.checkout_hash == expected["checkout_hash"]
+    assert result.status.name == expected["status"]
+    assert document["verdict"] == expected["verdict"]
+    assert admission(document) == expected["admission"]
+    assert document["object"]["formal_statement"] == expected["formal_statement"]
+    assert document["context"]["interpretation"] == expected["interpretation"]
+    assert document["context"]["proof"]["outcome_treatment"] == expected["outcome_treatment"]
+
+
+def test_express_documents_are_valid_and_agree(tmp_path):
+    """The Express middleware's documents for the shared cases, checked
+    against the spec's schema here (Node has no schema validator in the
+    package's dependencies)."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    express = Path(__file__).parent.parent / "middleware" / "express"
+    out = tmp_path / "documents.json"
+    env = dict(__import__("os").environ, QWED_UCP_EMIT_DOCUMENTS=str(out))
+    subprocess.run([node, "--test-name-pattern", "emit the documents", "test-context.js"],
+                   cwd=express, env=env, check=True, capture_output=True)
+    documents = json.loads(out.read_text(encoding="utf-8"))
+    assert len(documents) == len(PARITY["cases"])
+    for case, document in zip(PARITY["cases"], documents):
+        check_document(document)
+        python = UCPVerifier(**case["options"]).verify_checkout(case["checkout"]).to_verification_context()
+        # The same document but for the proof layer's implementation and guards.
+        for doc in (document, python):
+            configuration = doc["context"]["proof"]["configuration"]
+            del configuration["implementation"], configuration["guards"]
+            doc["context"]["evidence"]["proof_ref"] = None
+            for guard in doc["context"]["evidence"]["evidence"]["guards"] or []:
+                guard.pop("guard")
+        assert document["context"]["evidence"]["evidence"].pop("guards") is not None
+        python["context"]["evidence"]["evidence"].pop("guards")
+        assert document == python, case["name"]

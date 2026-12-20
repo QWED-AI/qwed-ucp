@@ -1,0 +1,263 @@
+'use strict';
+/**
+ * The canonical encoding and the Verification Context document (#80),
+ * against qwed-verification's shared vectors and the cases shared with the
+ * Python verifier (tests/fixtures/verification_context_parity.json).
+ *
+ * Run: npm test.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { canonicalJson, sha256Ref, CanonicalJsonError } = require('./canonical');
+const m = require('./qwed-ucp-middleware');
+const index = require('./index');
+const { version } = require('./package.json');
+
+const FIXTURES = path.join(__dirname, '..', '..', 'tests', 'fixtures');
+const load = name => JSON.parse(fs.readFileSync(path.join(FIXTURES, name), 'utf8'));
+const ENCODING = load('qwed_verification/canonical-json.json');
+const DOCUMENTS = load('qwed_verification/verification-context.json');
+const PARITY = load('verification_context_parity.json');
+
+/**
+ * JSON text read as the canonical encoding reads it (RFC 8785 reads
+ * I-JSON): a key named twice, an integer literal no double holds exactly,
+ * a number beyond the largest double and anything not JSON are refused.
+ * JSON.parse keeps the last of two keys and rounds integers.
+ */
+function readJsonText(text) {
+    let i = 0;
+    const fail = why => { throw new CanonicalJsonError(`${why} at ${i}`); };
+    const ws = () => { while (i < text.length && ' \t\n\r'.includes(text[i])) i++; };
+    function value() {
+        ws();
+        const c = text[i];
+        if (c === '{') return object();
+        if (c === '[') return array();
+        if (c === '"') return string();
+        if (text.startsWith('true', i)) { i += 4; return true; }
+        if (text.startsWith('false', i)) { i += 5; return false; }
+        if (text.startsWith('null', i)) { i += 4; return null; }
+        return number();
+    }
+    function object() {
+        i++;
+        const out = {};
+        const seen = new Set();
+        ws();
+        if (text[i] === '}') { i++; return out; }
+        for (;;) {
+            ws();
+            if (text[i] !== '"') fail('key expected');
+            const key = string();
+            if (seen.has(key)) fail('duplicate key');
+            seen.add(key);
+            ws();
+            if (text[i++] !== ':') fail('colon expected');
+            Object.defineProperty(out, key, { value: value(), enumerable: true, writable: true, configurable: true });
+            ws();
+            if (text[i] === ',') { i++; continue; }
+            if (text[i] === '}') { i++; return out; }
+            fail('object not closed');
+        }
+    }
+    function array() {
+        i++;
+        const out = [];
+        ws();
+        if (text[i] === ']') { i++; return out; }
+        for (;;) {
+            out.push(value());
+            ws();
+            if (text[i] === ',') { i++; continue; }
+            if (text[i] === ']') { i++; return out; }
+            fail('array not closed');
+        }
+    }
+    function string() {
+        const match = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/.exec(text.slice(i));
+        if (!match) fail('bad string');
+        i += match[0].length;
+        return JSON.parse(match[0]);
+    }
+    function number() {
+        const match = /^-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(i));
+        if (!match) fail('not JSON');
+        i += match[0].length;
+        const n = Number(match[0]);
+        if (!Number.isFinite(n)) fail('beyond the largest double');
+        if (!match[1] && !match[2] && BigInt(match[0]) !== BigInt(n)) fail('inexact integer');
+        return n;
+    }
+    const out = value();
+    ws();
+    if (i !== text.length) fail('trailing text');
+    return out;
+}
+
+const textOf = v => v.json !== undefined ? v.json : v.json_parts.map(([part, times]) => part.repeat(times)).join('');
+
+test('canonical encoding: the shared vectors encode', () => {
+    for (const vector of ENCODING.encodes) {
+        const canonical = canonicalJson(readJsonText(textOf(vector)));
+        assert.equal(canonical, vector.canonical, vector.name);
+        assert.equal('sha256:' + crypto.createHash('sha256').update(canonical, 'utf8').digest('hex'),
+            vector.proof_ref, vector.name);
+    }
+});
+
+test('canonical encoding: the shared vectors are refused', () => {
+    for (const vector of ENCODING.refuses) {
+        assert.throws(() => canonicalJson(readJsonText(textOf(vector))), CanonicalJsonError, vector.name);
+    }
+});
+
+function documentProofRef(text) {
+    let doc;
+    try { doc = readJsonText(text); } catch (e) { return null; }
+    const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+    if (!isObj(doc) || !isObj(doc.object) || !isObj(doc.context) || !isObj(doc.context.evidence)) return null;
+    if (!Object.prototype.hasOwnProperty.call(doc.object, 'formal_statement')) return null;
+    const evidence = {};
+    for (const key of Object.keys(doc.context.evidence)) {
+        if (key !== 'proof_ref') evidence[key] = doc.context.evidence[key];
+    }
+    try {
+        return sha256Ref({ formal_statement: doc.object.formal_statement, context: { ...doc.context, evidence } });
+    } catch (e) {
+        return null;
+    }
+}
+
+test('documents: the shared proof_ref vectors', () => {
+    for (const vector of DOCUMENTS.documents) {
+        const computed = documentProofRef(textOf(vector));
+        if (vector.proof_ref.refused) assert.equal(computed, null, vector.name);
+        else assert.equal(computed, vector.proof_ref.value, vector.name);
+    }
+});
+
+test('canonical encoding refuses what JSON cannot hold', () => {
+    class Sub extends Array {}
+    const holed = [1, , 3]; // eslint-disable-line no-sparse-arrays
+    const accessor = Object.defineProperty({}, 'a', { get: () => 1, enumerable: true });
+    let deep = [];
+    for (let i = 0; i < 200; i++) deep = [deep];
+    for (const value of [NaN, Infinity, -Infinity, undefined, 1n, () => 1, Symbol('s'), new Date(0),
+        new Map(), Buffer.from('x'), '\ud800', 'a\udc00', { '\ud800': 1 }, holed, Sub.from([1]),
+        accessor, { [Symbol('k')]: 1 }, deep]) {
+        assert.throws(() => canonicalJson(value), CanonicalJsonError, String(typeof value));
+    }
+    assert.equal(canonicalJson(-0), '0');
+    assert.equal(canonicalJson(Object.create(null)), '{}');
+    assert.equal(canonicalJson('\ud83d\ude00'), '"\ud83d\ude00"');
+});
+
+/** The document is whole and keeps the spec's verdict invariants. */
+function checkDocument(document) {
+    assert.equal(document.spec_version, '1.0');
+    assert.deepEqual(Object.keys(document).sort(), ['context', 'object', 'spec_version', 'verdict']);
+    const proofRef = document.context.evidence.proof_ref;
+    if (document.verdict === 'VERIFIED') {
+        assert.equal(proofRef, documentProofRef(JSON.stringify(document)));
+    } else {
+        assert.ok(['UNVERIFIABLE', 'BLOCKED'].includes(document.verdict));
+        assert.equal(proofRef, null);
+        assert.equal(document.context.decision.admission, 'DENY');
+    }
+    return document;
+}
+
+const options = o => ({
+    amountFormat: o.amount_format, specVersion: o.spec_version, roundingMode: o.rounding_mode,
+});
+
+test('parity: the Python verifier and Express agree on every shared case', () => {
+    for (const c of PARITY.cases) {
+        const result = m.verifyCheckoutLocally(c.checkout, options(c.options));
+        const document = checkDocument(m.toVerificationContext(result));
+        const e = c.expected;
+        assert.equal(result.checkoutHash, e.checkout_hash, c.name);
+        assert.equal(result.status, e.status, c.name);
+        assert.equal(document.verdict, e.verdict, c.name);
+        assert.equal(document.context.decision.admission, e.admission, c.name);
+        assert.equal(document.object.formal_statement, e.formal_statement, c.name);
+        assert.deepEqual(document.context.interpretation, e.interpretation, c.name);
+        assert.equal(document.context.proof.outcome_treatment, e.outcome_treatment, c.name);
+        assert.equal(document.context.evidence.evidence.checkout_hash, e.checkout_hash, c.name);
+        assert.equal(document.context.proof.verifier, 'qwed-ucp');
+        assert.equal(document.context.proof.verifier_version, version);
+        assert.equal(document.context.proof.configuration.implementation, 'express');
+    }
+});
+
+test('the document is exported from the package entry', () => {
+    assert.equal(index.toVerificationContext, m.toVerificationContext);
+});
+
+const VERIFIED_CASE = PARITY.cases.find(c => c.name === 'minor, verified');
+const verifiedResult = () => m.verifyCheckoutLocally(structuredClone(VERIFIED_CASE.checkout));
+
+test('a result verifyCheckoutLocally did not record is never admitted', () => {
+    const tampers = {
+        'guard failed': r => { r.details[1].status = 'FAILED'; r.details[1].verified = false; },
+        'guard renamed': r => { r.details[0].guard = 'Currency guard'; },
+        'guard dropped': r => { r.details.pop(); },
+        'guard verified truthy': r => { r.details[0].verified = 1; },
+        'verified false': r => { r.verified = false; },
+        'verified string': r => { r.verified = 'true'; },
+        'status lowercase': r => { r.status = 'verified'; },
+        'status inherited': r => { delete r.status; Object.setPrototypeOf(r, { status: 'VERIFIED' }); },
+        'other version': r => { r.context = { ...r.context, qwed_ucp_version: '0.6.0' }; },
+        'extra context key': r => { r.context = { ...r.context, extra: 1 }; },
+        'unknown format': r => { r.context = { ...r.context, amount_format: 'MINOR' }; },
+        'decimal with a spec version': r => { r.context = { ...r.context, amount_format: 'decimal' }; },
+        'no hash': r => { r.checkoutHash = null; },
+        'hash uppercase': r => { r.checkoutHash = r.checkoutHash.toUpperCase().replace('SHA256', 'sha256'); },
+        'hash with newline': r => { r.checkoutHash += '\n'; },
+        'hash short': r => { r.checkoutHash = r.checkoutHash.slice(0, -1); },
+    };
+    for (const [name, tamper] of Object.entries(tampers)) {
+        const result = verifiedResult();
+        tamper(result);
+        const document = checkDocument(m.toVerificationContext(result));
+        assert.equal(document.verdict, 'BLOCKED', name);
+        assert.equal(document.context.decision.admission, 'DENY', name);
+    }
+});
+
+test('toVerificationContext never throws', () => {
+    const hostile = new Proxy({}, { get() { throw new Error('boom'); }, getPrototypeOf() { throw new Error('boom'); } });
+    for (const value of [undefined, null, 1, 'VERIFIED', [], { verified: true, status: 'VERIFIED' }, hostile]) {
+        const document = checkDocument(m.toVerificationContext(value));
+        assert.equal(document.verdict, 'BLOCKED');
+    }
+});
+
+test('a checkout without a canonical encoding is BLOCKED', () => {
+    for (const note of [NaN, Infinity, '\ud800', 1n]) {
+        const checkout = structuredClone(VERIFIED_CASE.checkout);
+        checkout.note = note;
+        const result = m.verifyCheckoutLocally(checkout);
+        assert.equal(result.checkoutHash, null);
+        assert.equal(m.toVerificationContext(result).verdict, 'BLOCKED');
+    }
+});
+
+test('no error text or checkout value is copied into the document', () => {
+    const checkout = structuredClone(VERIFIED_CASE.checkout);
+    checkout.line_items[0].id = 'SECRET-LINE-ID';
+    checkout.totals[2].amount = 10826;
+    const text = JSON.stringify(m.toVerificationContext(m.verifyCheckoutLocally(checkout)));
+    assert.ok(!text.includes('SECRET-LINE-ID'));
+    assert.ok(!text.includes('10826'));
+});
+
+test('emit the documents for the Python test', { skip: !process.env.QWED_UCP_EMIT_DOCUMENTS }, () => {
+    const out = PARITY.cases.map(c => m.toVerificationContext(m.verifyCheckoutLocally(c.checkout, options(c.options))));
+    fs.writeFileSync(process.env.QWED_UCP_EMIT_DOCUMENTS, JSON.stringify(out));
+});
