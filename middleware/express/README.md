@@ -229,7 +229,7 @@ Gate on the admission, never on the verdict: a checkout proven wrong
 verified flags, guards, context and hash are well formed and agree with
 each other. Anything else gives a `BLOCKED` document, and so does a
 checkout with no canonical encoding (a non-enumerable member, NaN, a lone
-surrogate, a number beyond 2**53). A change that stays consistent (another
+surrogate, nesting deeper than 64, a number beyond 2**53). A change that stays consistent (another
 supported context or well-formed hash) or a result built by hand is not
 detected: build the document from the result `verifyCheckoutLocally`
 returned, unchanged. The document is not signed: its `proof_ref` shows it

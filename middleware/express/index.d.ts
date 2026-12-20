@@ -39,8 +39,8 @@ export interface VerificationResult {
     /**
      * "sha256:" and the SHA-256 of the checkout's canonical JSON (RFC 8785),
      * as the Python verifier records it; null when the checkout has no
-     * canonical encoding (NaN, a lone surrogate, a non-enumerable member, a
- * number beyond 2**53).
+     * canonical encoding (NaN, a lone surrogate, a non-enumerable member,
+     * nesting deeper than 64, a number beyond 2**53).
      */
     checkoutHash: string | null;
 }

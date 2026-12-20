@@ -42,7 +42,8 @@ class UCPVerificationResult:
     context: dict = field(default_factory=dict)
     # "sha256:" and the SHA-256 of the checkout's canonical JSON (RFC 8785,
     # as the QWED Verification Context hashes), or None when the checkout
-    # has no canonical encoding (not plain JSON, NaN, a lone surrogate) or
+    # has no canonical encoding (not plain JSON, NaN, a lone surrogate,
+    # nesting deeper than 64) or
     # holds a number beyond +-2**53, which the guards may read two ways.
     # Equal JSON values hash alike: 100 and 100.0 are one number, as the
     # guards read them.

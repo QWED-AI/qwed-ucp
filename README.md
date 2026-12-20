@@ -305,7 +305,7 @@ result = verifier.verify_totals_only(checkout)
 | `guards` | `list[GuardResult]` | Individual guard outcomes |
 | `verification_mode` | `str` | `"deterministic"` (a fixed label, as `engine`) |
 | `context` | `dict` | How the amounts were read: `amount_format`, `spec_version`, `rounding_mode`, `qwed_ucp_version` |
-| `checkout_hash` | `Optional[str]` | `"sha256:"` and the SHA-256 of the checkout's canonical JSON (RFC 8785); `None` when the checkout has none (NaN, a lone surrogate, any number beyond ±2**53, which the guards may read two ways) |
+| `checkout_hash` | `Optional[str]` | `"sha256:"` and the SHA-256 of the checkout's canonical JSON (RFC 8785); `None` when the checkout has none (NaN, a lone surrogate, nesting deeper than 64, any number beyond ±2**53, which the guards may read two ways) |
 
 ### Branching on `status` (preferred)
 
@@ -686,7 +686,8 @@ if not check.verified:
   the verifier's document admits it and names this checkout. One JSON value
   is one checkout: key order, `100` and `100.0`, `0` and `-0.0` hash alike
   (the guards read them alike); any other value is another checkout. A
-  checkout the encoding cannot hold (a lone surrogate, NaN) or holding any
+  checkout the encoding cannot hold (a lone surrogate, NaN, nesting deeper
+  than 64) or holding any
   number beyond ±2**53 (an integer and the double that holds it encode
   alike but the guards read them as two amounts) is not signed.
 
