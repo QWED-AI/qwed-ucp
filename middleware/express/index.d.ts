@@ -9,7 +9,9 @@ export type TrustStatus = 'VERIFIED' | 'FAILED' | 'UNVERIFIABLE';
 export interface VerificationOptions {
     /**
      * 'minor' (default): signed integers in the currency's minor units, as UCP
-     * defines them (5000 is 50.00 USD). 'decimal': the format before 0.7.0.
+     * defines them (5000 is 50.00 USD). 'decimal': the format before 0.7.0,
+     * deprecated since 0.8.0 (a one-time process warning) and to be removed
+     * in 1.0.0.
      */
     amountFormat?: 'minor' | 'decimal';
     /** UCP version read in the minor format (default '2026-08-25') */

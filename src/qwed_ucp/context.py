@@ -13,14 +13,45 @@ specification's document with interpretation, proof, evidence and decision);
 it covers only how amounts are read.
 """
 
+import os
+import sys
+import warnings
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
 # ``minor``: signed integer minor units, as UCP defines them (the default).
 # ``decimal``: decimal major units with every amount positive, the format
-# qwed-ucp read before 0.7.0. It follows no UCP version.
+# qwed-ucp read before 0.7.0. It follows no UCP version, is deprecated since
+# 0.8.0 and is to be removed in 1.0.0.
 AMOUNT_FORMATS = ("minor", "decimal")
+
+DECIMAL_DEPRECATION = (
+    "amount_format='decimal' is deprecated since qwed-ucp 0.8.0 and is to be removed in 1.0.0: "
+    "send amounts in minor units, as UCP defines them (amount_format='minor', the default)"
+)
+_PACKAGE = os.path.dirname(os.path.abspath(__file__))
+# Set while qwed_ucp rebuilds a context it already holds (from a result's
+# record), so that only the integrator's own request for the decimal format
+# warns. A ContextVar, so one thread or task never silences another.
+_REBUILDING: ContextVar[bool] = ContextVar("qwed_ucp_rebuilding_context", default=False)
+
+
+def _caller_stacklevel() -> int:
+    """The stacklevel of the first frame outside qwed_ucp (and outside
+    ReadingContext's dataclass-generated __init__), so the warning names the
+    integrator's line, not ours."""
+    frame, level = sys._getframe(2), 2  # skip this function and __post_init__
+    while frame is not None:
+        code = frame.f_code
+        ours = code is ReadingContext.__init__.__code__ or (
+            not code.co_filename.startswith("<")
+            and os.path.abspath(code.co_filename).startswith(_PACKAGE + os.sep))
+        if not ours:
+            return level
+        frame, level = frame.f_back, level + 1
+    return level
 
 # UCP versions whose checkout amounts this release reads. 2026-01-11 and
 # 2026-01-23 wrote discounts as positive amounts and are not supported.
@@ -52,6 +83,11 @@ class ReadingContext:
         _choice("amount_format", self.amount_format, AMOUNT_FORMATS)
         _choice("spec_version", self.spec_version, SPEC_VERSIONS)
         _choice("rounding_mode", self.rounding_mode, ROUNDING_MODES)
+        if self.amount_format == "decimal" and not _REBUILDING.get():
+            # Every verifier, guard and middleware builds its context here,
+            # so every way of asking for the decimal format warns. The
+            # verdicts do not change.
+            warnings.warn(DECIMAL_DEPRECATION, DeprecationWarning, stacklevel=_caller_stacklevel())
 
     @property
     def minor(self) -> bool:
@@ -71,6 +107,17 @@ class ReadingContext:
             "rounding_mode": self.rounding_mode,
             "qwed_ucp_version": __version__,
         }
+
+
+def rebuild_context(**options: Any) -> "ReadingContext":
+    """A ReadingContext qwed_ucp rebuilds from what it recorded: validated as
+    any other, without the decimal deprecation warning, which the
+    integrator's own request for that format has already given."""
+    token = _REBUILDING.set(True)
+    try:
+        return ReadingContext(**options)
+    finally:
+        _REBUILDING.reset(token)
 
 
 def make_context(

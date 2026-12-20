@@ -5,7 +5,7 @@ check: it skipped the money check without ``grand_total``, and the state
 check without ``status`` or without ``intent``. No UCP checkout has
 ``grand_total`` or ``intent``. Importing this module raises, so an
 old import fails loudly instead of passing checkouts. It is to be removed in
-0.8.0.
+0.9.0.
 
 Use ``qwed_ucp.UCPVerifier`` (``qwed_ucp.core.UCPVerifier``), which runs the
 Money, State, Structure and Line Items guards and fails closed.

@@ -188,6 +188,10 @@ UCPVerifier(amount_format="decimal")     # the format before 0.7.0 (deprecated)
   `ValueError` (`TypeError` in Express). `"decimal"` reads amounts as before
   0.7.0 (decimal major units, every amount positive); a checkout that declares
   a `ucp.version` is `UNVERIFIABLE` in it, because its amounts are minor units.
+  It is deprecated since 0.8.0 and is to be removed in 1.0.0: asking for it
+  issues a `DeprecationWarning` at your own line in Python, and a one-time
+  `DeprecationWarning` (`QWED_UCP_DECIMAL_FORMAT`) in Express. The verdicts
+  do not change.
 - **Version.** A checkout's `ucp.version` must be the configured
   `spec_version`; another supported or an unknown version is `UNVERIFIABLE`,
   a malformed one `FAILED`. A checkout with no `ucp` or no `ucp.version`
@@ -551,7 +555,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: QWED-AI/qwed-ucp@v0.7.1
+      - uses: QWED-AI/qwed-ucp@v0.8.0
         with:
           transaction-file: tests/checkouts.json
           # Optional, with their defaults:
@@ -791,7 +795,29 @@ containing PII, PCI-DSS compliant environments.
 
 ## 🗺️ Roadmap
 
-### Unreleased
+### v0.8.0 (Current)
+
+> **Upgrading.** 0.8.0 changes what is issued and what is refused:
+> - **Attestation tokens are `v3`.** `v2` tokens are refused, and `v2`
+>   readers refuse `v3` tokens: upgrade the services that check tokens
+>   together with the ones that issue them. A token issued before the
+>   upgrade must be issued again.
+> - **`qwed_ucp.verifier` is removed.** Importing it raises `ImportError`;
+>   use `qwed_ucp.UCPVerifier`. The module itself is to be removed in 0.9.0.
+> - **The Express middleware needs Node.js 14.18+ or 16+** (not 15).
+> - **Express refuses what Python refused** (see below): a checkout your
+>   Express service admitted may now be `FAILED`. The Python Structure Guard
+>   also refuses a currency with a trailing newline (`"USD\n"`).
+> - **The decimal format is deprecated.** `amount_format="decimal"`
+>   (`amountFormat: 'decimal'`, `amount-format: decimal`) now warns, and is
+>   to be removed in 1.0.0. Convert amounts to minor units.
+
+- [x] The decimal amount format is deprecated, as 0.7.0 announced. Python
+      issues a `DeprecationWarning` wherever it is asked for (a verifier, a
+      guard, a `ReadingContext`, the FastAPI middleware), pointing at the
+      integrator's line; Express emits one `DeprecationWarning` per process
+      (`QWED_UCP_DECIMAL_FORMAT`). Verdicts are unchanged. It is to be
+      removed in 1.0.0.
 
 - [x] A soundness eval gates every release (`evals/`, see
       [evals/README.md](evals/README.md)): checkouts with a known answer,
@@ -814,8 +840,8 @@ containing PII, PCI-DSS compliant environments.
       checkout it did not check: it skipped the money check without
       `grand_total`, and the state check without `status` or without
       `intent`). Importing `qwed_ucp.verifier` now
-      raises `ImportError` naming `qwed_ucp.UCPVerifier`; it is to be removed
-      in 0.8.0. `guards/money_guard.py` and `guards/state_guard.py`, which
+      raises `ImportError` naming `qwed_ucp.UCPVerifier`; the module is to be
+      removed in 0.9.0. `guards/money_guard.py` and `guards/state_guard.py`, which
       only it used, are gone, with their stale SymPy and Z3 docstrings (#42)
 - [x] A [Verification Context document](#verification-context-document)
       (qwed-verification spec v1.0) from every full checkout result:
@@ -855,7 +881,7 @@ containing PII, PCI-DSS compliant environments.
       truthy `line_items` that is not a list (`5`) no longer ends the State
       Guard in `ENGINE_ERROR`.
 
-### v0.7.1 (Current)
+### v0.7.1
 
 > **Security fix** ([GHSA-4342-qxrc-jf58](https://github.com/QWED-AI/qwed-ucp/security/advisories/GHSA-4342-qxrc-jf58)).
 > In the minor format, 0.7.0 returned `VERIFIED` for a checkout with no

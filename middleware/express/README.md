@@ -43,7 +43,7 @@ from your configuration, never from the checkout:
 
 ```javascript
 app.use(createQWEDUCPMiddleware({
-  amountFormat: 'minor',      // default; 'decimal' reads the format before 0.7.0 (deprecated)
+  amountFormat: 'minor',      // default; 'decimal' reads the format before 0.7.0 (deprecated, warns once)
   specVersion: '2026-08-25',  // default; or '2026-04-08'
   roundingMode: 'half_up',    // default; or 'half_even', 'down', 'up'
 }));

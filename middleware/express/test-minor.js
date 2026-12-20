@@ -165,3 +165,21 @@ test('the middleware reads minor units by default, decimals only when told', asy
     assert.equal(await post({ amountFormat: 'decimal' }, DECIMAL_CHECKOUT), 200);
     assert.equal(await post({ amountFormat: 'decimal' }, SPEC_CHECKOUT), 422);
 });
+
+test('the decimal format is deprecated: one warning per process, none for minor units', () => {
+    const { spawnSync } = require('node:child_process');
+    const run = code => spawnSync(process.execPath, ['-e', code], { cwd: __dirname, encoding: 'utf8' }).stderr;
+    const decimal = run(`
+        const m = require('./qwed-ucp-middleware');
+        m.verifyCheckoutLocally({}, { amountFormat: 'decimal' });
+        m.verifyCheckoutLocally({}, { amountFormat: 'decimal' });
+        m.createQWEDUCPMiddleware({ amountFormat: 'decimal' });`);
+    assert.equal(decimal.split('QWED_UCP_DECIMAL_FORMAT').length - 1, 1, decimal);
+    assert.match(decimal, /DeprecationWarning: amountFormat: 'decimal' is deprecated since qwed-ucp 0\.8\.0/);
+    const minor = run(`
+        const m = require('./qwed-ucp-middleware');
+        m.verifyCheckoutLocally({}, {});
+        m.verifyCheckoutLocally({}, { amountFormat: 'minor' });
+        m.createQWEDUCPMiddleware({});`);
+    assert.doesNotMatch(minor, /QWED_UCP_DECIMAL_FORMAT/, minor);
+});
