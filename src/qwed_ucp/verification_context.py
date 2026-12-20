@@ -28,12 +28,16 @@ ENGINE_ERROR, QUARANTINED                  ``BLOCKED``       ``DENY``
 Gate on ``context.decision.admission == "ADMIT"``, never on the verdict: a
 ``VERIFIED`` document is also what a checkout proven wrong gets.
 
-The document is built from the result's own record: its status, its guards'
-statuses, its reading context and the checkout's hash. Anything in the
-result that is not what this release's verifier records (a status or guard
-list it does not produce, a context it does not read, another qwed-ucp
-version, no checkout hash) gives a ``BLOCKED`` document: what was checked
-cannot be stated. No error text and no value of the checkout is copied in.
+The document is built from these fields of the result: its status and
+verified flag, its guards' names, statuses and verified flags, its reading
+context and the checkout's hash. They are checked for form and consistency
+only: a status or guard list this release does not produce, a context it
+does not read, another qwed-ucp version, a missing or malformed hash, or a
+status that disagrees with the guards gives a ``BLOCKED`` document. A
+change that stays consistent (another supported context, another
+well-formed hash) or a result built by hand is not detected: build the
+document from the result ``verify_checkout`` returned, unchanged. No error
+text and no value of the checkout is copied in.
 """
 
 from typing import Any

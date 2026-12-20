@@ -305,7 +305,7 @@ result = verifier.verify_totals_only(checkout)
 | `guards` | `list[GuardResult]` | Individual guard outcomes |
 | `verification_mode` | `str` | `"deterministic"` (a fixed label, as `engine`) |
 | `context` | `dict` | How the amounts were read: `amount_format`, `spec_version`, `rounding_mode`, `qwed_ucp_version` |
-| `checkout_hash` | `Optional[str]` | `"sha256:"` and the SHA-256 of the checkout's canonical JSON (RFC 8785); `None` when the checkout has none (NaN, an integer no double holds exactly, a lone surrogate) |
+| `checkout_hash` | `Optional[str]` | `"sha256:"` and the SHA-256 of the checkout's canonical JSON (RFC 8785); `None` when the checkout has none (NaN, a lone surrogate, any number beyond ±2**53, which the guards may read two ways) |
 
 ### Branching on `status` (preferred)
 
@@ -685,8 +685,9 @@ if not check.verified:
   the verifier's document admits it and names this checkout. One JSON value
   is one checkout: key order, `100` and `100.0`, `0` and `-0.0` hash alike
   (the guards read them alike); any other value is another checkout. A
-  checkout the encoding cannot hold (an integer no double holds exactly, a
-  lone surrogate) is not signed.
+  checkout the encoding cannot hold (a lone surrogate, NaN) or holding any
+  number beyond ±2**53 (an integer and the double that holds it encode
+  alike but the guards read them as two amounts) is not signed.
 
 `transaction_attempt_id` and `request_nonce` are **required** for context
 binding. Set `QWED_ATTESTATION_SECRET` env var instead of passing
@@ -808,9 +809,12 @@ containing PII, PCI-DSS compliant environments.
       `checkout_hash` is the canonical JSON hash (`"sha256:..."`, RFC 8785)
       instead of `json.dumps` with sorted keys, and they carry the document's
       `proof_ref` (`verification_context`) instead of `engine` and
-      `verification_mode`. The receipt carries the whole document. `v2`
-      tokens are refused, and `v2` readers refuse `v3` tokens: upgrade the
-      services that check tokens with the ones that issue them.
+      `verification_mode`; a token without that claim is refused. The
+      receipt carries the document when it is about this checkout. A
+      checkout holding a number beyond ±2**53 is not hashed or signed: an
+      integer and the double that holds it encode alike but read as two
+      amounts. `v2` tokens are refused, and `v2` readers refuse `v3` tokens:
+      upgrade the services that check tokens with the ones that issue them.
 
 ### v0.7.1 (Current)
 

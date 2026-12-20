@@ -11,8 +11,12 @@
  * UNVERIFIABLE is UNVERIFIABLE; only VERIFIED is ADMIT. Gate on
  * `context.decision.admission === 'ADMIT'`, never on the verdict.
  *
- * A result that is not what verifyCheckoutLocally records gives a BLOCKED
- * document. No error text and no value of the checkout is copied in.
+ * The result's fields are checked for form and consistency only: anything
+ * this release does not record, or that disagrees, gives a BLOCKED
+ * document. A change that stays consistent (another supported context or
+ * well-formed hash) or a result built by hand is not detected: build the
+ * document from the result verifyCheckoutLocally returned, unchanged. No
+ * error text and no value of the checkout is copied in.
  */
 
 'use strict';

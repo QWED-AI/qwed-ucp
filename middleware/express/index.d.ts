@@ -39,7 +39,8 @@ export interface VerificationResult {
     /**
      * "sha256:" and the SHA-256 of the checkout's canonical JSON (RFC 8785),
      * as the Python verifier records it; null when the checkout has no
-     * canonical encoding.
+     * canonical encoding (NaN, a lone surrogate, a non-enumerable member, a
+ * number beyond 2**53).
      */
     checkoutHash: string | null;
 }
@@ -216,8 +217,9 @@ export function verifyLineItems(checkout: Checkout, options?: VerificationOption
 
 /**
  * The result as a QWED Verification Context v1.0 document. Never throws: a
- * result verifyCheckoutLocally did not record is BLOCKED. Gate on
- * `document.context.decision.admission === 'ADMIT'`.
+ * result whose fields are malformed or disagree is BLOCKED (a consistent
+ * change is not detected; pass the result verifyCheckoutLocally returned,
+ * unchanged). Gate on `document.context.decision.admission === 'ADMIT'`.
  */
 export function toVerificationContext(result: VerificationResult): VerificationContextDocument;
 
