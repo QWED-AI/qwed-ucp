@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from qwed_ucp.canonical import CanonicalJsonError, sha256_ref
+from qwed_ucp.canonical import CanonicalJsonError, checkout_ref
 from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.guards.line_items import LineItemsGuard
 from qwed_ucp.guards.money import MoneyGuard
@@ -70,7 +70,7 @@ class UCPVerificationResult:
 
 def _checkout_hash(checkout: Any) -> str | None:
     try:
-        return sha256_ref(checkout)
+        return checkout_ref(checkout)
     except CanonicalJsonError:
         return None
 

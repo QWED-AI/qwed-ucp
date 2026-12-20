@@ -120,6 +120,35 @@ def sha256_ref(value: Any) -> str:
     return SHA256_PREFIX + hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
 
 
+# Beyond +-2**53 a whole number has several readings: the integer
+# 1000000000000000128 and the double that holds it exactly encode alike, but
+# the guards read the integer's digits and the double's shortest form
+# (1.0000000000000001E+18). A checkout's hash binds what the guards read, so
+# it refuses those numbers, as the spec's evidence schema bounds integers.
+_LARGEST_EXACT_INTEGER = 2**53
+
+
+def _check_checkout_numbers(value: Any, depth: int = 0) -> None:
+    kind = type(value)
+    if kind is int or kind is float:
+        if abs(value) > _LARGEST_EXACT_INTEGER:
+            raise CanonicalJsonError("a number beyond +-2**53, which the guards may read otherwise")
+    elif depth < _MAX_DEPTH and kind is dict:
+        for item in dict.values(value):
+            _check_checkout_numbers(item, depth + 1)
+    elif depth < _MAX_DEPTH and kind is list:
+        for item in list.__iter__(value):
+            _check_checkout_numbers(item, depth + 1)
+
+
+def checkout_ref(checkout: Any) -> str:
+    """A checkout's hash: ``sha256_ref`` of it, refusing any number beyond
+    +-2**53 (``CanonicalJsonError``), where one JSON value can be read as two
+    amounts."""
+    _check_checkout_numbers(checkout)
+    return sha256_ref(checkout)
+
+
 def _unique_keys(pairs: list) -> dict:
     value = dict(pairs)
     if len(value) != len(pairs):

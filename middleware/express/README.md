@@ -220,11 +220,15 @@ if (document.context.decision.admission === 'ADMIT') {
 
 Gate on the admission, never on the verdict: a checkout proven wrong
 (`FAILED`) is `VERIFIED` with admission `DENY`; `UNVERIFIABLE` stays
-`UNVERIFIABLE`. A result whose status, verified flag, guards, context or
-hash is not what `verifyCheckoutLocally` records, or a checkout with no
-canonical encoding (a non-enumerable member, NaN, a lone surrogate), gives
-a `BLOCKED` document. The
-document is not signed: its `proof_ref` shows it is whole, not who wrote it.
+`UNVERIFIABLE`. The builder checks only that the result's status,
+verified flags, guards, context and hash are well formed and agree with
+each other. Anything else gives a `BLOCKED` document, and so does a
+checkout with no canonical encoding (a non-enumerable member, NaN, a lone
+surrogate, a number beyond 2**53). A change that stays consistent (another
+supported context or well-formed hash) or a result built by hand is not
+detected: build the document from the result `verifyCheckoutLocally`
+returned, unchanged. The document is not signed: its `proof_ref` shows it
+is whole, not who wrote it.
 
 `verifyCheckoutLocally` hashes the value it is given. In the middleware
 that is what `express.json()` parsed, and `JSON.parse` may round an

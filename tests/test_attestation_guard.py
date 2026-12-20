@@ -1202,8 +1202,7 @@ class TestReceiptDocumentAgreesWithTheReceipt:
         guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=Wrapper())
         receipt = self.receipt(guard, verified_checkout())
         assert receipt["verified"] is False
-        assert receipt["verification_context"] is None or (
-            receipt["verification_context"]["context"]["decision"]["admission"] == "DENY")
+        assert receipt["verification_context"] is None
 
     def test_document_naming_another_checkout(self):
         class OtherCheckout:
@@ -1256,3 +1255,78 @@ class TestTokenMustNameADocument:
     ], ids=repr)
     def test_any_other_claim_is_refused(self, claim):
         assert self.check(verification_context=claim).verified is False
+
+
+class TestNumbersWithTwoReadingsAreNotBound:
+    """Beyond +-2**53 an integer and the double holding it hash alike but read
+    as two amounts (1000000000000000128 and 1.0000000000000001E+18): a token
+    never binds such a checkout."""
+
+    def setup_method(self):
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+
+    def sign(self, checkout):
+        return self.guard.sign_checkout(
+            checkout, None, transaction_attempt_id="attempt-1", request_nonce="nonce-1")
+
+    @pytest.mark.parametrize("value", [
+        1000000000000000128, 1000000000000000128.0, 2**53 + 2, float(2**53 + 2),
+        -(2**53 + 2), -float(2**53 + 2), 1e300,
+    ], ids=repr)
+    def test_not_signed(self, value):
+        checkout = verified_checkout()
+        checkout["note"] = value
+        assert self.sign(checkout).token is None
+        assert UCPVerifier(amount_format="decimal").verify_checkout(checkout).checkout_hash is None
+
+    @pytest.mark.parametrize("value", [2**53, float(2**53), -(2**53), 2**53 - 1, 1e15 + 0.5], ids=repr)
+    def test_bound_itself_is_signed(self, value):
+        checkout = verified_checkout()
+        checkout["note"] = value
+        assert self.sign(checkout).token is not None
+
+    def test_expected_checkout_beyond_the_bound_is_refused(self):
+        token = self.sign(verified_checkout()).token
+        other = verified_checkout()
+        other["note"] = float(2**60)
+        result = self.guard.verify_attestation(
+            token, expected_transaction_attempt_id="attempt-1", expected_request_nonce="nonce-1",
+            expected_checkout=other, consume=False)
+        assert result.verified is False
+
+
+class TestReceiptEvidenceIsAboutThisCheckout:
+    """A receipt's document, a denial included, is about this checkout read
+    in this guard's context, or the receipt carries none."""
+
+    def receipt(self, guard, checkout):
+        return guard.create_receipt(checkout, None, attestation_id="a-1", transaction_attempt_id="attempt-1")
+
+    def test_a_denial_read_in_another_context_is_not_carried(self):
+        class OtherContext:
+            def verify_checkout(self, checkout):
+                return UCPVerifier().verify_checkout(checkout)  # minor, not this guard's decimal
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=OtherContext())
+        receipt = self.receipt(guard, failing_checkout())
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None
+
+    def test_a_denial_naming_another_checkout_is_not_carried(self):
+        class OtherCheckout:
+            def verify_checkout(self, checkout):
+                result = UCPVerifier(amount_format="decimal").verify_checkout(checkout)
+                result.checkout_hash = sha256_ref(verified_checkout())
+                return result
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=OtherCheckout())
+        receipt = self.receipt(guard, failing_checkout())
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None
+
+    def test_its_own_denial_is_carried(self):
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+        receipt = self.receipt(guard, failing_checkout())
+        document = receipt["verification_context"]
+        assert document["context"]["decision"]["admission"] == "DENY"
+        assert document["context"]["evidence"]["evidence"]["checkout_hash"] == sha256_ref(failing_checkout())

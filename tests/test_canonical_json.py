@@ -124,3 +124,10 @@ def test_refuses_deep_nesting_without_recursion_error():
         value = [value]
     with pytest.raises(CanonicalJsonError):
         canonical_json(value)
+
+
+def test_an_integer_longer_than_python_reads_is_refused():
+    """More digits than int_max_str_digits: json's int() raises ValueError,
+    refused as an inexact integer rather than leaking that error."""
+    with pytest.raises(CanonicalJsonError):
+        read_json_text("1" * 5000)

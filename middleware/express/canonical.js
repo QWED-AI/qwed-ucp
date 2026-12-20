@@ -118,9 +118,29 @@ function canonicalJson(value) {
     return encode(value, 0);
 }
 
+// Beyond +-2**53 a whole number has several readings (see
+// src/qwed_ucp/canonical.py): a checkout's hash refuses those numbers.
+const LARGEST_EXACT_INTEGER = 2 ** 53;
+
+function checkCheckoutNumbers(value, depth) {
+    if (typeof value === 'number') {
+        if (Math.abs(value) > LARGEST_EXACT_INTEGER) {
+            throw new CanonicalJsonError('a number beyond +-2**53, which the guards may read otherwise');
+        }
+    } else if (value !== null && typeof value === 'object' && depth < MAX_DEPTH) {
+        for (const key of Object.keys(value)) checkCheckoutNumbers(value[key], depth + 1);
+    }
+}
+
+/** A checkout's hash: sha256Ref, refusing any number beyond +-2**53. */
+function checkoutRef(checkout) {
+    checkCheckoutNumbers(checkout, 0);
+    return sha256Ref(checkout);
+}
+
 /** "sha256:" and the hex SHA-256 of `value`'s canonical encoding. */
 function sha256Ref(value) {
     return 'sha256:' + crypto.createHash('sha256').update(canonicalJson(value), 'utf8').digest('hex');
 }
 
-module.exports = { CanonicalJsonError, canonicalJson, sha256Ref };
+module.exports = { CanonicalJsonError, canonicalJson, sha256Ref, checkoutRef };

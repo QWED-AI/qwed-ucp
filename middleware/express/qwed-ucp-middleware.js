@@ -13,7 +13,7 @@
 const DEFAULT_VERIFY_PATHS = ['/checkout', '/checkout-sessions', '/payment', '/cart'];
 const DEFAULT_VERIFY_METHODS = ['POST', 'PUT', 'PATCH'];
 const PACKAGE_VERSION = require('./package.json').version;
-const { sha256Ref } = require('./canonical');
+const { checkoutRef } = require('./canonical');
 const { toVerificationContext } = require('./verification-context');
 
 /**
@@ -286,7 +286,7 @@ function verifyCheckoutLocally(checkout, options) {
 
 function checkoutHash(checkout) {
     try {
-        return sha256Ref(checkout);
+        return checkoutRef(checkout);
     } catch (error) {
         return null;
     }

@@ -203,7 +203,7 @@ test('the document is exported from the package entry', () => {
 const VERIFIED_CASE = PARITY.cases.find(c => c.name === 'minor, verified');
 const verifiedResult = () => m.verifyCheckoutLocally(structuredClone(VERIFIED_CASE.checkout));
 
-test('a result verifyCheckoutLocally did not record is never admitted', () => {
+test('an inconsistent result is never admitted', () => {
     const tampers = {
         'guard failed': r => { r.details[1].status = 'FAILED'; r.details[1].verified = false; },
         'guard renamed': r => { r.details[0].guard = 'Currency guard'; },
@@ -250,6 +250,19 @@ test('toVerificationContext never throws', () => {
     for (const value of [undefined, null, 1, 'VERIFIED', [], { verified: true, status: 'VERIFIED' }, hostile]) {
         const document = checkDocument(m.toVerificationContext(value));
         assert.equal(document.verdict, 'BLOCKED');
+    }
+});
+
+test('a number beyond 2**53 is not hashed, the bound itself is', () => {
+    for (const note of [2 ** 53 + 2, -(2 ** 53 + 2), 1000000000000000128, 1e300]) {
+        const checkout = structuredClone(VERIFIED_CASE.checkout);
+        checkout.note = note;
+        assert.equal(m.verifyCheckoutLocally(checkout).checkoutHash, null, String(note));
+    }
+    for (const note of [2 ** 53, -(2 ** 53), 2 ** 53 - 1]) {
+        const checkout = structuredClone(VERIFIED_CASE.checkout);
+        checkout.note = note;
+        assert.notEqual(m.verifyCheckoutLocally(checkout).checkoutHash, null, String(note));
     }
 });
 

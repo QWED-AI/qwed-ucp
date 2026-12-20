@@ -368,14 +368,21 @@ checkout proven wrong is `VERIFIED` with admission `DENY`.
   reached, verify the checkout again or use an [attestation](#-attestationguard).
 - No error text and no value of the checkout is copied in: the checkout is
   named by its hash.
-- The document is built from the fields of the result it reads: `status`,
+- The document is built from these fields of the result: `status`,
   `verified`, each guard's name, status and `verified`, `context` and
-  `checkout_hash`. If any of them is not what `verify_checkout` records
-  (changed afterwards, or a result built by hand), the document is
-  `BLOCKED`, and so is one for a checkout with no canonical encoding. Other
-  fields, such as `error`, are not read. The document does not show that
-  `verify_checkout` made the result: a result built by hand with the same
-  fields gives the same document.
+  `checkout_hash`. Other fields, such as `error`, are not read. The builder
+  checks only that the fields are well formed and agree with each other.
+  It gives `BLOCKED` for an unknown status, guard list, context or
+  qwed-ucp version, for a malformed or missing hash, and for a status that
+  disagrees with the guards or with `verified`. A checkout with no
+  canonical encoding also gives `BLOCKED`.
+- It does not detect a change that stays consistent, such as another
+  supported `context` or another well-formed `checkout_hash`, and it does
+  not show who made the result: a result built by hand with consistent
+  fields gives an `ADMIT` document. Build the document from the result
+  `verify_checkout` returned, unchanged. To trust a verdict reached
+  elsewhere, verify the checkout again or use an attestation, which
+  verifies the checkout itself.
 - The Express middleware's `toVerificationContext(result)` gives the same
   document but for the proof layer, which names the implementation and its
   guards; [`tests/fixtures/verification_context_parity.json`](tests/fixtures/verification_context_parity.json)
@@ -641,7 +648,11 @@ if not check.verified:
 
 - `sign_checkout` verifies the checkout itself (with `UCPVerifier`, or the
   verifier passed as `AttestationGuard(verifier=...)`, which it trusts
-  completely) and signs only a checkout that verifies. The checkout must be
+  completely) and signs only a checkout that verifies. A verifier passed in
+  must return a result as `UCPVerifier.verify_checkout` records it (its
+  context, its four guards in order, and the checkout's hash), so that its
+  Verification Context document admits the checkout; a wrapper that
+  returns `UCPVerifier`'s result does. The checkout must be
   plain JSON values (no subclasses, tuples, NaN or infinity). A
   `verification_result` passed in never makes a checkout verify; one not
   marked verified stops the signing. `guards_passed` is ignored: the token

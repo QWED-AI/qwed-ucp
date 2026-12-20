@@ -146,8 +146,8 @@ def test_engine_error_is_blocked(monkeypatch):
     assert "guard crashed" not in json.dumps(document)
 
 
-# A result changed after verify_checkout, or built by hand, is not what the
-# verifier recorded: nothing in it is admitted.
+# A result whose fields do not agree with each other, or that the verifier
+# could not have recorded, is never admitted.
 def _verified():
     return UCPVerifier().verify_checkout(CHECKOUT)
 
@@ -219,7 +219,7 @@ def _tamper_status_name(r):
     _tamper_context_unknown_format, _tamper_context_not_dict, _tamper_hash_none, _tamper_hash_upper,
     _tamper_hash_short, _tamper_status_name,
 ])
-def test_a_result_the_verifier_did_not_record_is_never_admitted(tamper):
+def test_an_inconsistent_result_is_never_admitted(tamper):
     result = _verified()
     tamper(result)
     document = check_document(result.to_verification_context())

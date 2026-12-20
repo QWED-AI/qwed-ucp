@@ -11,7 +11,7 @@ from typing import Any, Protocol, runtime_checkable
 
 import jwt
 
-from qwed_ucp.canonical import sha256_ref
+from qwed_ucp.canonical import checkout_ref
 from qwed_ucp.context import ReadingContext, context_matches, make_context
 from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
@@ -84,10 +84,11 @@ def _checkout_hash(checkout: Any) -> str:
     The hash a Verification Context document's evidence names. Equal JSON
     values hash alike (100 and 100.0 are one number, as the guards read
     them); a checkout the encoding cannot hold (an integer no double holds
-    exactly, a lone surrogate) raises ``CanonicalJsonError``, a ValueError.
+    exactly, a lone surrogate, any number beyond +-2**53, which the guards
+    may read otherwise) raises ``CanonicalJsonError``, a ValueError.
     """
     _check_plain_json(checkout)
-    return sha256_ref(checkout)
+    return checkout_ref(checkout)
 
 
 def _caller_marked_verified(verification_result) -> bool:
@@ -273,8 +274,15 @@ class AttestationGuard:
             verifier: Verifier whose ``verify_checkout`` decides what is signed
                 (default: ``UCPVerifier()``). It is trusted completely: a
                 verifier that verifies everything gets everything signed. Its
-                result must record this guard's context (``result.context``,
-                as a ``UCPVerifier`` result does), or nothing is signed.
+                result must be one ``UCPVerifier.verify_checkout`` records, or
+                one with the same fields: this guard's context
+                (``result.context``), the four guards ``UCPVerifier`` runs,
+                in its order, with statuses that agree with ``status`` and
+                ``verified``, and the checkout's hash (``checkout_hash``).
+                Its Verification Context document must admit the checkout,
+                or nothing is signed. A wrapper that delegates to
+                ``UCPVerifier`` and returns its result meets this; a
+                verifier with its own guards does not.
             consumed_registry: Where consumed token ids are kept (default: a
                 new ``InMemoryConsumedAttestationRegistry``, this guard's
                 alone). Guards that verify tokens of the same key must share
@@ -601,12 +609,19 @@ class AttestationGuard:
             snapshot, derived, checkout_verified = self._verify_snapshot(checkout)
             derived_error = getattr(derived, "error", None)
             document = _verification_document(derived)
+            # The document is evidence about this checkout, read in this
+            # guard's context, or it is not carried at all, whatever the
+            # verdict: a denial about another checkout or another reading
+            # is not this receipt's evidence.
+            if not (context_matches(getattr(derived, "context", None), self.context)
+                    and document["context"]["evidence"]["evidence"]["checkout_hash"] == _checkout_hash(snapshot)):
+                document = None
             if checkout_verified and (
-                    document["context"]["decision"]["admission"] != "ADMIT"
-                    or document["context"]["evidence"]["evidence"]["checkout_hash"] != _checkout_hash(snapshot)):
+                    document is None or document["context"]["decision"]["admission"] != "ADMIT"):
                 checkout_verified = False
                 derived_error = derived_error or "the verifier's result is not a Verification Context that admits this checkout"
         except Exception as e:
+            document = None
             checkout_verified, derived_error = False, f"Checkout could not be verified: {e}"
         caller_verified = verification_result is None or _caller_marked_verified(verification_result)
         verified = checkout_verified and caller_verified
@@ -621,10 +636,9 @@ class AttestationGuard:
                 errors.append(f"verification_result could not be read: {e}")
         if not verified and not errors:
             errors.append("verification_result is not marked verified")
-        # The receipt carries the document only where it says what the
-        # receipt says: never an ADMIT document in a receipt that is not
-        # verified (the caller marked the result failed, the verifier read
-        # another context, or its document names another checkout).
+        # And only where it says what the receipt says: never an ADMIT
+        # document in a receipt that is not verified (the caller marked the
+        # result failed).
         try:
             admitted = document["context"]["decision"]["admission"] == "ADMIT"
         except (TypeError, KeyError):
