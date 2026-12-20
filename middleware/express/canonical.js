@@ -124,14 +124,20 @@ function checkCheckoutNumbers(value, depth) {
         if (Math.abs(value) > LARGEST_EXACT_INTEGER) {
             throw new CanonicalJsonError('a number beyond +-2**53, which the guards may read otherwise');
         }
-    } else if (Array.isArray(value) && depth < MAX_DEPTH) {
-        // Every index slot the encoder writes, enumerable or not.
-        for (let i = 0; i < value.length; i++) {
-            const desc = Object.getOwnPropertyDescriptor(value, i);
-            if (desc && 'value' in desc) checkCheckoutNumbers(desc.value, depth + 1);
+    } else if (value !== null && typeof value === 'object') {
+        // Refuse at the encoder's depth limit rather than stop there: a value
+        // that refers to itself twice (a = []; a.push(a, a)) would otherwise
+        // be walked down every branch, 2**64 paths.
+        if (depth >= MAX_DEPTH) throw new CanonicalJsonError('a value nested too deeply');
+        if (Array.isArray(value)) {
+            // Every index slot the encoder writes, enumerable or not.
+            for (let i = 0; i < value.length; i++) {
+                const desc = Object.getOwnPropertyDescriptor(value, i);
+                if (desc && 'value' in desc) checkCheckoutNumbers(desc.value, depth + 1);
+            }
+        } else {
+            for (const key of Object.keys(value)) checkCheckoutNumbers(value[key], depth + 1);
         }
-    } else if (value !== null && typeof value === 'object' && depth < MAX_DEPTH) {
-        for (const key of Object.keys(value)) checkCheckoutNumbers(value[key], depth + 1);
     }
 }
 

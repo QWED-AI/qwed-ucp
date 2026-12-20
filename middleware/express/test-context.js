@@ -267,6 +267,20 @@ test('toVerificationContext never throws', () => {
     }
 });
 
+test('a value that holds itself twice is refused promptly', () => {
+    const { checkoutRef } = require('./canonical');
+    const looped = [];
+    looped.push(looped, looped);
+    const loopedObject = {};
+    loopedObject.a = loopedObject;
+    loopedObject.b = loopedObject;
+    for (const value of [looped, loopedObject, { note: looped }]) {
+        const start = Date.now();
+        assert.throws(() => checkoutRef(value), CanonicalJsonError);
+        assert.ok(Date.now() - start < 1000);
+    }
+});
+
 test('a number beyond 2**53 is not hashed, the bound itself is', () => {
     for (const note of [2 ** 53 + 2, -(2 ** 53 + 2), 1000000000000000128, 1e300]) {
         const checkout = structuredClone(VERIFIED_CASE.checkout);

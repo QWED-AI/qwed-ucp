@@ -151,3 +151,21 @@ def test_an_integer_longer_than_python_reads_is_refused():
             read_json_text("1" * 1500)
     finally:
         sys.set_int_max_str_digits(before)
+
+
+def test_a_value_that_holds_itself_twice_is_refused_promptly():
+    """The checkout bound refuses at the depth limit instead of walking all
+    2**64 paths of a list that holds itself twice."""
+    import time
+
+    from qwed_ucp.canonical import checkout_ref
+
+    looped = []
+    looped += [looped, looped]
+    looped_dict = {}
+    looped_dict.update(a=looped_dict, b=looped_dict)
+    for value in (looped, looped_dict, {"note": looped}):
+        start = time.monotonic()
+        with pytest.raises(CanonicalJsonError):
+            checkout_ref(value)
+        assert time.monotonic() - start < 1

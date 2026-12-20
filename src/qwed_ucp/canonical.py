@@ -133,11 +133,14 @@ def _check_checkout_numbers(value: Any, depth: int = 0) -> None:
     if kind is int or kind is float:
         if abs(value) > _LARGEST_EXACT_INTEGER:
             raise CanonicalJsonError("a number beyond +-2**53, which the guards may read otherwise")
-    elif depth < _MAX_DEPTH and kind is dict:
-        for item in dict.values(value):
-            _check_checkout_numbers(item, depth + 1)
-    elif depth < _MAX_DEPTH and kind is list:
-        for item in list.__iter__(value):
+    elif kind is dict or kind is list:
+        # Refuse at the encoder's depth limit rather than stop there: a value
+        # that holds itself twice (a = []; a += [a, a]) would otherwise be
+        # walked down every branch, 2**64 paths.
+        if depth >= _MAX_DEPTH:
+            raise CanonicalJsonError("a value nested too deeply")
+        items = dict.values(value) if kind is dict else list.__iter__(value)
+        for item in items:
             _check_checkout_numbers(item, depth + 1)
 
 

@@ -816,9 +816,9 @@ containing PII, PCI-DSS compliant environments.
       integer and the double that holds it encode alike but read as two
       amounts. `v2` tokens are refused, and `v2` readers refuse `v3` tokens:
       upgrade the services that check tokens with the ones that issue them.
-- [x] The Express middleware needs Node.js 14.18 or later (was 14.0): it
-      loads `node:crypto` by the `node:` scheme, which 14.18 introduced to
-      `require`.
+- [x] The Express middleware needs Node.js 14.18+ or 16+ (was 14.0+): it
+      loads `node:crypto` by the `node:` scheme, which `require` reads from
+      16.0 and, backported, from 14.18, but not in 15.
 - [x] Python and Express write the same Verification Context document, byte
       for byte once canonicalised, `proof_ref` included. Express
       `verifyCheckoutLocally` runs the Python guards in the Python order
