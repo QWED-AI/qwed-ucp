@@ -125,9 +125,9 @@ def read_results(data: Any, name: str) -> dict[str, Any]:
     for row in data["results"]:
         if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"] or row["id"] in results:
             raise ValueError(f"the {name} results hold an entry with no id, or an id twice")
-        # A key the runner left out stays out, so outcome() counts the result
-        # as malformed rather than reading a missing error as none.
-        results[row["id"]] = {k: row[k] for k in ("status", "accepted", "error") if k in row}
+        # The row as written, less its id: a key left out stays out and an
+        # extra key stays in, so outcome() counts either as malformed.
+        results[row["id"]] = {k: v for k, v in row.items() if k != "id"}
     return {**{k: v for k, v in data.items() if k != "results"}, "results": results}
 
 

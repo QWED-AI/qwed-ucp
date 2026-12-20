@@ -209,6 +209,12 @@ def test_runner_output_that_is_not_a_runner_s_is_refused(data):
         read_results(data, "Python")
 
 
+def _judged(row):
+    """A runner's row as the report path reads it (read_results), so the
+    result outcome() sees is the one a report would hold."""
+    return read_results({"results": [row]}, "Python")["results"][row["id"]]
+
+
 def test_the_python_runner_reports_an_engine_error(monkeypatch):
     # A guard that raises is caught by UCPVerifier as ENGINE_ERROR; the
     # runner passes that status on, and the eval counts it as an error.
@@ -219,13 +225,17 @@ def test_the_python_runner_reports_an_engine_error(monkeypatch):
 
     monkeypatch.setattr(MoneyGuard, "verify", boom)
     case = next(c for c in load_cases() if c["id"] == "g77m-minor-tax-800")
-    checkout = python_runner.run_case({"id": "x", "check": "checkout", "input": case["input"]})
-    assert checkout["status"] == "ENGINE_ERROR"
-    assert outcome("checkout", False, {"python": checkout, "express": _ok(False, "FAILED")}) == "error"
-    attestation = python_runner.run_case({"id": "x", "check": "attestation",
-                                          "input": {"options": {}, "signed": case["input"]["checkout"]}})
-    assert attestation["status"] == "ENGINE_ERROR"
+    checkout = _judged(python_runner.run_case({"id": "x", "check": "checkout", "input": case["input"]}))
+    assert checkout == {"status": "ENGINE_ERROR", "accepted": False, "error": None}
+    express = _ok(False, "FAILED")
+    assert outcome("checkout", False, {"python": checkout, "express": express}) == "error"
+    # The status alone makes it an error: the same row refused for a reason is caught.
+    assert outcome("checkout", False, {"python": {**checkout, "status": "FAILED"}, "express": express}) == "caught"
+    attestation = _judged(python_runner.run_case({"id": "x", "check": "attestation",
+                                                  "input": {"options": {}, "signed": case["input"]["checkout"]}}))
+    assert attestation == {"status": "ENGINE_ERROR", "accepted": False, "error": None}
     assert outcome("attestation", False, {"python": attestation}) == "error"
+    assert outcome("attestation", False, {"python": {**attestation, "status": "NOT_SIGNED"}}) == "caught"
 
 
 def test_an_engine_error_inside_signing_is_an_error(monkeypatch):
@@ -244,9 +254,11 @@ def test_an_engine_error_inside_signing_is_an_error(monkeypatch):
 
     monkeypatch.setattr(AttestationGuard, "_verify_snapshot", crashing)
     case = next(c for c in load_cases() if c["id"] == "qfqr-control")
-    row = python_runner.run_case({"id": "x", "check": "attestation", "input": case["input"]})
-    assert row["status"] == "ENGINE_ERROR"
+    row = _judged(python_runner.run_case({"id": "x", "check": "attestation", "input": case["input"]}))
+    assert row == {"status": "ENGINE_ERROR", "accepted": False, "error": None}
     assert outcome("attestation", True, {"python": row}) == "error"
+    # The status alone makes it an error: the same row not signed for a reason is not proved.
+    assert outcome("attestation", True, {"python": {**row, "status": "NOT_SIGNED"}}) == "not_proved"
 
 
 def test_the_python_runner_reports_an_exception():
@@ -254,6 +266,7 @@ def test_the_python_runner_reports_an_exception():
                                   "input": {"options": {"amount_format": "?"}, "checkout": {}}})
     assert row["status"] == "ERROR"
     assert row["error"]
+    assert outcome("checkout", False, {"python": _judged(row), "express": _ok(False, "FAILED")}) == "error"
 
 
 # --- What runs where ----------------------------------------------------------
@@ -286,9 +299,22 @@ def test_an_attestation_judged_with_a_checkout_status_is_an_error(status):
     assert outcome("attestation", False, {"python": _ok(False, status)}) == "error"
 
 
-def test_a_key_a_runner_leaves_out_stays_out():
+@pytest.mark.parametrize("row", [
+    {"id": "a", "status": "VERIFIED", "accepted": True},  # error left out
+    {"id": "a", "status": "VERIFIED", "accepted": True, "error": None, "bogus": 1},  # a key no runner writes
+    {"id": "a", "status": "VERIFIED", "accepted": True, "error": None, "outcome": "proved"},
+])
+def test_a_runner_row_is_judged_as_written(row):
     from evals import run
 
-    read = run.read_results({"results": [{"id": "a", "status": "FAILED", "accepted": False}]}, "Express")
-    assert read["results"]["a"] == {"status": "FAILED", "accepted": False}
-    assert outcome("checkout", False, {"python": _ok(False, "FAILED"), "express": read["results"]["a"]}) == "error"
+    read = run.read_results({"results": [row]}, "Express")["results"]["a"]
+    assert read == {k: v for k, v in row.items() if k != "id"}
+    assert outcome("checkout", True, {"python": _ok(True), "express": read}) == "error"
+
+
+def test_a_well_formed_runner_row_is_judged():
+    from evals import run
+
+    read = run.read_results({"results": [{"id": "a", "status": "VERIFIED", "accepted": True, "error": None}]},
+                            "Express")["results"]["a"]
+    assert outcome("checkout", True, {"python": _ok(True), "express": read}) == "proved"
