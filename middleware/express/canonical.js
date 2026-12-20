@@ -15,7 +15,7 @@
 
 'use strict';
 
-const crypto = require('crypto');
+const crypto = require('node:crypto');
 
 const MAX_DEPTH = 64;
 
