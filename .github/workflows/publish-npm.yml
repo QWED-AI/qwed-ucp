@@ -107,9 +107,13 @@ jobs:
   eval-gate:
     needs: check
     if: github.event_name == 'release' || github.ref == 'refs/heads/main'
-    # From main, never from the release's own commit: a release commit could
-    # otherwise bring a gate of its own.
-    uses: QWED-AI/qwed-ucp/.github/workflows/eval-gate.yml@main
+    # Pinned to the commit that last changed eval-gate.yml, never the release's
+    # own copy, which a release commit could replace, nor a moving branch.
+    # When eval-gate.yml changes, move this pin and the other publish
+    # workflow's to the commit that changed it: tests/test_eval_release_gate.py
+    # checks the two pins agree and, where the history is cloned, that the
+    # pinned file is the current one.
+    uses: QWED-AI/qwed-ucp/.github/workflows/eval-gate.yml@3c6f0e25cd82b319c9319b11ba57ee9953315446
     with:
       tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
       commit: ${{ needs.check.outputs.sha }}

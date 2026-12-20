@@ -93,10 +93,10 @@ def _refuse_constant(name: str) -> Any:
     raise CheckError(f"the JSON holds {name}, which is not a JSON number")
 
 
-def _readable(path: Path) -> Path:
-    """``path`` resolved, if it is inside a folder the workflows write their
-    files to: the working directory, RUNNER_TEMP, or the system's temporary
-    folder. A path given on the command line reads nothing else."""
+def confined(path: Path) -> Path:
+    """``path`` resolved, if it is inside a folder the workflows keep their
+    files in: the working directory, RUNNER_TEMP, or the system's temporary
+    folder. A path given on the command line reads or writes nothing else."""
     resolved = path.resolve()
     bases = [Path.cwd(), Path(tempfile.gettempdir())]
     if os.environ.get("RUNNER_TEMP"):
@@ -108,7 +108,7 @@ def _readable(path: Path) -> Path:
 
 def load_json(path: Path, limit: int) -> Any:
     """The JSON in ``path``, refused if it is over ``limit`` bytes or not strict JSON."""
-    path = _readable(path)
+    path = confined(path)
     try:
         size = path.stat().st_size
         if size > limit:
@@ -181,6 +181,47 @@ def _ids(cases: list[dict[str, Any]]) -> str:
     return ", ".join(ids[:20]) + (f" and {len(ids) - 20} more" if len(ids) > 20 else "")
 
 
+def _id_problems(cases: list[dict[str, Any]]) -> list[str]:
+    """Cases with no id or no outcome the runner gives, and ids named twice."""
+    problems = []
+    unknown = [case for case in cases
+               if not isinstance(case.get("id"), str) or not case["id"] or case.get("outcome") not in OUTCOMES]
+    if unknown:
+        problems.append(f"cases with no id, or an outcome the runner does not give: {_ids(unknown)}")
+    # The runner refuses two cases with one id; a report that repeats a case
+    # could make its count up with one case that passes.
+    ids = [case.get("id") for case in cases]
+    repeated = sorted({i for i in ids if isinstance(i, str) and ids.count(i) > 1})
+    if repeated:
+        problems.append(f"cases named twice: {', '.join(repeated[:20])}")
+    return problems
+
+
+def _outcome_problems(cases: list[dict[str, Any]], totals: dict[str, Any]) -> list[str]:
+    """Labels that are not the derived outcome, totals that do not count the
+    derived outcomes, and every case whose derived outcome fails."""
+    problems = []
+    derived = [case_outcome(case.get("check"), case.get("holds"), case.get("results")) for case in cases]
+    mislabelled = [case for case, got in zip(cases, derived, strict=True) if case.get("outcome") != got]
+    if mislabelled:
+        problems.append(f"cases whose outcome is not the one their answer and results give: {_ids(mislabelled)}")
+    for outcome in OUTCOMES:
+        listed = derived.count(outcome)
+        counted = totals.get(outcome)
+        if not _is_count(counted) or counted != listed:
+            problems.append(f"the totals count {counted!r} for {outcome}, but {listed} cases have that outcome")
+    for outcome in FAILING_OUTCOMES:
+        failing = [case for case, got in zip(cases, derived, strict=True) if got == outcome]
+        if failing:
+            problems.append(f"cases with the outcome {outcome}: {_ids(failing)}")
+    return problems
+
+
+def _ran_both(case: dict[str, Any]) -> bool:
+    results = case.get("results")
+    return case.get("check") == "checkout" and isinstance(results, dict) and set(results) == set(CHECKS["checkout"])
+
+
 def _case_problems(cases: Any, totals: dict[str, Any]) -> list[str]:
     """What is wrong with the report's list of cases, checked against its totals.
 
@@ -195,31 +236,9 @@ def _case_problems(cases: Any, totals: dict[str, Any]) -> list[str]:
     problems = []
     if len(cases) != totals.get("cases"):
         problems.append(f"the report lists {len(cases)} cases but its totals say {totals.get('cases')!r}")
-    unknown = [case for case in cases
-               if not isinstance(case.get("id"), str) or not case["id"] or case.get("outcome") not in OUTCOMES]
-    if unknown:
-        problems.append(f"cases with no id, or an outcome the runner does not give: {_ids(unknown)}")
-    # The runner refuses two cases with one id; a report that repeats a case
-    # could make its count up with one case that passes.
-    ids = [case.get("id") for case in cases]
-    repeated = sorted({i for i in ids if isinstance(i, str) and ids.count(i) > 1})
-    if repeated:
-        problems.append(f"cases named twice: {', '.join(repeated[:20])}")
-    derived = [case_outcome(case.get("check"), case.get("holds"), case.get("results")) for case in cases]
-    mislabelled = [case for case, got in zip(cases, derived, strict=True) if case.get("outcome") != got]
-    if mislabelled:
-        problems.append(f"cases whose outcome is not the one their answer and results give: {_ids(mislabelled)}")
-    for outcome in OUTCOMES:
-        listed = derived.count(outcome)
-        counted = totals.get(outcome)
-        if not _is_count(counted) or counted != listed:
-            problems.append(f"the totals count {counted!r} for {outcome}, but {listed} cases have that outcome")
-    for outcome in FAILING_OUTCOMES:
-        failing = [case for case, got in zip(cases, derived, strict=True) if got == outcome]
-        if failing:
-            problems.append(f"cases with the outcome {outcome}: {_ids(failing)}")
-    if not any(case.get("check") == "checkout" and set(CHECKS["checkout"]) == set(case.get("results") or {})
-               for case in cases if isinstance(case.get("results"), dict)):
+    problems.extend(_id_problems(cases))
+    problems.extend(_outcome_problems(cases, totals))
+    if not any(_ran_both(case) for case in cases):
         problems.append("no checkout case ran on both implementations")
     return problems
 

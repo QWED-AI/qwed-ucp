@@ -23,9 +23,11 @@ name: Soundness eval
 #
 # The jobs keep the code under check away from the report and from the
 # credentials that sign:
-#   - `eval` installs the release's commit and runs it through main's
-#     runners (evals/python_runner.py, evals/express_runner.js), with read
-#     access only. It uploads only the runners' raw results.
+#   - `eval-python` and `eval-express` each run one implementation of the
+#     release's commit through main's runner (evals/python_runner.py,
+#     evals/express_runner.js), with read access only, on a runner of its
+#     own, so neither can touch the other's runner, cases or results. Each
+#     uploads only its raw results.
 #   - `report` and `attest` run only main's code and GitHub's actions. `report`
 #     builds the report from the raw results (evals/run.py, which never
 #     imports qwed_ucp), with the commit this workflow names, not one read
@@ -99,8 +101,12 @@ jobs:
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-  eval:
-    name: Run the release's verifiers
+  # Each implementation runs in a job, and so on a runner, of its own: the
+  # release's Python code cannot touch the Express runner, its cases or its
+  # results, nor the other way round. Within its job, the code under check
+  # answers only for itself.
+  eval-python:
+    name: Run the release's Python verifier
     needs: draft
     # Without a tag, `draft` is skipped and the eval runs on the chosen branch.
     if: ${{ !cancelled() && (needs.draft.result == 'success' || (inputs.tag == '' && needs.draft.result == 'skipped')) }}
@@ -108,13 +114,72 @@ jobs:
     permissions:
       contents: read
     steps:
-      # The runners and the cases: the branch this run started on (main, for
+      # The runner and the cases: the branch this run started on (main, for
       # a release), never the commit under check.
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           path: evaluator
-      # The verifiers under check: the Python package and the Express
-      # middleware of the draft's commit.
+      # The verifier under check, from the draft's commit.
+      - name: Check out the commit to evaluate
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          ref: ${{ needs.draft.outputs.sha || github.sha }}
+          path: release
+      - name: Remove the checkout tokens
+        run: |
+          set -euo pipefail
+          for dir in evaluator release; do
+            if git -C "$dir" config --local --get-all 'http.https://github.com/.extraheader' > /dev/null; then
+              git -C "$dir" config --local --unset-all 'http.https://github.com/.extraheader'
+            fi
+            if grep -qiE 'extraheader|authorization' "$dir/.git/config"; then
+              echo "::error::a credential is still in $dir/.git/config"
+              exit 1
+            fi
+          done
+      - name: Set up Python
+        uses: actions/setup-python@39cd14951b08e74b54015e9e001cdefcf80e669f # v5.1.1
+        with:
+          python-version: "3.11"
+      - name: Install the commit to evaluate
+        # The commit's own uv.lock, wheels only, as ci.yml installs: no
+        # version the lock does not pin, and no setup script runs. The
+        # package itself is imported from release/src.
+        run: |
+          pip install --only-binary :all: uv==0.11.29
+          uv sync --project release --locked --no-build --no-install-project
+      - name: Run the release's Python verifier
+        # The cases are written by the evaluator's evals/run.py with the
+        # runner's own Python, before any of the release's code runs.
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/raw"
+          cd evaluator
+          python -m evals.run --runner-cases "$RUNNER_TEMP/raw/cases.json"
+          PYTHONPATH="$GITHUB_WORKSPACE/release/src" "$GITHUB_WORKSPACE/release/.venv/bin/python" \
+            evals/python_runner.py < "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/python-results.json"
+      - name: Keep the raw results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eval-python
+          path: ${{ runner.temp }}/raw/python-results.json
+          if-no-files-found: error
+
+  eval-express:
+    name: Run the release's Express middleware
+    needs: draft
+    # Without a tag, `draft` is skipped and the eval runs on the chosen branch.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || (inputs.tag == '' && needs.draft.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # The runner and the cases: the branch this run started on (main, for
+      # a release), never the commit under check.
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          path: evaluator
+      # The verifier under check, from the draft's commit.
       - name: Check out the commit to evaluate
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -140,46 +205,33 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
-      - name: Install the commit to evaluate
-        # The commit's own uv.lock, wheels only, as ci.yml installs: no
-        # version the lock does not pin, and no setup script runs. The
-        # package itself is imported from release/src.
-        run: |
-          pip install --only-binary :all: uv==0.11.29
-          uv sync --project release --locked --no-build --no-install-project
-      - name: Run the release's verifiers
-        # The cases come from the evaluator (main), written by its evals/run.py
-        # with the runner's own Python, which has nothing of the release's
-        # installed. Each runner then runs the release's code in a process of
-        # its own and writes only raw results.
+      - name: Run the release's Express middleware
+        # The middleware has no dependencies to install. The cases are
+        # written by the evaluator's evals/run.py before it is loaded.
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/raw"
           cd evaluator
           python -m evals.run --runner-cases "$RUNNER_TEMP/raw/cases.json"
-          PYTHONPATH="$GITHUB_WORKSPACE/release/src" "$GITHUB_WORKSPACE/release/.venv/bin/python" \
-            evals/python_runner.py < "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/python-results.json"
           node evals/express_runner.js "$GITHUB_WORKSPACE/release/middleware/express/index.js" \
             < "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/express-results.json"
       - name: Keep the raw results
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: eval-raw
-          path: |
-            ${{ runner.temp }}/raw/python-results.json
-            ${{ runner.temp }}/raw/express-results.json
+          name: eval-express
+          path: ${{ runner.temp }}/raw/express-results.json
           if-no-files-found: error
 
   report:
     name: Build the report from the raw results
-    needs: [draft, eval]
-    if: ${{ !cancelled() && needs.eval.result == 'success' }}
+    needs: [draft, eval-python, eval-express]
+    if: ${{ !cancelled() && needs.eval-python.result == 'success' && needs.eval-express.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      # main's evals/run.py, the same evaluator the eval job used; none of the
-      # release's code is checked out or run here.
+      # main's evals/run.py, the same evaluator the eval jobs used; none of
+      # the release's code is checked out or run here.
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
       - name: Remove the checkout token
         run: |
@@ -191,10 +243,15 @@ jobs:
             echo "::error::a credential is still in .git/config"
             exit 1
           fi
-      - name: Download the raw results
+      - name: Download the Python results
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: eval-raw
+          name: eval-python
+          path: ${{ runner.temp }}/raw
+      - name: Download the Express results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eval-express
           path: ${{ runner.temp }}/raw
       - name: Build the report
         env:

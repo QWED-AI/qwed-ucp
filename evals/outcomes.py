@@ -30,17 +30,34 @@ FAILING_OUTCOMES = ("false_accept", "disagreement", "error")
 # for a reason (FAILED, UNVERIFIABLE, ...) is not an error.
 ERROR_STATUSES = ("ERROR", "ENGINE_ERROR")
 
+# The statuses a runner can write, by check: for a checkout, the verifier's
+# TrustStatus names (tests/test_evals.py keeps them in step with qwed_ucp);
+# for an attestation, what evals/python_runner.py names. Any other status,
+# such as "undefined" from a verifier that gave none, is no verdict.
+STATUSES = {
+    "checkout": ("VERIFIED", "FAILED", "UNVERIFIABLE", "UNSUPPORTED", "PARTIAL", "ENGINE_ERROR", "QUARANTINED",
+                 "ERROR"),
+    "attestation": ("ACCEPTED", "REFUSED", "NOT_SIGNED", "ENGINE_ERROR", "ERROR"),
+}
+# The one status an accepted result can have: only VERIFIED is admitted, and
+# only a token that verified is accepted.
+ACCEPTING = {"checkout": "VERIFIED", "attestation": "ACCEPTED"}
 
-def result_problem(result: Any) -> str | None:
-    """Why ``result`` is not one implementation's result as a runner writes
-    it ({status: str, accepted: bool, error: str or None}), or None."""
+
+def result_problem(check: str, result: Any) -> str | None:
+    """Why ``result`` is not one implementation's result for ``check`` as a
+    runner writes it ({status, accepted, error}), or None."""
     if not isinstance(result, dict):
         return "a result that is not an object"
-    if not isinstance(result.get("status"), str):
-        return "a result with no status"
-    if type(result.get("accepted")) is not bool:
+    if set(result) != {"status", "accepted", "error"}:
+        return "a result without exactly status, accepted and error"
+    if result["status"] not in STATUSES[check]:
+        return "a result whose status is not one the verifier gives"
+    if type(result["accepted"]) is not bool:
         return "a result whose accepted is not true or false"
-    if result.get("error") is not None and not isinstance(result.get("error"), str):
+    if result["accepted"] and result["status"] != ACCEPTING[check]:
+        return "an accepted result whose status does not accept"
+    if result["error"] is not None and not isinstance(result["error"], str):
         return "a result whose error is not text"
     return None
 
@@ -54,10 +71,10 @@ def outcome(check: Any, holds: Any, results: Any, implementations: tuple[str, ..
 
     ``implementations`` narrows what is required, for a run without Node
     (Python only). The release check always requires both."""
-    if check not in CHECKS or type(holds) is not bool or not isinstance(results, dict):
+    if not isinstance(check, str) or check not in CHECKS or type(holds) is not bool or not isinstance(results, dict):
         return "error"
     required = {i for i in CHECKS[check] if i in implementations}
-    if not required or set(results) != required or any(result_problem(r) for r in results.values()):
+    if not required or set(results) != required or any(result_problem(check, r) for r in results.values()):
         return "error"
     if any(r["error"] is not None or r["status"] in ERROR_STATUSES for r in results.values()):
         return "error"

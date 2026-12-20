@@ -158,6 +158,19 @@ def test_no_verdict_is_an_error_never_caught(status, holds):
     {"python": {"status": "FAILED", "accepted": 0, "error": None}, "express": _ok(False)},
     {"python": {"accepted": False, "error": None}, "express": _ok(False)},
     {"python": {"status": "FAILED", "accepted": False, "error": 1}, "express": _ok(False)},
+    # A result with no error key, or with a key no runner writes.
+    {"python": {"status": "FAILED", "accepted": False}, "express": _ok(False)},
+    {"python": {"status": "FAILED", "accepted": False, "error": None, "outcome": "caught"}, "express": _ok(False)},
+    # A status no verifier gives: Express's String(undefined), a wrong case,
+    # an attestation status on a checkout.
+    {"python": _ok(False, "undefined"), "express": _ok(False)},
+    {"python": _ok(False, "failed"), "express": _ok(False)},
+    {"python": _ok(False, "REFUSED"), "express": _ok(False)},
+    {"python": _ok(False, ""), "express": _ok(False)},
+    {"python": _ok(False, None), "express": _ok(False)},
+    # Accepted, with a status that does not accept.
+    {"python": _ok(True, "FAILED"), "express": _ok(True, "FAILED")},
+    {"python": _ok(True, "UNVERIFIABLE"), "express": _ok(True)},
     [], None, "caught",
 ], ids=repr)
 def test_missing_or_malformed_results_are_errors(results):
@@ -165,15 +178,16 @@ def test_missing_or_malformed_results_are_errors(results):
 
 
 @pytest.mark.parametrize(("check", "holds"), [("checkout", "false"), ("checkout", 0), ("checkout", None),
-                                               ("refund", False), (None, False)])
+                                               ("refund", False), (None, False), (["checkout"], False),
+                                               ({"checkout": 1}, False), ("Checkout", False)])
 def test_a_case_with_no_known_answer_or_check_is_an_error(check, holds):
     assert outcome(check, holds, {"python": _ok(False), "express": _ok(False)}) == "error"
 
 
 def test_python_only_runs_judge_the_python_half_only():
     assert outcome("checkout", False, {"python": _ok(False)}, ("python",)) == "caught"
-    assert outcome("attestation", False, {"python": _ok(False)}) == "caught"
-    assert outcome("attestation", False, {"python": _ok(False), "express": _ok(False)}) == "error"
+    assert outcome("attestation", False, {"python": _ok(False, "REFUSED")}) == "caught"
+    assert outcome("attestation", False, {"python": _ok(False, "REFUSED"), "express": _ok(False, "REFUSED")}) == "error"
 
 
 def test_a_runner_that_misses_a_case_leaves_it_with_no_verdict():
@@ -214,6 +228,27 @@ def test_the_python_runner_reports_an_engine_error(monkeypatch):
     assert outcome("attestation", False, {"python": attestation}) == "error"
 
 
+def test_an_engine_error_inside_signing_is_an_error(monkeypatch):
+    # The runner makes no check of its own before signing: the status
+    # sign_checkout returns is the one the verifier it signed with reached.
+    from qwed_ucp.guards.attestation import AttestationGuard
+
+    real = AttestationGuard._verify_snapshot
+
+    def crashing(self, checkout):
+        snapshot, derived, _ = real(self, checkout)
+        from qwed_ucp.types import TrustStatus
+
+        derived.status, derived.verified = TrustStatus.ENGINE_ERROR, False
+        return snapshot, derived, False
+
+    monkeypatch.setattr(AttestationGuard, "_verify_snapshot", crashing)
+    case = next(c for c in load_cases() if c["id"] == "qfqr-control")
+    row = python_runner.run_case({"id": "x", "check": "attestation", "input": case["input"]})
+    assert row["status"] == "ENGINE_ERROR"
+    assert outcome("attestation", True, {"python": row}) == "error"
+
+
 def test_the_python_runner_reports_an_exception():
     row = python_runner.run_case({"id": "x", "check": "checkout",
                                   "input": {"options": {"amount_format": "?"}, "checkout": {}}})
@@ -235,3 +270,25 @@ def test_the_judging_code_never_imports_qwed_ucp_or_starts_a_process(name):
     assert not imported & {"qwed_ucp", "subprocess", "multiprocessing", "importlib", "runpy"}, imported
     for call in ("os.system", "os.popen", "os.exec", "os.spawn", "__import__", "exec(", "eval("):
         assert call not in text, (name, call)
+
+
+def test_the_statuses_a_checkout_can_have_are_the_verifier_s():
+    from evals.outcomes import ACCEPTING, STATUSES
+    from qwed_ucp import TrustStatus
+
+    assert set(STATUSES["checkout"]) == {s.name for s in TrustStatus} | {"ERROR"}
+    assert set(ERROR_STATUSES) <= set(STATUSES["checkout"]) & set(STATUSES["attestation"])
+    assert all(ACCEPTING[check] in STATUSES[check] for check in STATUSES)
+
+
+@pytest.mark.parametrize("status", ["VERIFIED", "FAILED", "UNVERIFIABLE", "PARTIAL"])
+def test_an_attestation_judged_with_a_checkout_status_is_an_error(status):
+    assert outcome("attestation", False, {"python": _ok(False, status)}) == "error"
+
+
+def test_a_key_a_runner_leaves_out_stays_out():
+    from evals import run
+
+    read = run.read_results({"results": [{"id": "a", "status": "FAILED", "accepted": False}]}, "Express")
+    assert read["results"]["a"] == {"status": "FAILED", "accepted": False}
+    assert outcome("checkout", False, {"python": _ok(False, "FAILED"), "express": read["results"]["a"]}) == "error"

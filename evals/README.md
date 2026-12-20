@@ -120,9 +120,11 @@ Each release carries its own report, made before the release is published:
 2. Run `.github/workflows/eval.yml` from `main` with the draft's tag
    (Actions > Soundness eval > Run workflow, or
    `gh workflow run eval.yml -f tag=vX.Y.Z`). Its jobs:
-   - `eval` installs the draft's commit from its own `uv.lock` (wheels only)
-     and runs `main`'s runners on it, with read access only. It uploads only
-     the raw results.
+   - `eval-python` installs the draft's commit from its own `uv.lock`
+     (wheels only) and runs `main`'s Python runner on it; `eval-express` runs
+     `main`'s Express runner on the draft's middleware. Each has read access
+     only and a runner of its own, so neither implementation can touch the
+     other's runner, cases or results, and each uploads only its raw results.
    - `report` runs `main`'s judge on those results, with the draft's commit
      as `--commit`, and builds `eval-results.json`. None of the release's
      code is checked out or run there.
@@ -132,9 +134,12 @@ Each release carries its own report, made before the release is published:
 3. Publish the release.
 
 `publish.yml` (PyPI) and `publish-npm.yml` (npm) first run
-`eval-gate.yml` from `main` (`QWED-AI/qwed-ucp/.github/workflows/eval-gate.yml@main`,
-never the release commit's own copy), on a release and on a manual run that
-publishes a tag again. With the checker from `main`, it stops them unless the
+`eval-gate.yml` pinned to the commit that last changed it
+(`QWED-AI/qwed-ucp/.github/workflows/eval-gate.yml@<commit>`, never the
+release commit's own copy, nor a moving branch), on a release and on a manual
+run that publishes a tag again. A change to `eval-gate.yml` must move both
+pins; `tests/test_eval_release_gate.py` checks they agree and, where the
+history is cloned, that the pinned file is the current one. With the checker from `main`, it stops them unless the
 release carries a report that `eval.yml` on `main` attested, for the commit
 they publish, run on both implementations with at least one checkout case
 judged on both, every case's outcome the one its answer and results give,

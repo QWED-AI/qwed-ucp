@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from evals.outcomes import CHECKS, FAILING_OUTCOMES, IMPLEMENTATIONS, OUTCOMES, outcome
-from evals.release_check import CheckError, load_json
+from evals.release_check import CheckError, confined, load_json
 
 ROOT = Path(__file__).resolve().parent
 CASES = ROOT / "cases"
@@ -125,7 +125,9 @@ def read_results(data: Any, name: str) -> dict[str, Any]:
     for row in data["results"]:
         if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"] or row["id"] in results:
             raise ValueError(f"the {name} results hold an entry with no id, or an id twice")
-        results[row["id"]] = {k: row.get(k) for k in ("status", "accepted", "error")}
+        # A key the runner left out stays out, so outcome() counts the result
+        # as malformed rather than reading a missing error as none.
+        results[row["id"]] = {k: row[k] for k in ("status", "accepted", "error") if k in row}
     return {**{k: v for k, v in data.items() if k != "results"}, "results": results}
 
 
@@ -154,7 +156,7 @@ def build(cases: list[dict[str, Any]], python: dict[str, Any], express: dict[str
         "implementations": list(implementations),
         "qwed_ucp_version": python.get("qwed_ucp_version"),
         "python": python.get("python"),
-        "express_version": (express or {}).get("express_version"),
+        "middleware_version": (express or {}).get("middleware_version"),
         "node": (express or {}).get("node"),
         "cases": rows,
         **summarise(rows),
@@ -213,7 +215,11 @@ def main(argv: list[str] | None = None) -> int:
 
     cases = load_cases()
     if args.runner_cases:
-        args.runner_cases.write_text(json.dumps(runner_cases(cases)), encoding="utf-8")
+        try:
+            target = confined(args.runner_cases)
+        except CheckError as exc:
+            parser.error(exc.reason)
+        target.write_text(json.dumps(runner_cases(cases)), encoding="utf-8")
         return 0
     if not args.python_results:
         parser.error("--python-results is required to judge the cases (see --runner-cases)")

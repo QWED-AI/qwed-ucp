@@ -7,10 +7,10 @@
  * Reads the cases (`python -m evals.run --runner-cases`: [{ id, check,
  * input }]) on stdin and, for each `checkout` case, runs
  * verifyCheckoutLocally(input.checkout, options) and toVerificationContext
- * on the result. Writes what came back, with the Node and middleware
- * versions:
+ * on the result. Writes what came back, with the Node version and the
+ * middleware package's version:
  *
- *     { node, express_version, results: [{ id, status, accepted, error }] }
+ *     { node, middleware_version, results: [{ id, status, accepted, error }] }
  *
  * It decides nothing: evals/run.py judges these results in a process that
  * runs none of the code under check. The middleware is the one under check;
@@ -52,5 +52,5 @@ process.stdin.on('data', chunk => chunks.push(chunk));
 process.stdin.on('end', () => {
     const cases = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     const results = cases.filter(c => c.check === 'checkout').map(runCase);
-    process.stdout.write(JSON.stringify({ node: process.version, express_version: version, results }));
+    process.stdout.write(JSON.stringify({ node: process.version, middleware_version: version, results }));
 });

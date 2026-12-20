@@ -28,7 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98"
-GATE = "QWED-AI/qwed-ucp/.github/workflows/eval-gate.yml@main"
+GATE_FILE = ".github/workflows/eval-gate.yml"
+GATE = f"QWED-AI/qwed-ucp/{GATE_FILE}@3c6f0e25cd82b319c9319b11ba57ee9953315446"
 
 
 def _release(tag="v14.0.0", *, draft=True, target=SHA, assets=()):
@@ -47,7 +48,7 @@ def _case(case_id, holds, accepted, outcome=None, *, check="checkout", results=N
     unless ``outcome`` says otherwise."""
     if results is None:
         results = {i: _result(accepted) for i in ("python", "express")} if check == "checkout" else {
-            "python": _result(accepted)}
+            "python": _result(accepted, "ACCEPTED" if accepted else "REFUSED")}
     from evals.outcomes import outcome as derive
 
     return {"id": case_id, "check": check, "holds": holds, "results": results,
@@ -272,29 +273,39 @@ def test_an_outcome_is_derived_again_never_taken_from_the_label(case, real):
 
 
 _ACCEPTED = st.one_of(st.booleans(), st.none(), st.integers(0, 1), st.sampled_from(["true", "false"]))
-_STATUS = st.sampled_from(["VERIFIED", "FAILED", "UNVERIFIABLE", "ENGINE_ERROR", "ERROR", "verified"])
+_STATUS = st.sampled_from(["VERIFIED", "FAILED", "UNVERIFIABLE", "PARTIAL", "ENGINE_ERROR", "ERROR", "verified",
+                           "undefined", "", "ACCEPTED", "REFUSED", "NOT_SIGNED"])
+
+
+def _maybe_without_a_key(result):
+    # A runner's row as written, or with one of its keys left out.
+    return st.one_of(st.just(result), st.sampled_from(sorted(result)).map(
+        lambda key: {k: v for k, v in result.items() if k != key}))
 
 
 @given(
+    check=st.sampled_from(["checkout", "attestation", "Checkout", ("checkout",)]),
     holds=st.one_of(st.booleans(), st.sampled_from(["true", 1, None])),
     python=st.fixed_dictionaries({"status": _STATUS, "accepted": _ACCEPTED,
-                                  "error": st.one_of(st.none(), st.just("boom"))}),
+                                  "error": st.one_of(st.none(), st.just("boom"))}).flatmap(_maybe_without_a_key),
     express=st.one_of(st.none(), st.fixed_dictionaries({"status": _STATUS, "accepted": _ACCEPTED,
-                                                        "error": st.none()})),
+                                                        "error": st.none()}).flatmap(_maybe_without_a_key)),
     label=st.sampled_from(["proved", "not_proved", "caught", "false_accept", "disagreement", "error"]),
 )
-def test_a_report_passes_only_when_every_label_is_the_derived_outcome_and_none_fails(holds, python, express, label):
+def test_a_report_passes_only_when_every_label_is_the_derived_outcome_and_none_fails(
+        check, holds, python, express, label):
     from evals.outcomes import FAILING_OUTCOMES
     from evals.outcomes import outcome as derive
 
+    check = list(check) if isinstance(check, tuple) else check  # as JSON gives a list
     results = {"python": python} if express is None else {"python": python, "express": express}
-    case = {"id": "x", "check": "checkout", "holds": holds, "results": results, "outcome": label}
+    case = {"id": "x", "check": check, "holds": holds, "results": results, "outcome": label}
     cases = [case, _case("m", True, True)]
     # Totals that agree with the labels, as a report written to pass would have.
     totals = {**dict.fromkeys(TOTALS, 0), "cases": 2, "proved": 1}
     totals[label] += 1
     passes = check_report(_report(cases=cases, totals=totals), SHA) == []
-    real = derive("checkout", holds, results)
+    real = derive(check, holds, results)
     assert passes is (label == real and real not in FAILING_OUTCOMES)
 
 
@@ -500,16 +511,18 @@ def test_each_eval_job_has_only_the_permissions_it_needs():
     spec = _workflow("eval.yml")
     assert spec["permissions"] == {"contents": "read"}
     jobs = spec["jobs"]
-    assert set(jobs) == {"draft", "eval", "report", "attest"}
+    assert set(jobs) == {"draft", "eval-python", "eval-express", "report", "attest"}
     assert jobs["draft"]["permissions"] == {"contents": "write"}
-    assert jobs["eval"]["permissions"] == {"contents": "read"}
+    assert jobs["eval-python"]["permissions"] == {"contents": "read"}
+    assert jobs["eval-express"]["permissions"] == {"contents": "read"}
     assert jobs["report"]["permissions"] == {"contents": "read"}
     assert jobs["attest"]["permissions"] == {"contents": "write", "id-token": "write", "attestations": "write"}
     # GitHub-hosted: the gate refuses a report attested on a self-hosted runner.
     assert {job["runs-on"] for job in jobs.values()} == {"ubuntu-latest"}
 
 
-@pytest.mark.parametrize(("name", "job"), [("eval.yml", "draft"), ("eval.yml", "eval"), ("eval.yml", "report"),
+@pytest.mark.parametrize(("name", "job"), [("eval.yml", "draft"), ("eval.yml", "eval-python"), ("eval.yml", "eval-express"),
+                                           ("eval.yml", "report"),
                                            ("eval.yml", "attest"), ("eval-gate.yml", "eval-report")])
 def test_every_checkout_token_is_removed_before_anything_runs(name, job):
     # persist-credentials: false fails on the ucp-samples gitlink, so each
@@ -534,7 +547,8 @@ RELEASE_CODE = ("release/", "python_runner", "express_runner", "pip install", "u
 def test_the_jobs_that_judge_write_or_sign_run_none_of_the_release_code(job):
     # They check out only the commit the run started on (main, for a
     # release), install nothing and run no runner: the release's code runs
-    # only in `eval`, which can do no more than upload its raw results.
+    # only in `eval-python` and `eval-express`, which can do no more than
+    # upload their raw results.
     spec = _workflow("eval.yml")
     for checkout in _checkouts(spec, job):
         assert "ref" not in checkout.get("with", {})
@@ -556,48 +570,71 @@ def test_the_draft_job_checks_main_and_the_commit():
     assert 'git cat-file -e "$sha:.github/workflows/eval-gate.yml"' in run_text
 
 
-def test_the_eval_job_runs_main_s_runners_on_the_release_s_verifiers():
+RUNNERS = {
+    "eval-python": ("Run the release's Python verifier", "eval-python", [
+        'PYTHONPATH="$GITHUB_WORKSPACE/release/src" "$GITHUB_WORKSPACE/release/.venv/bin/python"',
+        'evals/python_runner.py < "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/python-results.json"',
+    ], "python-results.json"),
+    "eval-express": ("Run the release's Express middleware", "eval-express", [
+        'node evals/express_runner.js "$GITHUB_WORKSPACE/release/middleware/express/index.js"',
+        '< "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/express-results.json"',
+    ], "express-results.json"),
+}
+
+
+@pytest.mark.parametrize("job_name", sorted(RUNNERS))
+def test_each_eval_job_runs_main_s_runner_on_one_of_the_release_s_verifiers(job_name):
+    step_name, artifact, runner, results = RUNNERS[job_name]
     spec = _workflow("eval.yml")
-    job = spec["jobs"]["eval"]
+    job = spec["jobs"][job_name]
     assert job["needs"] == "draft"
     assert job["if"] == (
         "${{ !cancelled() && (needs.draft.result == 'success' || "
         "(inputs.tag == '' && needs.draft.result == 'skipped')) }}"
     )
-    evaluator, release = _checkouts(spec, "eval")
+    evaluator, release = _checkouts(spec, job_name)
     assert evaluator["with"] == {"path": "evaluator"}
     assert release["with"] == {"ref": "${{ needs.draft.outputs.sha || github.sha }}", "path": "release"}
-    install = _step(spec, "eval", "Install the commit to evaluate")["run"]
+    run_text = _step(spec, job_name, step_name)["run"]
+    # The cases are written by the evaluator before the release's code runs.
+    commands = ["set -euo pipefail", "cd evaluator",
+                'python -m evals.run --runner-cases "$RUNNER_TEMP/raw/cases.json"', *runner]
+    positions = [run_text.index(command) for command in commands]
+    assert positions == sorted(positions)
+    # Its only output is its raw results; it writes no report.
+    assert "--json" not in run_text
+    assert "--commit" not in run_text
+    upload = _step(spec, job_name, "Keep the raw results")
+    assert upload["with"]["name"] == artifact
+    assert upload["with"]["path"] == f"${{{{ runner.temp }}}}/raw/{results}"
+
+
+def test_each_eval_job_installs_and_runs_only_its_own_implementation():
+    spec = _workflow("eval.yml")
+    install = _step(spec, "eval-python", "Install the commit to evaluate")["run"]
     # The commit's own lock, wheels only: no unpinned version, no setup script.
     assert "pip install --only-binary :all: uv==" in install
     assert "uv sync --project release --locked --no-build --no-install-project" in install
     assert "pip install -e" not in install
-    assert _step(spec, "eval", "Set up Node.js")["uses"].startswith("actions/setup-node@")
-    run_text = _step(spec, "eval", "Run the release's verifiers")["run"]
-    commands = [
-        "cd evaluator",
-        'python -m evals.run --runner-cases "$RUNNER_TEMP/raw/cases.json"',
-        'PYTHONPATH="$GITHUB_WORKSPACE/release/src" "$GITHUB_WORKSPACE/release/.venv/bin/python"',
-        'evals/python_runner.py < "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/python-results.json"',
-        'node evals/express_runner.js "$GITHUB_WORKSPACE/release/middleware/express/index.js"',
-        '< "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/express-results.json"',
-    ]
-    positions = [run_text.index(command) for command in commands]
-    assert positions == sorted(positions)
-    # Its only output is the raw results; it writes no report.
-    assert "--json" not in run_text
-    assert "--commit" not in run_text
-    upload = _step(spec, "eval", "Keep the raw results")
-    assert upload["with"]["name"] == "eval-raw"
-    assert set(upload["with"]["path"].splitlines()) == {
-        "${{ runner.temp }}/raw/python-results.json", "${{ runner.temp }}/raw/express-results.json"}
+    python_text = "\n".join(step.get("run", "") for step in _steps(spec, "eval-python"))
+    express_text = "\n".join(step.get("run", "") for step in _steps(spec, "eval-express"))
+    for marker in ("express_runner", "node ", "npm", "middleware/express", "express-results"):
+        assert marker not in python_text, marker
+    for marker in ("python_runner", "uv sync", "pip install", "PYTHONPATH", "release/src", "python-results"):
+        assert marker not in express_text, marker
+    assert not any(s.get("uses", "").startswith("actions/setup-node@") for s in _steps(spec, "eval-python"))
+    assert _step(spec, "eval-express", "Set up Node.js")["uses"].startswith("actions/setup-node@")
 
 
 def test_the_report_is_built_by_main_s_code_with_the_commit_the_workflow_names():
     spec = _workflow("eval.yml")
     job = spec["jobs"]["report"]
-    assert _needs(job) == {"draft", "eval"}
-    assert job["if"] == "${{ !cancelled() && needs.eval.result == 'success' }}"
+    assert _needs(job) == {"draft", "eval-python", "eval-express"}
+    assert job["if"] == (
+        "${{ !cancelled() && needs.eval-python.result == 'success' && needs.eval-express.result == 'success' }}")
+    downloads = [s["with"] for s in _steps(spec, "report") if s.get("uses", "").startswith("actions/download-artifact@")]
+    assert downloads == [{"name": "eval-python", "path": "${{ runner.temp }}/raw"},
+                         {"name": "eval-express", "path": "${{ runner.temp }}/raw"}]
     build_step = _step(spec, "report", "Build the report")
     assert build_step["env"] == {"SHA": "${{ needs.draft.outputs.sha || github.sha }}"}
     assert 'python3 -m evals.run --python-results "$RUNNER_TEMP/raw/python-results.json"' in build_step["run"]
@@ -608,11 +645,11 @@ def test_the_report_is_built_by_main_s_code_with_the_commit_the_workflow_names()
 def test_the_runner_and_the_judge_are_separate():
     # The one module that imports qwed_ucp is the Python runner; what judges
     # its results (run.py, release_check.py, outcomes.py) never does.
-    assert "import qwed_ucp" in (ROOT / "evals" / "python_runner.py").read_text(encoding="utf-8") or \
-        "from qwed_ucp import" in (ROOT / "evals" / "python_runner.py").read_text(encoding="utf-8")
+    assert "from qwed_ucp import" in (ROOT / "evals" / "python_runner.py").read_text(encoding="utf-8")
     for name in ("run.py", "release_check.py", "outcomes.py"):
         text = (ROOT / "evals" / name).read_text(encoding="utf-8")
-        assert "qwed_ucp import" not in text and "import qwed_ucp" not in text, name
+        assert "qwed_ucp import" not in text, name
+        assert "import qwed_ucp" not in text, name
         for forbidden in ("subprocess", "os.system", "os.popen", "Popen"):
             assert forbidden not in text, (name, forbidden)
 
@@ -665,7 +702,8 @@ def test_inputs_reach_the_scripts_only_as_data(name):
             assert "${{" not in step.get("run", ""), step.get("name")
 
 
-@pytest.mark.parametrize(("name", "job"), [("eval.yml", "draft"), ("eval.yml", "eval"), ("eval.yml", "report"),
+@pytest.mark.parametrize(("name", "job"), [("eval.yml", "draft"), ("eval.yml", "eval-python"), ("eval.yml", "eval-express"),
+                                           ("eval.yml", "report"),
                                            ("eval.yml", "attest"), ("eval-gate.yml", "eval-report")])
 def test_a_failing_check_stops_the_job(name, job):
     # `|| true`, `set +e` or continue-on-error would let a refused draft, a
@@ -758,3 +796,37 @@ def test_the_gate_checks_the_commit_the_workflow_publishes(name):
     assert spec["jobs"][built]["outputs"]["sha"] == "${{ steps.version.outputs.sha }}"
     step = next(s for s in _steps(spec, built) if s.get("id") == "version")
     assert 'echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"' in step["run"]
+
+
+def test_the_runner_cases_are_written_only_inside_the_working_and_temporary_folders(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("RUNNER_TEMP", raising=False)
+    inside = tmp_path / "cases.json"
+    assert run.main(["--runner-cases", str(inside)]) == 0
+    assert json.loads(inside.read_text(encoding="utf-8"))
+    outside = Path(Path.cwd().anchor) / "qwed-ucp-eval-cases.json"
+    if outside.resolve().is_relative_to(Path(release_check.tempfile.gettempdir()).resolve()):
+        pytest.skip("the temporary folder is the filesystem root here")
+    with pytest.raises(SystemExit):
+        run.main(["--runner-cases", str(outside)])
+    assert not outside.exists()
+
+
+def test_the_gate_is_pinned_to_a_commit_in_both_publish_workflows():
+    action, ref = GATE.split("@")
+    assert action == f"QWED-AI/qwed-ucp/{GATE_FILE}"
+    assert re.fullmatch(r"[0-9a-f]{40}", ref)
+    assert {_workflow(name)["jobs"]["eval-gate"]["uses"] for name in PUBLISHING} == {GATE}
+
+
+def test_the_pinned_gate_is_the_current_gate():
+    # Where the pinned commit is in the clone's history (CI checks out one
+    # commit only), its eval-gate.yml must be the one in this checkout:
+    # a changed gate needs a moved pin.
+    import subprocess
+
+    sha = GATE.split("@")[1]
+    pinned = subprocess.run(["git", "show", f"{sha}:{GATE_FILE}"], cwd=ROOT, capture_output=True, check=False)
+    if pinned.returncode != 0:
+        pytest.skip("the pinned commit is not in this clone's history")
+    assert pinned.stdout.replace(b"\r\n", b"\n") == (ROOT / GATE_FILE).read_bytes().replace(b"\r\n", b"\n")

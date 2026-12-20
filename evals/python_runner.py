@@ -41,16 +41,16 @@ def _checkout(given: dict[str, Any]) -> tuple[str, bool]:
 
 
 def _attestation(given: dict[str, Any]) -> tuple[str, bool]:
-    from qwed_ucp import AttestationGuard, TrustStatus, UCPVerifier
+    from qwed_ucp import AttestationGuard, TrustStatus
 
-    options = given.get("options", {})
-    # The verifier the guard signs with: an engine error there is no verdict.
-    if UCPVerifier(**options).verify_checkout(given["signed"]).status is TrustStatus.ENGINE_ERROR:
-        return "ENGINE_ERROR", False
     # A key made for this run only: no key material is stored.
-    guard = AttestationGuard(secret_key=secrets.token_hex(32), **options)
+    guard = AttestationGuard(secret_key=secrets.token_hex(32), **given.get("options", {}))
     signed = guard.sign_checkout(given["signed"], None, transaction_attempt_id="eval", request_nonce="eval")
     if not signed.token:
+        # sign_checkout passes on the status of the verifier it signed with:
+        # an engine error there is no verdict, not a refusal.
+        if signed.status is TrustStatus.ENGINE_ERROR:
+            return "ENGINE_ERROR", False
         return "NOT_SIGNED", False
     checked = guard.verify_attestation(
         signed.token, expected_transaction_attempt_id="eval", expected_request_nonce="eval",

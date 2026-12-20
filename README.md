@@ -805,8 +805,9 @@ containing PII, PCI-DSS compliant environments.
       commit they publish with no false accepts, no disagreements between
       the two implementations and no errors. A tag released before the gate
       has no report and can no longer be published again by hand. The
-      publish workflows call the gate from `main`, never the release
-      commit's own copy.
+      publish workflows call the gate pinned to the commit that last changed
+      it, never the release commit's own copy; a change to the gate moves the
+      pin.
 
 - [x] The legacy Commerce Controller is removed (#87). Its
       `qwed_ucp.verifier.UCPVerifier` returned `verified: True` for a
