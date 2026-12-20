@@ -123,6 +123,14 @@ def _names_a_document(claim: Any) -> bool:
             and proof_ref.startswith("sha256:") and all(c in "0123456789abcdef" for c in proof_ref[7:]))
 
 
+def _admits(document: dict[str, Any]) -> bool:
+    return document["context"]["decision"]["admission"] == "ADMIT"
+
+
+def _names_checkout(document: dict[str, Any], checkout_hash: str) -> bool:
+    return document["context"]["evidence"]["evidence"]["checkout_hash"] == checkout_hash
+
+
 def _verification_document(derived: Any) -> dict[str, Any]:
     """The verifier result's Verification Context document (BLOCKED if it has none)."""
     from qwed_ucp.verification_context import verification_context
@@ -604,25 +612,7 @@ class AttestationGuard:
         Returns:
             Receipt dictionary, with the ``context`` the checkout was read in
         """
-        document = None
-        try:
-            snapshot, derived, checkout_verified = self._verify_snapshot(checkout)
-            derived_error = getattr(derived, "error", None)
-            document = _verification_document(derived)
-            # The document is evidence about this checkout, read in this
-            # guard's context, or it is not carried at all, whatever the
-            # verdict: a denial about another checkout or another reading
-            # is not this receipt's evidence.
-            if not (context_matches(getattr(derived, "context", None), self.context)
-                    and document["context"]["evidence"]["evidence"]["checkout_hash"] == _checkout_hash(snapshot)):
-                document = None
-            if checkout_verified and (
-                    document is None or document["context"]["decision"]["admission"] != "ADMIT"):
-                checkout_verified = False
-                derived_error = derived_error or "the verifier's result is not a Verification Context that admits this checkout"
-        except Exception as e:
-            document = None
-            checkout_verified, derived_error = False, f"Checkout could not be verified: {e}"
+        checkout_verified, derived_error, document = self._receipt_evidence(checkout)
         caller_verified = verification_result is None or _caller_marked_verified(verification_result)
         verified = checkout_verified and caller_verified
         errors = []
@@ -639,11 +629,7 @@ class AttestationGuard:
         # And only where it says what the receipt says: never an ADMIT
         # document in a receipt that is not verified (the caller marked the
         # result failed).
-        try:
-            admitted = document["context"]["decision"]["admission"] == "ADMIT"
-        except (TypeError, KeyError):
-            admitted = None
-        if admitted is not verified:
+        if document is not None and _admits(document) is not verified:
             document = None
         receipt_id = f"QWED-{attestation_id.upper()}"
 
@@ -660,6 +646,30 @@ class AttestationGuard:
             "context": self.context.as_dict(),
             "errors": errors,
         }
+
+    def _receipt_evidence(self, checkout: Any) -> tuple[bool, str | None, dict[str, Any] | None]:
+        """Whether the checkout verified, the verifier's error, and its
+        document, or None when the document is not about this checkout.
+
+        The document is evidence about this checkout, read in this guard's
+        context, or it is not carried at all, whatever the verdict: a denial
+        about another checkout or another reading is not this receipt's
+        evidence.
+        """
+        try:
+            snapshot, derived, checkout_verified = self._verify_snapshot(checkout)
+            derived_error = getattr(derived, "error", None)
+            document = _verification_document(derived)
+            if not (context_matches(getattr(derived, "context", None), self.context)
+                    and _names_checkout(document, _checkout_hash(snapshot))):
+                document = None
+            if checkout_verified and (document is None or not _admits(document)):
+                checkout_verified = False
+                derived_error = derived_error or (
+                    "the verifier's result is not a Verification Context that admits this checkout")
+            return checkout_verified, derived_error, document
+        except Exception as e:
+            return False, f"Checkout could not be verified: {e}", None
 
     def _consume_once(self, attestation_id: str, exp: Any, consume: bool) -> str | None:
         """Consume the id (or, with ``consume=False``, check it is unconsumed).

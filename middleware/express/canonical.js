@@ -81,18 +81,23 @@ function encode(value, depth) {
         default: throw new CanonicalJsonError(`${typeof value} is not a JSON value`);
     }
     if (depth >= MAX_DEPTH) throw new CanonicalJsonError('a value nested too deeply');
-    if (Array.isArray(value)) {
-        if (Object.getPrototypeOf(value) !== Array.prototype) {
-            throw new CanonicalJsonError('an array subclass is not a JSON value');
-        }
-        const items = [];
-        for (let i = 0; i < value.length; i++) {
-            const desc = Object.getOwnPropertyDescriptor(value, i);
-            if (!desc || !('value' in desc)) throw new CanonicalJsonError('an array with a hole or an accessor');
-            items.push(encode(desc.value, depth + 1));
-        }
-        return '[' + items.join(',') + ']';
+    return Array.isArray(value) ? encodeArray(value, depth) : encodeObject(value, depth);
+}
+
+function encodeArray(value, depth) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) {
+        throw new CanonicalJsonError('an array subclass is not a JSON value');
     }
+    const items = [];
+    for (let i = 0; i < value.length; i++) {
+        const desc = Object.getOwnPropertyDescriptor(value, i);
+        if (!desc || !('value' in desc)) throw new CanonicalJsonError('an array with a hole or an accessor');
+        items.push(encode(desc.value, depth + 1));
+    }
+    return '[' + items.join(',') + ']';
+}
+
+function encodeObject(value, depth) {
     if (!isPlainObject(value)) {
         throw new CanonicalJsonError('only plain objects are JSON values');
     }
