@@ -820,13 +820,27 @@ def test_the_gate_is_pinned_to_a_commit_in_both_publish_workflows():
 
 
 def test_the_pinned_gate_is_the_current_gate():
-    # Where the pinned commit is in the clone's history (CI checks out one
-    # commit only), its eval-gate.yml must be the one in this checkout:
-    # a changed gate needs a moved pin.
+    # The pinned commit's eval-gate.yml must be the one in this checkout: a
+    # changed gate needs a moved pin. ci.yml's test job fetches the history
+    # for this, so on GitHub Actions it never skips; elsewhere (the Docker
+    # image has no git, a shallow clone lacks the commit) it may.
+    import os
+    import shutil
     import subprocess
 
+    on_github = os.environ.get("GITHUB_ACTIONS") == "true"
+    git = shutil.which("git")
+    if git is None:
+        assert not on_github, "the test job has git"
+        pytest.skip("git is not installed here")
     sha = GATE.split("@")[1]
-    pinned = subprocess.run(["git", "show", f"{sha}:{GATE_FILE}"], cwd=ROOT, capture_output=True, check=False)
+    pinned = subprocess.run([git, "show", f"{sha}:{GATE_FILE}"], cwd=ROOT, capture_output=True, check=False)
     if pinned.returncode != 0:
+        assert not on_github, f"ci.yml's test job fetches the history, yet the pinned commit {sha} is not in it"
         pytest.skip("the pinned commit is not in this clone's history")
     assert pinned.stdout.replace(b"\r\n", b"\n") == (ROOT / GATE_FILE).read_bytes().replace(b"\r\n", b"\n")
+
+
+def test_the_test_job_fetches_the_history_the_pin_check_reads():
+    (checkout,) = _checkouts(_workflow("ci.yml"), "test")
+    assert checkout["with"]["fetch-depth"] == 0
