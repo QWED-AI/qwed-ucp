@@ -149,7 +149,8 @@ test('canonical encoding refuses what JSON cannot hold', () => {
     for (let i = 0; i < 200; i++) deep = [deep];
     for (const value of [Number.NaN, Infinity, -Infinity, undefined, 1n, () => 1, Symbol('s'), new Date(0),
         new Map(), Buffer.from('x'), '\ud800', 'a\udc00', { '\ud800': 1 }, holed, Sub.from([1]),
-        accessor, { [Symbol('k')]: 1 }, deep]) {
+        accessor, { [Symbol('k')]: 1 }, deep,
+        Object.defineProperty({ a: 1 }, 'currency', { value: 'USD', enumerable: false })]) {
         assert.throws(() => canonicalJson(value), CanonicalJsonError, String(typeof value));
     }
     assert.equal(canonicalJson(-0), '0');
@@ -208,6 +209,14 @@ test('a result verifyCheckoutLocally did not record is never admitted', () => {
         'guard renamed': r => { r.details[0].guard = 'Currency guard'; },
         'guard dropped': r => { r.details.pop(); },
         'guard verified truthy': r => { r.details[0].verified = 1; },
+        'failed guard verified not boolean': r => {
+            r.details[1].status = 'FAILED'; r.details[1].verified = 'no';
+            r.status = 'FAILED'; r.verified = false;
+        },
+        'failed guard verified missing': r => {
+            r.details[1].status = 'FAILED'; delete r.details[1].verified;
+            r.status = 'FAILED'; r.verified = false;
+        },
         'verified false': r => { r.verified = false; },
         'verified string': r => { r.verified = 'true'; },
         'status lowercase': r => { r.status = 'verified'; },
@@ -242,6 +251,14 @@ test('toVerificationContext never throws', () => {
         const document = checkDocument(m.toVerificationContext(value));
         assert.equal(document.verdict, 'BLOCKED');
     }
+});
+
+test('a member hidden from the hash is not admitted', () => {
+    const checkout = structuredClone(VERIFIED_CASE.checkout);
+    Object.defineProperty(checkout, 'currency', { value: 'USD', enumerable: false });
+    const result = m.verifyCheckoutLocally(checkout);
+    assert.equal(result.checkoutHash, null);
+    assert.equal(m.toVerificationContext(result).verdict, 'BLOCKED');
 });
 
 test('a checkout without a canonical encoding is BLOCKED', () => {

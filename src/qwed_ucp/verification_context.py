@@ -114,7 +114,8 @@ def _guard_statuses(guards: Any) -> list[dict[str, str]] | None:
         status = getattr(guard, "status", None)
         if getattr(guard, "guard_name", None) != name or status not in _VERDICTS:
             return None
-        if (status is TrustStatus.VERIFIED) is not (getattr(guard, "verified", None) is True):
+        verified = getattr(guard, "verified", None)
+        if type(verified) is not bool or (status is TrustStatus.VERIFIED) is not verified:
             return None
         statuses.append({"guard": name, "status": status.name})
     return statuses

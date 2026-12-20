@@ -220,13 +220,17 @@ if (document.context.decision.admission === 'ADMIT') {
 
 Gate on the admission, never on the verdict: a checkout proven wrong
 (`FAILED`) is `VERIFIED` with admission `DENY`; `UNVERIFIABLE` stays
-`UNVERIFIABLE`. A result changed after `verifyCheckoutLocally`, or a
-checkout with no canonical encoding, gives a `BLOCKED` document. The
+`UNVERIFIABLE`. A result whose status, verified flag, guards, context or
+hash is not what `verifyCheckoutLocally` records, or a checkout with no
+canonical encoding (a non-enumerable member, NaN, a lone surrogate), gives
+a `BLOCKED` document. The
 document is not signed: its `proof_ref` shows it is whole, not who wrote it.
 
-The checkout hashed is the value `express.json()` parsed: an integer beyond
-2**53 has already been rounded by `JSON.parse`, so it hashes as the rounded
-number, where the Python verifier refuses to hash it.
+`verifyCheckoutLocally` hashes the value it is given. In the middleware
+that is what `express.json()` parsed, and `JSON.parse` may round an
+integer beyond 2**53 - 1 to the nearest double, so Express can hash a
+number other than the one sent, where Python's encoder refuses an integer
+no double holds exactly.
 
 ## Links
 

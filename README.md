@@ -368,8 +368,14 @@ checkout proven wrong is `VERIFIED` with admission `DENY`.
   reached, verify the checkout again or use an [attestation](#-attestationguard).
 - No error text and no value of the checkout is copied in: the checkout is
   named by its hash.
-- A result changed after `verify_checkout`, or built by hand, gives a
-  `BLOCKED` document, as does a checkout with no canonical encoding.
+- The document is built from the fields of the result it reads: `status`,
+  `verified`, each guard's name, status and `verified`, `context` and
+  `checkout_hash`. If any of them is not what `verify_checkout` records
+  (changed afterwards, or a result built by hand), the document is
+  `BLOCKED`, and so is one for a checkout with no canonical encoding. Other
+  fields, such as `error`, are not read. The document does not show that
+  `verify_checkout` made the result: a result built by hand with the same
+  fields gives the same document.
 - The Express middleware's `toVerificationContext(result)` gives the same
   document but for the proof layer, which names the implementation and its
   guards; [`tests/fixtures/verification_context_parity.json`](tests/fixtures/verification_context_parity.json)
@@ -648,15 +654,20 @@ if not check.verified:
   `status`, and tokens issued before 0.7.0 no `context` (and the issuer
   `qwed-ucp-attestation`; 0.7.0 issues `qwed-ucp-attestation/v2`): both are
   refused, and so are `v2` tokens, whose `checkout_hash` is another encoding.
-  Pass
+  A token must also name its document (`verification_context`: exactly
+  `spec_version` `"1.0"` and a `sha256:` `proof_ref`). Pass
   `expected_checkout`: without it, a token shows that *a* checkout verified
   for this attempt and nonce, not which one.
 - `create_receipt` records the same verdict: `verified` is true only for a
   checkout the verifier verifies. It carries the verifier's
   [Verification Context document](#verification-context-document)
   (`verification_context`) in place of the fixed `engine` and
-  `verification_mode` labels: `ADMIT` exactly when the receipt is verified,
-  and none where the document would say otherwise.
+  `verification_mode` labels. Its admission agrees with the receipt:
+  `ADMIT` when the receipt is verified, and `DENY` for a checkout that does
+  not verify (a failed checkout's receipt carries its `DENY` document). The
+  receipt carries `None` only when no document agrees with it: the caller
+  marked the result failed, the verifier read another context, or its
+  document names another checkout.
 - The token's `checkout_hash` is the hash the document names (`"sha256:"`
   and the canonical JSON), and its `verification_context` claim holds the
   document's `spec_version` and `proof_ref`. A checkout is signed only when
@@ -777,10 +788,11 @@ containing PII, PCI-DSS compliant environments.
       in 0.8.0. `guards/money_guard.py` and `guards/state_guard.py`, which
       only it used, are gone, with their stale SymPy and Z3 docstrings (#42)
 - [x] A [Verification Context document](#verification-context-document)
-      (qwed-verification spec v1.0) from every result:
+      (qwed-verification spec v1.0) from every full checkout result:
       `UCPVerificationResult.to_verification_context()` and Express
       `toVerificationContext(result)` (#80). Results carry the checkout's
-      canonical hash (`checkout_hash`, Express `checkoutHash`).
+      canonical hash (`checkout_hash`, Express `checkoutHash`). Standalone
+      guard results and `verify_totals_only()` have no document.
 - [x] Attestation tokens are issued by `qwed-ucp-attestation/v3`: their
       `checkout_hash` is the canonical JSON hash (`"sha256:..."`, RFC 8785)
       instead of `json.dumps` with sorted keys, and they carry the document's

@@ -7,7 +7,7 @@
  *
  * Takes plain JSON values only (null, booleans, finite numbers, strings,
  * arrays, and objects whose prototype is Object.prototype or null, with own
- * data properties) and throws CanonicalJsonError for anything else, for a
+ * enumerable data properties) and throws CanonicalJsonError for anything else, for a
  * lone UTF-16 surrogate, and for nesting deeper than 64.
  *
  * Tested against qwed-verification's shared vectors (test-context.js).
@@ -100,6 +100,11 @@ function encode(value, depth) {
         throw new CanonicalJsonError('an object with symbol keys');
     }
     const keys = Object.keys(value).sort(byCodeUnits);
+    // A member the encoding would skip (not enumerable) is still one a
+    // guard can read: refuse it rather than hash less than was verified.
+    if (Object.getOwnPropertyNames(value).length !== keys.length) {
+        throw new CanonicalJsonError('an object with a non-enumerable member');
+    }
     const members = keys.map(key => {
         const desc = Object.getOwnPropertyDescriptor(value, key);
         if (!('value' in desc)) throw new CanonicalJsonError('an object with an accessor property');

@@ -68,6 +68,7 @@ def forged_payload(**overrides):
         "verified": True,
         "status": "VERIFIED",
         "context": DECIMAL_CONTEXT,
+        "verification_context": {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 64},
     }
     payload.update(overrides)
     return {k: v for k, v in payload.items() if v is not _DROP}
@@ -1221,3 +1222,37 @@ class TestReceiptDocumentAgreesWithTheReceipt:
         receipt = self.receipt(guard, verified_checkout(), {"verified": True})
         assert receipt["verified"] is True
         assert receipt["verification_context"]["context"]["decision"]["admission"] == "ADMIT"
+
+
+class TestTokenMustNameADocument:
+    """A v3 token is accepted only with its verification_context claim."""
+
+    def setup_method(self):
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+
+    def check(self, **overrides):
+        token = jwt.encode(forged_payload(**overrides), SECRET, algorithm="HS256")
+        return self.guard.verify_attestation(
+            token, expected_transaction_attempt_id="attempt-1", expected_request_nonce="nonce-1", consume=False)
+
+    def test_the_well_formed_claim_is_accepted(self):
+        assert self.check().verified is True
+
+    @pytest.mark.parametrize("claim", [
+        _DROP, None, {}, [], "sha256:" + "0" * 64,
+        {"spec_version": "1.0"},
+        {"proof_ref": "sha256:" + "0" * 64},
+        {"spec_version": "1.0", "proof_ref": None},
+        {"spec_version": "1.1", "proof_ref": "sha256:" + "0" * 64},
+        {"spec_version": "1.0 ", "proof_ref": "sha256:" + "0" * 64},
+        {"spec_version": 1.0, "proof_ref": "sha256:" + "0" * 64},
+        {"spec_version": "1.0", "proof_ref": "SHA256:" + "0" * 64},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "A" * 64},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 63},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 65},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 63 + "\n"},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 63 + "\uff10"},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 64, "extra": 1},
+    ], ids=repr)
+    def test_any_other_claim_is_refused(self, claim):
+        assert self.check(verification_context=claim).verified is False

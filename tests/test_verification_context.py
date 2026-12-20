@@ -169,6 +169,14 @@ def _tamper_guard_verified_flag(r):
     r.guards[0].verified = 1
 
 
+def _tamper_failed_guard_verified_not_bool(r):
+    # A FAILED guard whose verified flag is not the bool False.
+    r.guards[1].status = TrustStatus.FAILED
+    r.guards[1].verified = 0
+    r.status = TrustStatus.FAILED
+    r.verified = False
+
+
 def _tamper_verified_flag(r):
     r.verified = False
 
@@ -206,7 +214,7 @@ def _tamper_status_name(r):
 
 
 @pytest.mark.parametrize("tamper", [
-    _tamper_guard_failed, _tamper_guard_renamed, _tamper_guard_dropped, _tamper_guard_verified_flag,
+    _tamper_failed_guard_verified_not_bool, _tamper_guard_failed, _tamper_guard_renamed, _tamper_guard_dropped, _tamper_guard_verified_flag,
     _tamper_verified_flag, _tamper_context_version, _tamper_context_extra_key,
     _tamper_context_unknown_format, _tamper_context_not_dict, _tamper_hash_none, _tamper_hash_upper,
     _tamper_hash_short, _tamper_status_name,

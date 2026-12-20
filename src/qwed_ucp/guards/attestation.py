@@ -112,6 +112,16 @@ def _caller_marked_verified(verification_result) -> bool:
     return False
 
 
+def _names_a_document(claim: Any) -> bool:
+    """True for a token's ``verification_context`` claim as v3 writes it:
+    exactly ``spec_version`` "1.0" and a ``sha256:`` ``proof_ref``."""
+    if type(claim) is not dict or set(claim) != {"spec_version", "proof_ref"}:
+        return False
+    proof_ref = claim["proof_ref"]
+    return (claim["spec_version"] == "1.0" and type(proof_ref) is str and len(proof_ref) == 71
+            and proof_ref.startswith("sha256:") and all(c in "0123456789abcdef" for c in proof_ref[7:]))
+
+
 def _verification_document(derived: Any) -> dict[str, Any]:
     """The verifier result's Verification Context document (BLOCKED if it has none)."""
     from qwed_ucp.verification_context import verification_context
@@ -505,6 +515,14 @@ class AttestationGuard:
                 return AttestationResult(
                     verified=False,
                     error="Attestation does not attest a verified checkout",
+                    details=payload,
+                )
+            # A v3 token names the Verification Context document that
+            # admitted its checkout; one that does not is not a v3 token.
+            if not _names_a_document(payload.get("verification_context")):
+                return AttestationResult(
+                    verified=False,
+                    error="Attestation names no Verification Context document",
                     details=payload,
                 )
             # A token says a checkout verified when read in its context; in

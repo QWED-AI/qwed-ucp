@@ -82,7 +82,8 @@ function guardStatuses(details) {
         if (own(entry, 'guard') !== GUARDS[i] || !Object.prototype.hasOwnProperty.call(VERDICTS, status)) {
             return null;
         }
-        if ((status === 'VERIFIED') !== (own(entry, 'verified') === true)) return null;
+        const verified = own(entry, 'verified');
+        if (typeof verified !== 'boolean' || (status === 'VERIFIED') !== verified) return null;
         statuses.push({ guard: GUARDS[i], status });
     }
     return statuses;

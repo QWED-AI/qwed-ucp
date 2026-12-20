@@ -239,6 +239,7 @@ def _payload(context, **overrides):
         "iss": "qwed-ucp-attestation/v3", "jti": str(uuid.uuid4()), "iat": now, "exp": now + 3600,
         "checkout_hash": "sha256:" + "0" * 64, "transaction_attempt_id": "attempt-1", "request_nonce": "nonce-1",
         "verified": True, "status": "VERIFIED", "context": context,
+        "verification_context": {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 64},
     }
     payload.update(overrides)
     return payload
