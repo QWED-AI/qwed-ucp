@@ -793,6 +793,22 @@ containing PII, PCI-DSS compliant environments.
 
 ### Unreleased
 
+- [x] A soundness eval gates every release (`evals/`, see
+      [evals/README.md](evals/README.md)): checkouts with a known answer,
+      every advisory's reproduction among them, run through the Python
+      verifier and the Express middleware. The release's code runs only in
+      the two runners, which write raw results; the report is built and
+      judged by code that never imports it. A release is drafted, evaluated
+      by `eval.yml` on `main`, which attests the report and attaches it to
+      the draft, and only then published. `publish.yml` and `publish-npm.yml`
+      publish to PyPI and npm only if the release carries a report for the
+      commit they publish with no false accepts, no disagreements between
+      the two implementations and no errors. A tag released before the gate
+      has no report and can no longer be published again by hand. The
+      publish workflows call the gate pinned to the commit that last changed
+      it, never the release commit's own copy; a change to the gate moves the
+      pin.
+
 - [x] The legacy Commerce Controller is removed (#87). Its
       `qwed_ucp.verifier.UCPVerifier` returned `verified: True` for a
       checkout it did not check: it skipped the money check without
@@ -1166,6 +1182,18 @@ cd qwed-ucp
 pip install -e ".[dev]"
 ```
 
+### Soundness eval
+
+```bash
+python -m evals.run --runner-cases cases.json
+PYTHONPATH=src python evals/python_runner.py < cases.json > python-results.json
+node evals/express_runner.js middleware/express/index.js < cases.json > express-results.json
+python -m evals.run --python-results python-results.json --express-results express-results.json
+```
+
+See [evals/README.md](evals/README.md) for the cases and how a release gets
+its report before it is published.
+
 ### Running Tests
 
 ```bash
@@ -1177,7 +1205,7 @@ pytest tests/test_money_guard.py -v  # Single guard
 ### Linting
 
 ```bash
-ruff check src/ tests/
+ruff check src/ tests/ evals/
 ```
 
 ---

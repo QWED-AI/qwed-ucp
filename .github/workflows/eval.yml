@@ -1,0 +1,310 @@
+name: Soundness eval
+
+# Runs evals/ on the Python verifier and the Express middleware and keeps the
+# report (eval-results.json) as a workflow artifact. The same cases gate every
+# pull request through tests/test_evals.py in ci.yml.
+#
+# A release gets its report before it is published:
+#   1. Create the release as a draft, with a commit (not a branch) as its
+#      target.
+#   2. Run this workflow from main with the draft's tag: Actions > Soundness
+#      eval > Run workflow, or `gh workflow run eval.yml -f tag=vX.Y.Z`. It
+#      runs main's runners and cases on the verifiers of the draft's commit,
+#      judges their results with main's code, and only if the report passes,
+#      attests it and attaches it to the draft. A report is never replaced:
+#      to run it again, delete the report from the draft first.
+#   3. Publish the release. The GitHub release is public from then on.
+#      publish.yml and publish-npm.yml publish to PyPI and npm only if the
+#      release carries a report that this workflow on main attested, for the
+#      release's own commit, run on both implementations, with no false
+#      accepts, no disagreements and no errors (eval-gate.yml, from main).
+# GitHub sends no release event for a draft, so a release never starts this
+# workflow on its own.
+#
+# The jobs keep the code under check away from the report and from the
+# credentials that sign:
+#   - `eval-python` and `eval-express` each run one implementation of the
+#     release's commit through main's runner (evals/python_runner.py,
+#     evals/express_runner.js), with read access only, on a runner of its
+#     own, so neither can touch the other's runner, cases or results. Each
+#     uploads only its raw results.
+#   - `report` and `attest` run only main's code and GitHub's actions. `report`
+#     builds the report from the raw results (evals/run.py, which never
+#     imports qwed_ucp), with the commit this workflow names, not one read
+#     from the release; `attest` checks it again, attests it and attaches it.
+# The release's code can answer only for itself, in its raw results: it
+# cannot write the report, its commit or its outcomes.
+#
+# Checkouts keep the default persist-credentials and remove the token in the
+# next step, as ci.yml does: with persist-credentials: false, checkout runs
+# `git submodule foreach`, which fails on the ucp-samples gitlink that has no
+# .gitmodules entry.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the draft release to evaluate (vX.Y.Z). Leave empty to run on the chosen branch and keep the report as an artifact only."
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Find the draft release
+    if: inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # only a token that can push sees draft releases
+    outputs:
+      sha: ${{ steps.find.outputs.sha }}
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          fetch-depth: 0  # to check that the draft's commit is on main
+      - name: Remove the checkout token
+        run: |
+          set -euo pipefail
+          if git config --local --get-all 'http.https://github.com/.extraheader' > /dev/null; then
+            git config --local --unset-all 'http.https://github.com/.extraheader'
+          fi
+          if grep -qiE 'extraheader|authorization' .git/config; then
+            echo "::error::a credential is still in .git/config"
+            exit 1
+          fi
+      - name: Find the draft and its commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Passed as data, never expanded into the script; release_check
+          # refuses anything but vX.Y.Z before the tag is used.
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow from main for a release: the publish workflows accept only a report that eval.yml on main attested."
+            exit 1
+          fi
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          sha=$(python3 -m evals.release_check draft --tag "$TAG" --releases "$RUNNER_TEMP/releases.json")
+          if ! git merge-base --is-ancestor "$sha" HEAD; then
+            echo "::error::The draft's commit $sha is not on main."
+            exit 1
+          fi
+          # A release runs the publishing workflows of its own commit. One
+          # from before the gate would publish without reading the report.
+          if ! git cat-file -e "$sha:.github/workflows/eval-gate.yml"; then
+            echo "::error::The draft's commit $sha predates eval-gate.yml: its publishing workflows would not check the report."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  # Each implementation runs in a job, and so on a runner, of its own: the
+  # release's Python code cannot touch the Express runner, its cases or its
+  # results, nor the other way round. Within its job, the code under check
+  # answers only for itself.
+  eval-python:
+    name: Run the release's Python verifier
+    needs: draft
+    # Without a tag, `draft` is skipped and the eval runs on the chosen branch.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || (inputs.tag == '' && needs.draft.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # The runner and the cases: the branch this run started on (main, for
+      # a release), never the commit under check.
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          path: evaluator
+      # The verifier under check, from the draft's commit.
+      - name: Check out the commit to evaluate
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          ref: ${{ needs.draft.outputs.sha || github.sha }}
+          path: release
+      - name: Remove the checkout tokens
+        run: |
+          set -euo pipefail
+          for dir in evaluator release; do
+            if git -C "$dir" config --local --get-all 'http.https://github.com/.extraheader' > /dev/null; then
+              git -C "$dir" config --local --unset-all 'http.https://github.com/.extraheader'
+            fi
+            if grep -qiE 'extraheader|authorization' "$dir/.git/config"; then
+              echo "::error::a credential is still in $dir/.git/config"
+              exit 1
+            fi
+          done
+      - name: Set up Python
+        uses: actions/setup-python@39cd14951b08e74b54015e9e001cdefcf80e669f # v5.1.1
+        with:
+          python-version: "3.11"
+      - name: Install the commit to evaluate
+        # The commit's own uv.lock, wheels only, as ci.yml installs: no
+        # version the lock does not pin, and no setup script runs. The
+        # package itself is imported from release/src.
+        run: |
+          pip install --only-binary :all: uv==0.11.29
+          uv sync --project release --locked --no-build --no-install-project
+      - name: Run the release's Python verifier
+        # The cases are written by the evaluator's evals/run.py with the
+        # runner's own Python, before any of the release's code runs.
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/raw"
+          cd evaluator
+          python -m evals.run --runner-cases "$RUNNER_TEMP/raw/cases.json"
+          PYTHONPATH="$GITHUB_WORKSPACE/release/src" "$GITHUB_WORKSPACE/release/.venv/bin/python" \
+            evals/python_runner.py < "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/python-results.json"
+      - name: Keep the raw results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eval-python
+          path: ${{ runner.temp }}/raw/python-results.json
+          if-no-files-found: error
+
+  eval-express:
+    name: Run the release's Express middleware
+    needs: draft
+    # Without a tag, `draft` is skipped and the eval runs on the chosen branch.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || (inputs.tag == '' && needs.draft.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # The runner and the cases: the branch this run started on (main, for
+      # a release), never the commit under check.
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          path: evaluator
+      # The verifier under check, from the draft's commit.
+      - name: Check out the commit to evaluate
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          ref: ${{ needs.draft.outputs.sha || github.sha }}
+          path: release
+      - name: Remove the checkout tokens
+        run: |
+          set -euo pipefail
+          for dir in evaluator release; do
+            if git -C "$dir" config --local --get-all 'http.https://github.com/.extraheader' > /dev/null; then
+              git -C "$dir" config --local --unset-all 'http.https://github.com/.extraheader'
+            fi
+            if grep -qiE 'extraheader|authorization' "$dir/.git/config"; then
+              echo "::error::a credential is still in $dir/.git/config"
+              exit 1
+            fi
+          done
+      - name: Set up Python
+        uses: actions/setup-python@39cd14951b08e74b54015e9e001cdefcf80e669f # v5.1.1
+        with:
+          python-version: "3.11"
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+      - name: Run the release's Express middleware
+        # The middleware has no dependencies to install. The cases are
+        # written by the evaluator's evals/run.py before it is loaded.
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/raw"
+          cd evaluator
+          python -m evals.run --runner-cases "$RUNNER_TEMP/raw/cases.json"
+          node evals/express_runner.js "$GITHUB_WORKSPACE/release/middleware/express/index.js" \
+            < "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/express-results.json"
+      - name: Keep the raw results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eval-express
+          path: ${{ runner.temp }}/raw/express-results.json
+          if-no-files-found: error
+
+  report:
+    name: Build the report from the raw results
+    needs: [draft, eval-python, eval-express]
+    if: ${{ !cancelled() && needs.eval-python.result == 'success' && needs.eval-express.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # main's evals/run.py, the same evaluator the eval jobs used; none of
+      # the release's code is checked out or run here.
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+      - name: Remove the checkout token
+        run: |
+          set -euo pipefail
+          if git config --local --get-all 'http.https://github.com/.extraheader' > /dev/null; then
+            git config --local --unset-all 'http.https://github.com/.extraheader'
+          fi
+          if grep -qiE 'extraheader|authorization' .git/config; then
+            echo "::error::a credential is still in .git/config"
+            exit 1
+          fi
+      - name: Download the Python results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eval-python
+          path: ${{ runner.temp }}/raw
+      - name: Download the Express results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eval-express
+          path: ${{ runner.temp }}/raw
+      - name: Build the report
+        env:
+          # The commit this workflow evaluated: the draft's, or the branch's.
+          SHA: ${{ needs.draft.outputs.sha || github.sha }}
+        run: |
+          python3 -m evals.run --python-results "$RUNNER_TEMP/raw/python-results.json" \
+            --express-results "$RUNNER_TEMP/raw/express-results.json" --commit "$SHA" --json
+      - name: Keep the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eval-results
+          path: eval-results.json
+          if-no-files-found: error
+
+  attest:
+    name: Attest the report and attach it to the draft
+    needs: [draft, report]
+    if: inputs.tag != ''
+    runs-on: ubuntu-latest  # GitHub-hosted: eval-gate.yml refuses a report attested on a self-hosted runner
+    permissions:
+      contents: write      # attach the report to the draft release
+      id-token: write      # sign the report's attestation
+      attestations: write  # store the attestation
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+      - name: Remove the checkout token
+        run: |
+          set -euo pipefail
+          if git config --local --get-all 'http.https://github.com/.extraheader' > /dev/null; then
+            git config --local --unset-all 'http.https://github.com/.extraheader'
+          fi
+          if grep -qiE 'extraheader|authorization' .git/config; then
+            echo "::error::a credential is still in .git/config"
+            exit 1
+          fi
+      - name: Download the report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eval-results
+          path: ${{ runner.temp }}/eval
+      - name: Check the report
+        env:
+          SHA: ${{ needs.draft.outputs.sha }}
+        run: python3 -m evals.release_check report --report "$RUNNER_TEMP/eval/eval-results.json" --commit "$SHA"
+      - name: Attest the report
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/eval/eval-results.json
+      - name: Attach the report to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        # No --clobber: if the draft already has a report, this step fails.
+        run: gh release upload "$TAG" "$RUNNER_TEMP/eval/eval-results.json" --repo "$GITHUB_REPOSITORY"

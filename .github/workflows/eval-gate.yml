@@ -1,0 +1,72 @@
+name: Release eval gate
+
+# Called by publish.yml and publish-npm.yml before they publish to PyPI or
+# stage on npm, on a published release and on a manual run alike. It passes
+# only if the release with `tag` carries eval-results.json, eval.yml on main
+# attested that file on a GitHub-hosted runner, and the report is for
+# `commit` (the commit the caller checked out and will publish), ran both the
+# Python verifier and the Express middleware on at least one case, and has no
+# false accepts, no disagreements and no errors. The GitHub release itself is
+# public once it is published; the gate holds back what is published from
+# it. eval.yml says how a release gets its report.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The release's tag (vX.Y.Z)"
+        required: true
+        type: string
+      commit:
+        description: "The full commit the caller will publish"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  eval-report:
+    name: Check the release's eval report
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read       # download the release's report
+      attestations: read   # read the report's attestation
+    steps:
+      # The checker comes from main, not from the release under check; the
+      # release's tag and commit reach it only as data.
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          ref: main
+      - name: Remove the checkout token
+        # As eval.yml: persist-credentials: false fails on the ucp-samples
+        # gitlink, so the token is removed here.
+        run: |
+          set -euo pipefail
+          if git config --local --get-all 'http.https://github.com/.extraheader' > /dev/null; then
+            git config --local --unset-all 'http.https://github.com/.extraheader'
+          fi
+          if grep -qiE 'extraheader|authorization' .git/config; then
+            echo "::error::a credential is still in .git/config"
+            exit 1
+          fi
+      - name: Download the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 -m evals.release_check tag --tag "$TAG"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern eval-results.json --dir "$RUNNER_TEMP/eval"
+      - name: Check that eval.yml on main made it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "$RUNNER_TEMP/eval/eval-results.json" \
+            --repo "$GITHUB_REPOSITORY" \
+            --cert-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/eval.yml@refs/heads/main" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
+      - name: Check the report
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: python3 -m evals.release_check report --report "$RUNNER_TEMP/eval/eval-results.json" --commit "$COMMIT"
