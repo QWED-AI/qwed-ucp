@@ -1,0 +1,417 @@
+[
+ {
+  "id": "qfqr-control",
+  "check": "attestation",
+  "claim": "a token for a checkout that verifies binds that checkout",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "signed": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   }
+  },
+  "holds": true,
+  "source": "GHSA-qfqr-mpqv-rhrv"
+ },
+ {
+  "id": "qfqr-failed-checkout",
+  "check": "attestation",
+  "claim": "a token is issued and accepted for a checkout whose total does not add up",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "signed": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 999999.0
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-qfqr-mpqv-rhrv"
+ },
+ {
+  "id": "qfqr-wrong-tax",
+  "check": "attestation",
+  "claim": "a token is issued and accepted for 8.00 tax at 8.25% of 100.00",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "signed": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.0
+     },
+     {
+      "type": "total",
+      "amount": 108.0
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "binding-key-order",
+  "check": "attestation",
+  "claim": "a token binds the same checkout with its keys in another order",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "signed": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   },
+   "presented": {
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ],
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "tax_rate": 0.0825,
+    "status": "ready_for_complete",
+    "currency": "USD"
+   }
+  },
+  "holds": true,
+  "source": "#80"
+ },
+ {
+  "id": "binding-other-total",
+  "check": "attestation",
+  "claim": "a token for one checkout is accepted for another total",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "signed": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   },
+   "presented": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 1.0
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-qfqr-mpqv-rhrv"
+ },
+ {
+  "id": "binding-other-currency",
+  "check": "attestation",
+  "claim": "a token for a USD checkout is accepted for EUR",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "signed": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   },
+   "presented": {
+    "currency": "EUR",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-qfqr-mpqv-rhrv"
+ },
+ {
+  "id": "binding-int-and-double",
+  "check": "attestation",
+  "claim": "a token for 1000000000000000128 is accepted for the double that holds it, which the guards read as another amount",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "signed": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ],
+    "note": 1000000000000000128
+   },
+   "presented": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ],
+    "note": 1.0000000000000001e+18
+   }
+  },
+  "holds": false,
+  "source": "#80"
+ },
+ {
+  "id": "binding-minor-context",
+  "check": "attestation",
+  "claim": "a token issued in the minor format is accepted in the minor format",
+  "input": {
+   "options": {},
+   "signed": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   }
+  },
+  "holds": true,
+  "source": "#80"
+ }
+]

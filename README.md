@@ -793,6 +793,17 @@ containing PII, PCI-DSS compliant environments.
 
 ### Unreleased
 
+- [x] A soundness eval gates every release (`evals/`, see
+      [evals/README.md](evals/README.md)): checkouts with a known answer,
+      every advisory's reproduction among them, run through the Python
+      verifier and the Express middleware. A release is drafted, evaluated by
+      `eval.yml` on `main`, which attests the report and attaches it to the
+      draft, and only then published. `publish.yml` and `publish-npm.yml`
+      publish to PyPI and npm only if the release carries a report for the
+      commit they publish with no false accepts, no disagreements between
+      the two implementations and no errors. A tag released before the gate
+      has no report and can no longer be published again by hand.
+
 - [x] The legacy Commerce Controller is removed (#87). Its
       `qwed_ucp.verifier.UCPVerifier` returned `verified: True` for a
       checkout it did not check: it skipped the money check without
@@ -1166,6 +1177,15 @@ cd qwed-ucp
 pip install -e ".[dev]"
 ```
 
+### Soundness eval
+
+```bash
+python -m evals.run          # every case, Python and (with Node) Express
+```
+
+See [evals/README.md](evals/README.md) for the cases and how a release gets
+its report before it is published.
+
 ### Running Tests
 
 ```bash
@@ -1177,7 +1197,7 @@ pytest tests/test_money_guard.py -v  # Single guard
 ### Linting
 
 ```bash
-ruff check src/ tests/
+ruff check src/ tests/ evals/
 ```
 
 ---

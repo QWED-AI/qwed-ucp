@@ -44,6 +44,8 @@ dev = [
     # Build frontend for the packaging check in CI / release, also locked.
     "build==1.6.1",
     "hypothesis>=6.100.0",
+    # tests/test_eval_release_gate.py reads the workflows.
+    "pyyaml>=6.0",
     # tests/test_fastapi_example.py runs examples/fastapi_server.py as written.
     # Capped below 0.163, the first release needing a newer starlette, so
     # adding it does not move the locked starlette.

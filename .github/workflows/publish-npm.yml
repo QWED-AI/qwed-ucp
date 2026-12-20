@@ -6,6 +6,9 @@ on:
   # Stages an existing release tag, checked out from that tag: a release event
   # runs the workflow as it was at the tag, so a tag cut before this workflow
   # existed (v0.5.0) is published this way.
+  # Either way, the release must carry an eval report that passes for the
+  # commit published (eval-gate.yml), so a tag released before the gate,
+  # which has none, is not published again.
   workflow_dispatch:
     inputs:
       tag:
@@ -98,8 +101,22 @@ jobs:
             console.log(files.join("\n"));
           ' "$RUNNER_TEMP/pack.json"
 
-  stage:
+  # A release, or a tag staged again by hand, reaches npm only if the
+  # release carries an eval report that passes for the commit tested here
+  # (eval-gate.yml; eval.yml says how a release gets its report).
+  eval-gate:
     needs: check
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/eval-gate.yml
+    with:
+      tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      commit: ${{ needs.check.outputs.sha }}
+    permissions:
+      contents: read
+      attestations: read
+
+  stage:
+    needs: [check, eval-gate]
     if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:

@@ -51,3 +51,6 @@ Thumbs.db
 
 # Express middleware dev install
 middleware/express/node_modules/
+
+# The soundness eval report (python -m evals.run --json)
+eval-results.json

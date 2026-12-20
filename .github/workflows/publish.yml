@@ -6,6 +6,9 @@ on:
   # Publishes an existing release tag again, built from that tag: a release
   # event runs the workflow as it was at the tag, so a fixed workflow can only
   # publish an earlier tag this way.
+  # Either way, the release must carry an eval report that passes for the
+  # commit published (eval-gate.yml), so a tag released before the gate,
+  # which has none, is not published again.
   workflow_dispatch:
     inputs:
       tag:
@@ -15,6 +18,8 @@ on:
 
 jobs:
   build:
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
     # A dispatch runs only with the workflow as it is on main. A branch can
     # still carry its own copy of this file, so the PyPI identity is also
     # bound to the pypi environment below (deployment rules: main, v* tags).
@@ -30,6 +35,7 @@ jobs:
       - name: Check the tag names the version being built
         # The tag (release or dispatch input) must be v<version> of the
         # checked-out pyproject.toml, so no other ref is ever published.
+        id: version
         env:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
@@ -39,6 +45,8 @@ jobs:
             echo "::error::tag '$TAG' does not match pyproject.toml version '$version'"
             exit 1
           fi
+          # The commit built here; eval-gate.yml checks the report is for it.
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Publishing $TAG (version $version) from $(git rev-parse HEAD)"
       
       - name: Set up Python
@@ -65,8 +73,22 @@ jobs:
           name: dist
           path: dist/
 
-  publish:
+  # A release, or a tag published again by hand, reaches PyPI only if the
+  # release carries an eval report that passes for the commit built here
+  # (eval-gate.yml; eval.yml says how a release gets its report).
+  eval-gate:
     needs: build
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/eval-gate.yml
+    with:
+      tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      commit: ${{ needs.build.outputs.sha }}
+    permissions:
+      contents: read
+      attestations: read
+
+  publish:
+    needs: [build, eval-gate]
     if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:

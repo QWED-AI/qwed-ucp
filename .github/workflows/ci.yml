@@ -186,7 +186,7 @@ jobs:
         run: 'pip install --only-binary :all: ruff==0.16.1'
 
       - name: Lint with ruff
-        run: ruff check src/ tests/
+        run: ruff check src/ tests/ evals/
 
   docker:
     # The test matrix runs on the Pythons setup-python installs, never on the
@@ -244,11 +244,15 @@ jobs:
         # Adds the locked dev extra inside a throwaway container (the image
         # itself ships without it), wheel-only as in the test job. The tests
         # are not in the image: tests/, middleware/ (the licence copies a
-        # test compares) and examples/ (the FastAPI example a test runs) are
-        # mounted read-only.
+        # test compares), examples/ (the FastAPI example a test runs),
+        # evals/ (the soundness eval tests/test_evals.py runs) and .github/
+        # (the workflows tests/test_eval_release_gate.py reads) are mounted
+        # read-only. The image has no Node, so the eval's Express half is
+        # skipped here; the test job runs it.
         run: >-
           docker run --rm
           -v "$PWD/tests:/app/tests:ro" -v "$PWD/middleware:/app/middleware:ro" -v "$PWD/examples:/app/examples:ro"
+          -v "$PWD/evals:/app/evals:ro" -v "$PWD/.github:/app/.github:ro"
           --entrypoint sh qwed-ucp:ci -c
           "uv sync --locked --no-build --no-install-project --extra dev
           && PYTHONPATH=src .venv/bin/python -m pytest tests/ -q -p no:cacheprovider"

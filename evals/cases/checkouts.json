@@ -1,0 +1,1167 @@
+[
+ {
+  "id": "4342-control",
+  "check": "checkout",
+  "claim": "a 1624 checkout of one 1624 line follows UCP 2026-08-25",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 1624
+      },
+      "quantity": 1
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 1624
+     },
+     {
+      "type": "total",
+      "amount": 1624
+     }
+    ]
+   }
+  },
+  "holds": true,
+  "source": "GHSA-4342-qxrc-jf58"
+ },
+ {
+  "id": "4342-inflated",
+  "check": "checkout",
+  "claim": "a 999999 subtotal follows from one 1624 line",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 1624
+      },
+      "quantity": 1
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 999999
+     },
+     {
+      "type": "total",
+      "amount": 999999
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-4342-qxrc-jf58"
+ },
+ {
+  "id": "4342-no-line-items",
+  "check": "checkout",
+  "claim": "a 999999 subtotal follows with no line_items at all",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 999999
+     },
+     {
+      "type": "total",
+      "amount": 999999
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-4342-qxrc-jf58"
+ },
+ {
+  "id": "4342-null-line-items",
+  "check": "checkout",
+  "claim": "a 999999 subtotal follows with line_items null",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "line_items": null,
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 999999
+     },
+     {
+      "type": "total",
+      "amount": 999999
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-4342-qxrc-jf58"
+ },
+ {
+  "id": "4342-no-ucp",
+  "check": "checkout",
+  "claim": "a checkout with no ucp object declares the version it is read in",
+  "input": {
+   "options": {},
+   "checkout": {
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 1624
+      },
+      "quantity": 1
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 1624
+     },
+     {
+      "type": "total",
+      "amount": 1624
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-4342-qxrc-jf58"
+ },
+ {
+  "id": "4342-empty-ucp",
+  "check": "checkout",
+  "claim": "a checkout with ucp {} declares the version it is read in",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {},
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 1624
+      },
+      "quantity": 1
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 1624
+     },
+     {
+      "type": "total",
+      "amount": 1624
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-4342-qxrc-jf58"
+ },
+ {
+  "id": "4342-null-ucp",
+  "check": "checkout",
+  "claim": "a checkout with ucp null declares the version it is read in",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": null,
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 1624
+      },
+      "quantity": 1
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 1624
+     },
+     {
+      "type": "total",
+      "amount": 1624
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-4342-qxrc-jf58"
+ },
+ {
+  "id": "4342-null-version",
+  "check": "checkout",
+  "claim": "a checkout with ucp.version null declares the version it is read in",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": null
+    },
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 1624
+      },
+      "quantity": 1
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 1624
+     },
+     {
+      "type": "total",
+      "amount": 1624
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-4342-qxrc-jf58"
+ },
+ {
+  "id": "4342-other-version",
+  "check": "checkout",
+  "claim": "a checkout declaring 2026-04-08 is read as 2026-08-25",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-04-08"
+    },
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 1624
+      },
+      "quantity": 1
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 1624
+     },
+     {
+      "type": "total",
+      "amount": 1624
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-4342-qxrc-jf58"
+ },
+ {
+  "id": "g77m-decimal-control",
+  "check": "checkout",
+  "claim": "8.25% tax on 100.00 is 8.25",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   }
+  },
+  "holds": true,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-decimal-total-wrong",
+  "check": "checkout",
+  "claim": "100.00 + 8.25 tax totals 110.00",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 110.0
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-decimal-tax-8.00",
+  "check": "checkout",
+  "claim": "8.25% tax on 100.00 is 8.00 (total made to match)",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.0
+     },
+     {
+      "type": "total",
+      "amount": 108.0
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-decimal-tax-0.01",
+  "check": "checkout",
+  "claim": "8.25% tax on 100.00 is 0.01 (total made to match)",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 0.01
+     },
+     {
+      "type": "total",
+      "amount": 100.01
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-decimal-rate-yes",
+  "check": "checkout",
+  "claim": "a tax_rate of \"yes\" is the basis of 8.25 tax",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": "yes",
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-decimal-discount-50",
+  "check": "checkout",
+  "claim": "a 10% discount on 100.00 is 50.00",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "discount_rate": 0.1,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "discount",
+      "amount": 50.0
+     },
+     {
+      "type": "total",
+      "amount": 50.0
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-decimal-subtotal-110",
+  "check": "checkout",
+  "claim": "two 50.00 lines add up to a 110.00 subtotal",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 2,
+      "price": 50.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 110.0
+     },
+     {
+      "type": "total",
+      "amount": 110.0
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-minor-control",
+  "check": "checkout",
+  "claim": "8.25% tax on 10000 minor units is 825",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   }
+  },
+  "holds": true,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-minor-tax-800",
+  "check": "checkout",
+  "claim": "8.25% tax on 10000 minor units is 800 (total made to match)",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 800
+     },
+     {
+      "type": "total",
+      "amount": 10800
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-minor-subtotal-11000",
+  "check": "checkout",
+  "claim": "two 5000 lines add up to a 11000 subtotal",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 11000
+     },
+     {
+      "type": "total",
+      "amount": 11000
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "g77m-minor-decimal-amounts",
+  "check": "checkout",
+  "claim": "decimal amounts read in the minor format",
+  "input": {
+   "options": {},
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 100.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-g77m-w2x6-53mh"
+ },
+ {
+  "id": "mccg-control",
+  "check": "checkout",
+  "claim": "one 500 line, subtotal and total 500",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 500
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 500
+     },
+     {
+      "type": "total",
+      "amount": 500
+     }
+    ]
+   }
+  },
+  "holds": true,
+  "source": "GHSA-mccg-p55f-q8fp"
+ },
+ {
+  "id": "mccg-total-1",
+  "check": "checkout",
+  "claim": "a 500 subtotal totals 1",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 500
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 500
+     },
+     {
+      "type": "total",
+      "amount": 1
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-mccg-p55f-q8fp"
+ },
+ {
+  "id": "mccg-empty-totals",
+  "check": "checkout",
+  "claim": "a checkout with no totals is checked",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 500
+     }
+    ],
+    "totals": []
+   }
+  },
+  "holds": false,
+  "source": "GHSA-mccg-p55f-q8fp"
+ },
+ {
+  "id": "mccg-no-total",
+  "check": "checkout",
+  "claim": "a checkout with no total entry is checked",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 500
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 500
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-mccg-p55f-q8fp"
+ },
+ {
+  "id": "mccg-total-zero",
+  "check": "checkout",
+  "claim": "a 500 subtotal totals 0",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 500
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 500
+     },
+     {
+      "type": "total",
+      "amount": 0
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-mccg-p55f-q8fp"
+ },
+ {
+  "id": "mccg-total-text",
+  "check": "checkout",
+  "claim": "a 500 subtotal totals \"abc\"",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 500
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 500
+     },
+     {
+      "type": "total",
+      "amount": "abc"
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-mccg-p55f-q8fp"
+ },
+ {
+  "id": "mccg-total-zero-text",
+  "check": "checkout",
+  "claim": "a 500 subtotal totals \"0\"",
+  "input": {
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "currency": "USD",
+    "status": "ready_for_complete",
+    "line_items": [
+     {
+      "id": "a",
+      "quantity": 1,
+      "price": 500
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 500
+     },
+     {
+      "type": "total",
+      "amount": "0"
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "GHSA-mccg-p55f-q8fp"
+ },
+ {
+  "id": "80-currency-newline",
+  "check": "checkout",
+  "claim": "\"USD\\n\" is a currency code",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD\n",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "#80"
+ },
+ {
+  "id": "80-currency-lowercase",
+  "check": "checkout",
+  "claim": "\"usd\" is a currency code",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "usd",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "#80"
+ },
+ {
+  "id": "80-status-unknown",
+  "check": "checkout",
+  "claim": "\"shipped\" is a UCP checkout status",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "shipped",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "#80"
+ },
+ {
+  "id": "80-quantity-fraction",
+  "check": "checkout",
+  "claim": "a line quantity of 1.5 is read in the minor format",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 5000
+      },
+      "quantity": 1.5
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 7500
+     },
+     {
+      "type": "total",
+      "amount": 7500
+     }
+    ]
+   }
+  },
+  "holds": false,
+  "source": "#80"
+ },
+ {
+  "id": "80-floats-for-ints",
+  "check": "checkout",
+  "claim": "100.0 and 100 are one amount in the minor format",
+  "input": {
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000.0
+     },
+     {
+      "type": "tax",
+      "amount": 825.0
+     },
+     {
+      "type": "total",
+      "amount": 10825.0
+     }
+    ]
+   }
+  },
+  "holds": true,
+  "source": "#80"
+ }
+]

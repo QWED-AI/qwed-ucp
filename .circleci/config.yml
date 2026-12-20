@@ -11,7 +11,7 @@ jobs:
           command: pip install ruff
       - run:
           name: Lint with ruff
-          command: ruff check src/ tests/
+          command: ruff check src/ tests/ evals/
 
   build-and-test:
     parameters:
