@@ -37,8 +37,21 @@ def test_encodes(vector):
 
 @pytest.mark.parametrize("vector", ENCODING["refuses"], ids=lambda v: v["name"])
 def test_refuses(vector):
-    with pytest.raises(ValueError):
-        canonical_json(read_json_text(_text(vector)))
+    # Refused while reading the text or while encoding what was read: either
+    # stage may be the one that refuses.
+    assert _refused(_text(vector))
+
+
+def _refused(text):
+    try:
+        value = read_json_text(text)
+    except ValueError:
+        return True
+    try:
+        canonical_json(value)
+    except ValueError:
+        return True
+    return False
 
 
 def _document_proof_ref(text):

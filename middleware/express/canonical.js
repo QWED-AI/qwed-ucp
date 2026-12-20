@@ -38,19 +38,11 @@ function string(value) {
     if (typeof value !== 'string') {
         throw new CanonicalJsonError('only strings are written as JSON strings');
     }
-    // charCodeAt, not codePointAt: a lone surrogate is found by its UTF-16
-    // code unit.
-    for (let i = 0; i < value.length; i++) {
-        const unit = value.charCodeAt(i);
-        if (unit >= 0xd800 && unit <= 0xdbff) {
-            const next = value.charCodeAt(i + 1);
-            if (next >= 0xdc00 && next <= 0xdfff) {
-                i++;
-                continue;
-            }
-            throw new CanonicalJsonError('a string holds a lone UTF-16 surrogate');
-        }
-        if (unit >= 0xdc00 && unit <= 0xdfff) {
+    // for...of steps by code point: a pair is one character beyond U+FFFF,
+    // so a code point in the surrogate range is a lone surrogate.
+    for (const character of value) {
+        const point = character.codePointAt(0);
+        if (point >= 0xd800 && point <= 0xdfff) {
             throw new CanonicalJsonError('a string holds a lone UTF-16 surrogate');
         }
     }

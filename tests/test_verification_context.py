@@ -248,7 +248,8 @@ def test_every_status_maps_as_the_spec_requires(statuses):
         TrustStatus.ENGINE_ERROR: ("BLOCKED", "DENY"),
         TrustStatus.QUARANTINED: ("BLOCKED", "DENY"),
     }[result.status]
-    assert (document["verdict"], admission(document)) == expected
+    actual = (document["verdict"], admission(document))
+    assert actual == expected
 
 
 class _Anything:

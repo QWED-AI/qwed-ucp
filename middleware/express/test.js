@@ -285,7 +285,13 @@ test('a caller\'s text in the error header is escaped, so it can be sent', async
         () => globalApp({ blockOnFailure: false, acknowledgeFailOpen: true }),
         async server => {
             const resp = await request(server, 'POST', '/checkout', { body });
+            // Passed on (fail-open), so the guard's own error was sent: had
+            // setting it thrown, the request would have ended in the 500
+            // with the fixed 'Internal verification error'.
+            assert.equal(resp.status, 200);
+            assert.ok(resp.body.includes('handler_ran'));
             assert.equal(resp.headers['x-qwed-verified'], 'false');
+            assert.notEqual(resp.headers['x-qwed-error'], 'Internal verification error');
             assert.match(resp.headers['x-qwed-error'], /^[\x20-\x7e]+$/);
             assert.equal(resp.headers['x-evil'], undefined);
         },

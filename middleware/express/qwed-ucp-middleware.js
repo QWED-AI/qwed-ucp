@@ -1675,7 +1675,7 @@ const hasKey = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const isNumber = value => typeof value === 'number';
 // JSON Schema's "minimum" refuses only what is below it, as the Python
 // jsonschema compares.
-const notBelow = (value, low) => !(value < low);
+const notBelow = (value, low) => Number.isNaN(value) || value >= low;
 const safeWhole = (value, low) => Number.isInteger(value) && value >= low && value <= Number.MAX_SAFE_INTEGER;
 
 function verifyStructure(checkout, options) {
