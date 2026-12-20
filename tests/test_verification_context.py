@@ -227,7 +227,7 @@ def test_a_hand_built_result_is_blocked():
 @given(st.lists(st.sampled_from(list(TrustStatus)), min_size=4, max_size=4))
 def test_every_status_maps_as_the_spec_requires(statuses):
     result = _verified()
-    result.guards = [GuardResult(guard_name=name, status=s) for name, s in zip(GUARDS, statuses)]
+    result.guards = [GuardResult(guard_name=name, status=s) for name, s in zip(GUARDS, statuses, strict=True)]
     result.status = aggregate_status(statuses)
     result.verified = result.status is TrustStatus.VERIFIED
     document = check_document(result.to_verification_context())
@@ -298,7 +298,7 @@ def test_express_documents_are_valid_and_agree(tmp_path):
                    cwd=express, env=env, check=True, capture_output=True)
     documents = json.loads(out.read_text(encoding="utf-8"))
     assert len(documents) == len(PARITY["cases"])
-    for case, document in zip(PARITY["cases"], documents):
+    for case, document in zip(PARITY["cases"], documents, strict=True):
         check_document(document)
         python = UCPVerifier(**case["options"]).verify_checkout(case["checkout"]).to_verification_context()
         # The same document but for the proof layer's implementation and guards.
