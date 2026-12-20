@@ -36,6 +36,50 @@ export interface VerificationResult {
     details: GuardResult[];
     error: string | null;
     context: ReadingContext;
+    /**
+     * "sha256:" and the SHA-256 of the checkout's canonical JSON (RFC 8785),
+     * as the Python verifier records it; null when the checkout has no
+     * canonical encoding (NaN, a lone surrogate, a non-enumerable member,
+     * nesting deeper than 64, a number beyond 2**53).
+     */
+    checkoutHash: string | null;
+}
+
+/** QWED Verification Context v1.0 (qwed-verification spec v1.0). */
+export type VerificationContextVerdict = 'VERIFIED' | 'UNVERIFIABLE' | 'BLOCKED';
+export type Admission = 'ADMIT' | 'DENY';
+
+export interface VerificationContextDocument {
+    spec_version: '1.0';
+    object: { formal_statement: string };
+    context: {
+        interpretation: { dialect: string };
+        proof: {
+            verifier: 'qwed-ucp';
+            verifier_version: string;
+            configuration: {
+                /** Money, State, Structure and Line Items Guard, in that order, as Python */
+                guards: string[];
+                amount_format?: 'minor' | 'decimal';
+                spec_version?: string | null;
+                rounding_mode?: string;
+            };
+            outcome_treatment: string;
+        };
+        evidence: {
+            evidence: {
+                checkout_hash: string | null;
+                status: string | null;
+                guards: { guard: string; status: string }[] | null;
+            };
+            /** "sha256:<hex>" when the verdict is VERIFIED, else null */
+            proof_ref: string | null;
+        };
+        /** Gate on admission === 'ADMIT', never on the verdict. */
+        decision: { admission: Admission };
+    };
+    /** FAILED is VERIFIED with admission DENY: the checkout was proven wrong. */
+    verdict: VerificationContextVerdict;
 }
 
 export interface GuardResult {
@@ -152,9 +196,16 @@ export function createQWEDUCPMiddleware(options?: MiddlewareOptions): (req: any,
 export function verifyCheckoutLocally(checkout: Checkout, options?: VerificationOptions): VerificationResult;
 
 /**
- * Verify currency is valid ISO 4217
+ * Verify the currency is a 3-letter code. Not run by verifyCheckoutLocally:
+ * verifyStructure refuses everything this refuses.
  */
 export function verifyCurrency(checkout: Checkout): GuardVerdict;
+
+/**
+ * Verify the checkout against the money fields of the UCP checkout schema,
+ * as the Python Structure Guard (SchemaGuard) does
+ */
+export function verifyStructure(checkout: Checkout, options?: VerificationOptions): GuardVerdict;
 
 /**
  * Verify totals add up correctly
@@ -170,6 +221,14 @@ export function verifyState(checkout: Checkout, options?: VerificationOptions): 
  * Verify line items calculate correctly
  */
 export function verifyLineItems(checkout: Checkout, options?: VerificationOptions): GuardVerdict;
+
+/**
+ * The result as a QWED Verification Context v1.0 document. Never throws: a
+ * result whose fields are malformed or disagree is BLOCKED (a consistent
+ * change is not detected; pass the result verifyCheckoutLocally returned,
+ * unchanged). Gate on `document.context.decision.admission === 'ADMIT'`.
+ */
+export function toVerificationContext(result: VerificationResult): VerificationContextDocument;
 
 /**
  * Alias for createQWEDUCPMiddleware

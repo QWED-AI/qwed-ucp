@@ -9,6 +9,7 @@ import uuid
 import jwt
 import pytest
 
+from qwed_ucp.canonical import sha256_ref
 from qwed_ucp.core import UCPVerificationResult, UCPVerifier
 from qwed_ucp.guards.attestation import (
     AttestationGuard,
@@ -57,16 +58,17 @@ def forged_payload(**overrides):
     """A payload signed with the guard's own secret, as an older or other signer could."""
     now = int(time.time())
     payload = {
-        "iss": "qwed-ucp-attestation/v2",
+        "iss": "qwed-ucp-attestation/v3",
         "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": now + 3600,
-        "checkout_hash": "0" * 64,
+        "checkout_hash": "sha256:" + "0" * 64,
         "transaction_attempt_id": "attempt-1",
         "request_nonce": "nonce-1",
         "verified": True,
         "status": "VERIFIED",
         "context": DECIMAL_CONTEXT,
+        "verification_context": {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 64},
     }
     payload.update(overrides)
     return {k: v for k, v in payload.items() if v is not _DROP}
@@ -320,15 +322,11 @@ class TestAttestationSignsOnlyVerifiedCheckouts:
         assert signed.verified is False
         assert signed.token is None
 
-    def test_checkout_hash_is_unchanged_for_a_verified_checkout(self):
-        """The token's checkout_hash is the same encoding as before the fix."""
-        import hashlib
-        import json
+    def test_checkout_hash_is_the_canonical_json_hash(self):
+        """The token's checkout_hash is the one a Verification Context names (#80)."""
         checkout = verified_checkout()
         signed = self.sign(checkout, None)
-        assert signed.details["checkout_hash"] == hashlib.sha256(
-            json.dumps(checkout, sort_keys=True).encode("utf-8")
-        ).hexdigest()
+        assert signed.details["checkout_hash"] == sha256_ref(checkout)
 
 
 class TestVerifyAttestationReadsTheVerdict:
@@ -381,7 +379,7 @@ class TestVerifyAttestationReadsTheVerdict:
         token = jwt.encode(forged_payload(**{claim: _DROP}), SECRET, algorithm="HS256")
         assert self.check(token).verified is False
 
-    @pytest.mark.parametrize("iss", ["qwed-attestation-service", "qwed-ucp-attestation", "qwed-ucp-attestation/v2 ",
+    @pytest.mark.parametrize("iss", ["qwed-attestation-service", "qwed-ucp-attestation", "qwed-ucp-attestation/v2 ", "qwed-ucp-attestation/v2", "qwed-ucp-attestation/v3 ",
                                  "", "QWED-UCP-ATTESTATION/V2", "qwed-ucp-attestation/v1"])
     def test_token_from_another_issuer_is_refused(self, iss):
         token = jwt.encode(forged_payload(iss=iss), SECRET, algorithm="HS256")
@@ -488,11 +486,7 @@ class TestSnapshotIsWhatIsVerifiedAndSigned:
 
         signed = self.sign(self.guard_with(Spy()), verified_checkout())
         assert signed.verified is True
-        import hashlib
-        import json
-        assert signed.details["checkout_hash"] == hashlib.sha256(
-            json.dumps(seen[0], sort_keys=True).encode("utf-8")
-        ).hexdigest()
+        assert signed.details["checkout_hash"] == sha256_ref(seen[0])
 
     def test_verifier_that_changes_its_input_changes_neither_the_checkout_nor_the_hash(self):
         """The verifier gets a copy: what it does to it reaches neither the caller's
@@ -508,11 +502,7 @@ class TestSnapshotIsWhatIsVerifiedAndSigned:
         signed = self.sign(self.guard_with(Mutating()), checkout)
         assert signed.verified is True
         assert checkout == before
-        import hashlib
-        import json
-        assert signed.details["checkout_hash"] == hashlib.sha256(
-            json.dumps(before, sort_keys=True).encode("utf-8")
-        ).hexdigest()
+        assert signed.details["checkout_hash"] == sha256_ref(before)
 
     @pytest.mark.parametrize("amount", [float("nan"), float("inf")], ids=["nan", "inf"])
     def test_non_finite_amount_is_refused_before_any_verifier(self, amount):
@@ -911,7 +901,7 @@ class TestConsumeOnceAcrossGuards:
 
         guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, consumed_registry=Recording())
         token = self.sign(guard)
-        payload = jwt.decode(token, SECRET, algorithms=["HS256"], issuer="qwed-ucp-attestation/v2")
+        payload = jwt.decode(token, SECRET, algorithms=["HS256"], issuer="qwed-ucp-attestation/v3")
         assert self.check(guard, token).verified is True
         assert seen == [(payload["jti"], payload["exp"])]
 
@@ -1023,3 +1013,320 @@ class TestConsumeOnceAcrossGuards:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+class TestTokenNamesTheVerificationContext:
+    """#80: the token and the receipt carry the verifier's Verification Context
+    instead of the fixed labels engine and verification_mode."""
+
+    def setup_method(self):
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+
+    def sign(self, checkout, guard=None):
+        return (guard or self.guard).sign_checkout(
+            checkout, None, transaction_attempt_id="attempt-1", request_nonce="nonce-1")
+
+    def test_token_carries_the_documents_proof_ref(self):
+        checkout = verified_checkout()
+        signed = self.sign(checkout)
+        payload = jwt.decode(signed.token, SECRET, algorithms=["HS256"], issuer="qwed-ucp-attestation/v3")
+        document = UCPVerifier(amount_format="decimal").verify_checkout(checkout).to_verification_context()
+        assert payload["verification_context"] == {
+            "spec_version": "1.0",
+            "proof_ref": document["context"]["evidence"]["proof_ref"],
+        }
+        assert document["context"]["evidence"]["evidence"]["checkout_hash"] == payload["checkout_hash"]
+        assert "engine" not in payload
+        assert "verification_mode" not in payload
+
+    def test_receipt_carries_the_document(self):
+        receipt = self.guard.create_receipt(
+            verified_checkout(), None, attestation_id="a-1", transaction_attempt_id="attempt-1")
+        assert receipt["verified"] is True
+        assert receipt["verification_context"]["context"]["decision"]["admission"] == "ADMIT"
+        assert "engine" not in receipt
+        assert "verification_mode" not in receipt
+
+    def test_receipt_of_a_failing_checkout_carries_a_denying_document(self):
+        receipt = self.guard.create_receipt(
+            failing_checkout(), None, attestation_id="a-1", transaction_attempt_id="attempt-1")
+        assert receipt["verified"] is False
+        document = receipt["verification_context"]
+        assert (document["verdict"], document["context"]["decision"]["admission"]) == ("VERIFIED", "DENY")
+
+    def test_a_verifier_whose_document_names_another_checkout_gets_nothing_signed(self):
+        class OtherCheckout:
+            def verify_checkout(self, checkout):
+                result = UCPVerifier(amount_format="decimal").verify_checkout(checkout)
+                result.checkout_hash = sha256_ref(failing_checkout())
+                return result
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=OtherCheckout())
+        signed = self.sign(verified_checkout(), guard)
+        assert (signed.verified, signed.token) == (False, None)
+        receipt = guard.create_receipt(
+            verified_checkout(), None, attestation_id="a-1", transaction_attempt_id="attempt-1")
+        assert receipt["verified"] is False
+
+    def test_a_verifier_result_with_no_hash_gets_nothing_signed(self):
+        class NoHash:
+            def verify_checkout(self, checkout):
+                result = UCPVerifier(amount_format="decimal").verify_checkout(checkout)
+                result.checkout_hash = None
+                return result
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=NoHash())
+        assert self.sign(verified_checkout(), guard).token is None
+
+    @pytest.mark.parametrize("value", [2**53 + 1, "\ud800"], ids=["inexact-int", "lone-surrogate"])
+    def test_a_checkout_the_encoding_cannot_hold_is_not_signed(self, value):
+        checkout = verified_checkout()
+        checkout["note"] = value
+        signed = self.sign(checkout)
+        assert (signed.verified, signed.token) == (False, None)
+
+    def test_equal_json_numbers_are_one_checkout(self):
+        """100.0 and 100 are one JSON number, read alike by the guards; the
+        token binds the value, as the Verification Context does."""
+        checkout = verified_checkout()
+        checkout["line_items"][0]["price"] = 100.0
+        checkout["totals"][0]["amount"] = 100.0
+        signed = self.sign(checkout)
+        as_int = verified_checkout()
+        as_int["line_items"][0]["price"] = 100
+        as_int["totals"][0]["amount"] = 100
+        assert UCPVerifier(amount_format="decimal").verify_checkout(as_int).verified
+        result = self.guard.verify_attestation(
+            signed.token, expected_transaction_attempt_id="attempt-1",
+            expected_request_nonce="nonce-1", expected_checkout=as_int)
+        assert result.verified is True
+
+    def test_a_different_value_is_another_checkout(self):
+        signed = self.sign(verified_checkout())
+        other = verified_checkout()
+        other["totals"][0]["amount"] = 100.000001
+        result = self.guard.verify_attestation(
+            signed.token, expected_transaction_attempt_id="attempt-1",
+            expected_request_nonce="nonce-1", expected_checkout=other)
+        assert result.verified is False
+
+
+class TestCheckoutBindingVariants:
+    """#80: the checkout a token binds, under variants of the checkout the
+    receiver holds. One JSON value is one checkout; any other is refused."""
+
+    def setup_method(self):
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+        self.token = self.guard.sign_checkout(
+            verified_checkout(), None, transaction_attempt_id="attempt-1", request_nonce="nonce-1").token
+        assert self.token
+
+    def accepts(self, checkout):
+        return self.guard.verify_attestation(
+            self.token, expected_transaction_attempt_id="attempt-1", expected_request_nonce="nonce-1",
+            expected_checkout=checkout, consume=False).verified
+
+    @staticmethod
+    def changed(f):
+        checkout = verified_checkout()
+        f(checkout)
+        return checkout
+
+    def test_key_order_is_one_checkout(self):
+        assert self.accepts(dict(reversed(list(verified_checkout().items()))))
+
+    def test_negative_zero_is_zero(self):
+        signed = verified_checkout()
+        signed["discount"] = 0
+        guard = self.guard
+        token = guard.sign_checkout(signed, None, transaction_attempt_id="a", request_nonce="n").token
+        other = verified_checkout()
+        other["discount"] = -0.0
+        assert guard.verify_attestation(token, expected_transaction_attempt_id="a", expected_request_nonce="n",
+                                        expected_checkout=other, consume=False).verified
+
+    @pytest.mark.parametrize("change", [
+        lambda c: c.__setitem__("currency", "usd"),
+        lambda c: c.__setitem__("currency", "USD "),
+        lambda c: c.__setitem__("currency", "U\u200bSD"),
+        lambda c: c.__setitem__("currency", "US\u0044\u0336"),
+        lambda c: c.__setitem__("currency", "\u0055SD".replace("S", "\u0405")),
+        lambda c: c.__setitem__("currency", "\uff35\uff33\uff24"),
+        lambda c: c["line_items"][0].__setitem__("id", "bouquet-roses"),
+        lambda c: c["line_items"][0].__setitem__("id", "bouquetroses"),
+        lambda c: c["line_items"][0].__setitem__("id", "bouquet_roses\t"),
+        lambda c: c["line_items"][0].__setitem__("id", "Bouquet_roses"),
+        lambda c: c["totals"][0].__setitem__("amount", "100.00"),
+        lambda c: c["totals"][0].__setitem__("amount", 100.00000000000001),
+        lambda c: c.__setitem__("note", None),
+        lambda c: c["line_items"].append(c["line_items"][0]),
+        lambda c: c["totals"].reverse(),
+        lambda c: c.__setitem__("caf\u00e9", 1),
+    ], ids=["case", "space", "zero-width", "combining", "cyrillic", "fullwidth", "hyphen", "glued", "tab",
+            "capital", "string-amount", "next-double", "explicit-null", "duplicate-line", "order", "new-key"])
+    def test_any_other_value_is_refused(self, change):
+        assert not self.accepts(self.changed(change))
+
+    def test_nfc_and_nfd_are_two_checkouts(self):
+        import unicodedata
+        nfc = self.changed(lambda c: c["line_items"][0].__setitem__("id", unicodedata.normalize("NFC", "caf\u00e9")))
+        nfd = self.changed(lambda c: c["line_items"][0].__setitem__("id", unicodedata.normalize("NFD", "caf\u00e9")))
+        token = self.guard.sign_checkout(nfc, None, transaction_attempt_id="a", request_nonce="n").token
+        accepts = lambda co: self.guard.verify_attestation(
+            token, expected_transaction_attempt_id="a", expected_request_nonce="n",
+            expected_checkout=co, consume=False).verified
+        assert accepts(nfc)
+        assert not accepts(nfd)
+
+    @pytest.mark.parametrize("value", [2**53 + 1, "\ud800", float("nan")], ids=["inexact", "surrogate", "nan"])
+    def test_a_checkout_the_encoding_cannot_hold_is_refused(self, value):
+        assert not self.accepts(self.changed(lambda c: c.__setitem__("note", value)))
+
+
+class TestReceiptDocumentAgreesWithTheReceipt:
+    """A receipt never carries an ADMIT document when it is not verified."""
+
+    def receipt(self, guard, checkout, result=None):
+        return guard.create_receipt(checkout, result, attestation_id="a-1", transaction_attempt_id="attempt-1")
+
+    def test_caller_marked_failed(self):
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+        receipt = self.receipt(guard, verified_checkout(), {"verified": False, "errors": ["caller refused"]})
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None
+
+    def test_verifier_reading_another_context(self):
+        class Wrapper:
+            def verify_checkout(self, checkout):
+                return UCPVerifier().verify_checkout(checkout)
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=Wrapper())
+        receipt = self.receipt(guard, verified_checkout())
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None
+
+    def test_document_naming_another_checkout(self):
+        class OtherCheckout:
+            def verify_checkout(self, checkout):
+                result = UCPVerifier(amount_format="decimal").verify_checkout(checkout)
+                result.checkout_hash = sha256_ref(failing_checkout())
+                return result
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=OtherCheckout())
+        receipt = self.receipt(guard, verified_checkout())
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None
+
+    def test_verified_receipt_carries_its_admit_document(self):
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+        receipt = self.receipt(guard, verified_checkout(), {"verified": True})
+        assert receipt["verified"] is True
+        assert receipt["verification_context"]["context"]["decision"]["admission"] == "ADMIT"
+
+
+class TestTokenMustNameADocument:
+    """A v3 token is accepted only with its verification_context claim."""
+
+    def setup_method(self):
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+
+    def check(self, **overrides):
+        token = jwt.encode(forged_payload(**overrides), SECRET, algorithm="HS256")
+        return self.guard.verify_attestation(
+            token, expected_transaction_attempt_id="attempt-1", expected_request_nonce="nonce-1", consume=False)
+
+    def test_the_well_formed_claim_is_accepted(self):
+        assert self.check().verified is True
+
+    @pytest.mark.parametrize("claim", [
+        _DROP, None, {}, [], "sha256:" + "0" * 64,
+        {"spec_version": "1.0"},
+        {"proof_ref": "sha256:" + "0" * 64},
+        {"spec_version": "1.0", "proof_ref": None},
+        {"spec_version": "1.1", "proof_ref": "sha256:" + "0" * 64},
+        {"spec_version": "1.0 ", "proof_ref": "sha256:" + "0" * 64},
+        {"spec_version": 1.0, "proof_ref": "sha256:" + "0" * 64},
+        {"spec_version": "1.0", "proof_ref": "SHA256:" + "0" * 64},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "A" * 64},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 63},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 65},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 63 + "\n"},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 63 + "\uff10"},
+        {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 64, "extra": 1},
+    ], ids=repr)
+    def test_any_other_claim_is_refused(self, claim):
+        assert self.check(verification_context=claim).verified is False
+
+
+class TestNumbersWithTwoReadingsAreNotBound:
+    """Beyond +-2**53 an integer and the double holding it hash alike but read
+    as two amounts (1000000000000000128 and 1.0000000000000001E+18): a token
+    never binds such a checkout."""
+
+    def setup_method(self):
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+
+    def sign(self, checkout):
+        return self.guard.sign_checkout(
+            checkout, None, transaction_attempt_id="attempt-1", request_nonce="nonce-1")
+
+    @pytest.mark.parametrize("value", [
+        1000000000000000128, 1000000000000000128.0, 2**53 + 2, float(2**53 + 2),
+        -(2**53 + 2), -float(2**53 + 2), 1e300,
+    ], ids=repr)
+    def test_not_signed(self, value):
+        checkout = verified_checkout()
+        checkout["note"] = value
+        assert self.sign(checkout).token is None
+        assert UCPVerifier(amount_format="decimal").verify_checkout(checkout).checkout_hash is None
+
+    @pytest.mark.parametrize("value", [2**53, float(2**53), -(2**53), 2**53 - 1, 1e15 + 0.5], ids=repr)
+    def test_bound_itself_is_signed(self, value):
+        checkout = verified_checkout()
+        checkout["note"] = value
+        assert self.sign(checkout).token is not None
+
+    def test_expected_checkout_beyond_the_bound_is_refused(self):
+        token = self.sign(verified_checkout()).token
+        other = verified_checkout()
+        other["note"] = float(2**60)
+        result = self.guard.verify_attestation(
+            token, expected_transaction_attempt_id="attempt-1", expected_request_nonce="nonce-1",
+            expected_checkout=other, consume=False)
+        assert result.verified is False
+
+
+class TestReceiptEvidenceIsAboutThisCheckout:
+    """A receipt's document, a denial included, is about this checkout read
+    in this guard's context, or the receipt carries none."""
+
+    def receipt(self, guard, checkout):
+        return guard.create_receipt(checkout, None, attestation_id="a-1", transaction_attempt_id="attempt-1")
+
+    def test_a_denial_read_in_another_context_is_not_carried(self):
+        class OtherContext:
+            def verify_checkout(self, checkout):
+                return UCPVerifier().verify_checkout(checkout)  # minor, not this guard's decimal
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=OtherContext())
+        receipt = self.receipt(guard, failing_checkout())
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None
+
+    def test_a_denial_naming_another_checkout_is_not_carried(self):
+        class OtherCheckout:
+            def verify_checkout(self, checkout):
+                result = UCPVerifier(amount_format="decimal").verify_checkout(checkout)
+                result.checkout_hash = sha256_ref(verified_checkout())
+                return result
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=OtherCheckout())
+        receipt = self.receipt(guard, failing_checkout())
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None
+
+    def test_its_own_denial_is_carried(self):
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+        receipt = self.receipt(guard, failing_checkout())
+        document = receipt["verification_context"]
+        assert document["context"]["decision"]["admission"] == "DENY"
+        assert document["context"]["evidence"]["evidence"]["checkout_hash"] == sha256_ref(failing_checkout())

@@ -5,7 +5,7 @@
     "main": "index.js",
     "types": "index.d.ts",
     "scripts": {
-        "test": "node test.js && node test-minor.js"
+        "test": "node test.js && node test-minor.js && node test-context.js"
     },
     "keywords": [
         "ucp",
@@ -31,12 +31,14 @@
         "url": "https://github.com/QWED-AI/qwed-ucp/issues"
     },
     "engines": {
-        "node": ">=14.0.0"
+        "node": "^14.18.0 || >=16.0.0"
     },
     "files": [
         "index.js",
         "index.d.ts",
         "qwed-ucp-middleware.js",
+        "canonical.js",
+        "verification-context.js",
         "README.md",
         "LICENSE",
         "NOTICE"

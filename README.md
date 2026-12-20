@@ -301,10 +301,11 @@ result = verifier.verify_totals_only(checkout)
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `engine` | `str` | `"QWED-Deterministic-v1"` |
+| `engine` | `str` | `"QWED-Deterministic-v1"` (a fixed label; the [Verification Context](#verification-context-document) describes the verification) |
 | `guards` | `list[GuardResult]` | Individual guard outcomes |
-| `verification_mode` | `str` | `"deterministic"` |
+| `verification_mode` | `str` | `"deterministic"` (a fixed label, as `engine`) |
 | `context` | `dict` | How the amounts were read: `amount_format`, `spec_version`, `rounding_mode`, `qwed_ucp_version` |
+| `checkout_hash` | `Optional[str]` | `"sha256:"` and the SHA-256 of the checkout's canonical JSON (RFC 8785); `None` when the checkout has none (NaN, a lone surrogate, nesting deeper than 64, any number beyond ±2**53, which the guards may read two ways) |
 
 ### Branching on `status` (preferred)
 
@@ -336,6 +337,59 @@ else:
 | `UNSUPPORTED` | Most-severe guard status is `UNSUPPORTED` |
 | `PARTIAL` | Most-severe guard status is `PARTIAL` |
 | `VERIFIED` | All guards passed |
+
+### Verification Context document
+
+`result.to_verification_context()` returns the result as a
+[QWED Verification Context](https://github.com/QWED-AI/qwed-verification/tree/main/spec)
+v1.0 document: the statement checked, how it is read (the UCP version and
+amount format), the verifier (`qwed-ucp`, its version and configuration),
+the evidence (the checkout's hash and each guard's status), its `proof_ref`
+(SHA-256 of the canonical JSON of all of these) and the admission.
+
+```python
+document = verifier.verify_checkout(checkout).to_verification_context()
+if document["context"]["decision"]["admission"] == "ADMIT":
+    proceed_to_payment(checkout)
+```
+
+Gate on the admission, not on the verdict. The spec has no `FAILED`: a
+checkout proven wrong is `VERIFIED` with admission `DENY`.
+
+| `status` | `verdict` | `admission` |
+|---|---|---|
+| `VERIFIED` | `VERIFIED` | `ADMIT` |
+| `FAILED` | `VERIFIED` | `DENY` |
+| `UNVERIFIABLE`, `UNSUPPORTED`, `PARTIAL` | `UNVERIFIABLE` | `DENY` |
+| `ENGINE_ERROR`, `QUARANTINED` | `BLOCKED` | `DENY` |
+
+- The document is v1.0: it is not signed. Its `proof_ref` shows that the
+  document is whole, not who wrote it. To trust a verdict another service
+  reached, verify the checkout again or use an [attestation](#-attestationguard).
+- No error text and no value of the checkout is copied in: the checkout is
+  named by its hash.
+- The document is built from these fields of the result: `status`,
+  `verified`, each guard's name, status and `verified`, `context` and
+  `checkout_hash`. Other fields, such as `error`, are not read. The builder
+  checks only that the fields are well formed and agree with each other.
+  It gives `BLOCKED` for an unknown status, guard list, context or
+  qwed-ucp version, for a malformed or missing hash, and for a status that
+  disagrees with the guards or with `verified`. A checkout with no
+  canonical encoding also gives `BLOCKED`.
+- It does not detect a change that stays consistent, such as another
+  supported `context` or another well-formed `checkout_hash`, and it does
+  not show who made the result: a result built by hand with consistent
+  fields gives an `ADMIT` document. Build the document from the result
+  `verify_checkout` returned, unchanged. To trust a verdict reached
+  elsewhere, verify the checkout again or use an attestation, which
+  verifies the checkout itself.
+- The Express middleware's `toVerificationContext(result)` gives the same
+  document, byte for byte once canonicalised, `proof_ref` included: both run
+  the Money, State, Structure and Line Items Guard, in that order, with the
+  same verdicts. [`tests/fixtures/verification_context_parity.json`](tests/fixtures/verification_context_parity.json)
+  holds the cases and the documents both must write.
+- The canonical encoding is tested against qwed-verification's shared
+  vectors ([`tests/fixtures/qwed_verification`](tests/fixtures/qwed_verification)).
 
 ---
 
@@ -446,8 +500,9 @@ Python guards, and reach the same verdict on every case in
 guard result, and the result of `verifyCheckoutLocally()`, carries a `status`
 of `VERIFIED`, `FAILED` or `UNVERIFIABLE`. `verifyCheckoutLocally(checkout,
 options)` and the guards take the options as their second argument, and the
-result carries the `context`. Minor-unit amounts are worked with as `BigInt`s,
-never floats.
+result carries the `context` and the `checkoutHash`. Minor-unit amounts are
+worked with as `BigInt`s, never floats. `toVerificationContext(result)`
+returns the [Verification Context document](#verification-context-document).
 
 ### Stripe
 
@@ -594,7 +649,11 @@ if not check.verified:
 
 - `sign_checkout` verifies the checkout itself (with `UCPVerifier`, or the
   verifier passed as `AttestationGuard(verifier=...)`, which it trusts
-  completely) and signs only a checkout that verifies. The checkout must be
+  completely) and signs only a checkout that verifies. A verifier passed in
+  must return a result as `UCPVerifier.verify_checkout` records it (its
+  context, its four guards in order, and the checkout's hash), so that its
+  Verification Context document admits the checkout; a wrapper that
+  returns `UCPVerifier`'s result does. The checkout must be
   plain JSON values (no subclasses, tuples, NaN or infinity). A
   `verification_result` passed in never makes a checkout verify; one not
   marked verified stops the signing. `guards_passed` is ignored: the token
@@ -606,11 +665,31 @@ if not check.verified:
   `AttestationGuard(amount_format=...)`). Tokens issued before 0.4.0 have no
   `status`, and tokens issued before 0.7.0 no `context` (and the issuer
   `qwed-ucp-attestation`; 0.7.0 issues `qwed-ucp-attestation/v2`): both are
-  refused. Pass
+  refused, and so are `v2` tokens, whose `checkout_hash` is another encoding.
+  A token must also name its document (`verification_context`: exactly
+  `spec_version` `"1.0"` and a `sha256:` `proof_ref`). Pass
   `expected_checkout`: without it, a token shows that *a* checkout verified
   for this attempt and nonce, not which one.
 - `create_receipt` records the same verdict: `verified` is true only for a
-  checkout the verifier verifies.
+  checkout the verifier verifies. It carries the verifier's
+  [Verification Context document](#verification-context-document)
+  (`verification_context`) in place of the fixed `engine` and
+  `verification_mode` labels. Its admission agrees with the receipt:
+  `ADMIT` when the receipt is verified, and `DENY` for a checkout that does
+  not verify (a failed checkout's receipt carries its `DENY` document). The
+  receipt carries `None` only when no document agrees with it: the caller
+  marked the result failed, the verifier read another context, or its
+  document names another checkout.
+- The token's `checkout_hash` is the hash the document names (`"sha256:"`
+  and the canonical JSON), and its `verification_context` claim holds the
+  document's `spec_version` and `proof_ref`. A checkout is signed only when
+  the verifier's document admits it and names this checkout. One JSON value
+  is one checkout: key order, `100` and `100.0`, `0` and `-0.0` hash alike
+  (the guards read them alike); any other value is another checkout. A
+  checkout the encoding cannot hold (a lone surrogate, NaN, nesting deeper
+  than 64) or holding any
+  number beyond ±2**53 (an integer and the double that holds it encode
+  alike but the guards read them as two amounts) is not signed.
 
 `transaction_attempt_id` and `request_nonce` are **required** for context
 binding. Set `QWED_ATTESTATION_SECRET` env var instead of passing
@@ -722,6 +801,43 @@ containing PII, PCI-DSS compliant environments.
       raises `ImportError` naming `qwed_ucp.UCPVerifier`; it is to be removed
       in 0.8.0. `guards/money_guard.py` and `guards/state_guard.py`, which
       only it used, are gone, with their stale SymPy and Z3 docstrings (#42)
+- [x] A [Verification Context document](#verification-context-document)
+      (qwed-verification spec v1.0) from every full checkout result:
+      `UCPVerificationResult.to_verification_context()` and Express
+      `toVerificationContext(result)` (#80). Results carry the checkout's
+      canonical hash (`checkout_hash`, Express `checkoutHash`). Standalone
+      guard results and `verify_totals_only()` have no document.
+- [x] Attestation tokens are issued by `qwed-ucp-attestation/v3`: their
+      `checkout_hash` is the canonical JSON hash (`"sha256:..."`, RFC 8785)
+      instead of `json.dumps` with sorted keys, and they carry the document's
+      `proof_ref` (`verification_context`) instead of `engine` and
+      `verification_mode`; a token without that claim is refused. The
+      receipt carries the document when it is about this checkout. A
+      checkout holding a number beyond ±2**53 is not hashed or signed: an
+      integer and the double that holds it encode alike but read as two
+      amounts. `v2` tokens are refused, and `v2` readers refuse `v3` tokens:
+      upgrade the services that check tokens with the ones that issue them.
+- [x] The Express middleware needs Node.js 14.18+ or 16+ (was 14.0+): it
+      loads `node:crypto` by the `node:` scheme, which `require` reads from
+      16.0 and, backported, from 14.18, but not in 15.
+- [x] Python and Express write the same Verification Context document, byte
+      for byte once canonicalised, `proof_ref` included. Express
+      `verifyCheckoutLocally` runs the Python guards in the Python order
+      (Money, State, Structure, Line Items): its new `verifyStructure` reads
+      the money fields of the UCP schema as the Python Structure Guard does,
+      and replaces the Currency Guard there (`verifyCurrency` is still
+      exported). Express now refuses what Python refused: a lowercase or
+      malformed currency, a status outside the format's list, a non-integer
+      amount, price or quantity in the minor format, and in the decimal
+      format an amount given as text or a line item without a string `id`.
+      The document's `proof.configuration` no longer has `implementation`.
+      The Structure Guard refuses a currency with a trailing newline
+      (`"USD\n"`), which its pattern let through (the Money Guard already
+      refused such a checkout). The decimal State Guard reads as Python in
+      Express too: a status that is not text is `FAILED` instead of throwing,
+      and `"status": null` is no longer read as no status. In Python a
+      truthy `line_items` that is not a list (`5`) no longer ends the State
+      Guard in `ENGINE_ERROR`.
 
 ### v0.7.1 (Current)
 

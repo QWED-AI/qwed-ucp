@@ -236,9 +236,10 @@ class TestFastAPIMiddleware:
 def _payload(context, **overrides):
     now = int(time.time())
     payload = {
-        "iss": "qwed-ucp-attestation/v2", "jti": str(uuid.uuid4()), "iat": now, "exp": now + 3600,
-        "checkout_hash": "0" * 64, "transaction_attempt_id": "attempt-1", "request_nonce": "nonce-1",
+        "iss": "qwed-ucp-attestation/v3", "jti": str(uuid.uuid4()), "iat": now, "exp": now + 3600,
+        "checkout_hash": "sha256:" + "0" * 64, "transaction_attempt_id": "attempt-1", "request_nonce": "nonce-1",
         "verified": True, "status": "VERIFIED", "context": context,
+        "verification_context": {"spec_version": "1.0", "proof_ref": "sha256:" + "0" * 64},
     }
     payload.update(overrides)
     return payload
@@ -257,7 +258,7 @@ class TestAttestationContext:
         signed = self.sign(guard, SPEC_CHECKOUT)
         assert signed.verified
         claims = jwt.decode(signed.token, SECRET, algorithms=["HS256"], options={"verify_aud": False},
-                            issuer="qwed-ucp-attestation/v2")
+                            issuer="qwed-ucp-attestation/v3")
         assert claims["context"] == ReadingContext().as_dict()
         assert self.check(guard, signed.token).verified
 

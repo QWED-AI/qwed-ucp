@@ -1,4 +1,3 @@
-import hashlib
 import heapq
 import json
 import os
@@ -12,6 +11,7 @@ from typing import Any, Protocol, runtime_checkable
 
 import jwt
 
+from qwed_ucp.canonical import checkout_ref
 from qwed_ucp.context import ReadingContext, context_matches, make_context
 from qwed_ucp.types import TrustStatus, reconcile_trust_status, writable
 
@@ -47,10 +47,12 @@ def _normalize_verification_result(verification_result):
 
 
 # Since 0.7.0 a token's verdict depends on its context (how the amounts were
-# read). The issuer changed with it, so a reader from before 0.7.0, which
-# ignores the context, refuses these tokens instead of trusting them, and a
-# reader from 0.7.0 on refuses the old ones.
-_ATTESTATION_ISSUER = "qwed-ucp-attestation/v2"
+# read). Issuer v3 (#80) changed checkout_hash to the canonical JSON hash of
+# the QWED Verification Context ("sha256:" and RFC 8785, as the document's
+# evidence names the checkout) and names that document's proof_ref. The
+# issuer changed each time, so a reader of another version refuses these
+# tokens instead of reading them otherwise, and this reader refuses theirs.
+_ATTESTATION_ISSUER = "qwed-ucp-attestation/v3"
 _JSON_SCALARS = (str, int, float, bool, type(None))
 
 
@@ -70,14 +72,23 @@ def _check_plain_json(value: Any, path: str = "checkout") -> None:
         raise ValueError(f"{path}: {kind.__name__} is not a plain JSON value")
 
 
-def _canonical_checkout(checkout: Any) -> str:
-    """The one encoding of a checkout that is verified, hashed and compared."""
+def _snapshot(checkout: Any) -> str:
+    """The one copy of a checkout that is verified and hashed."""
     _check_plain_json(checkout)
     return json.dumps(checkout, sort_keys=True, allow_nan=False)
 
 
-def _checkout_hash(canonical: str) -> str:
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+def _checkout_hash(checkout: Any) -> str:
+    """"sha256:" and the SHA-256 of the checkout's canonical JSON (RFC 8785).
+
+    The hash a Verification Context document's evidence names. Equal JSON
+    values hash alike (100 and 100.0 are one number, as the guards read
+    them); a checkout the encoding cannot hold (an integer no double holds
+    exactly, a lone surrogate, any number beyond +-2**53, which the guards
+    may read otherwise) raises ``CanonicalJsonError``, a ValueError.
+    """
+    _check_plain_json(checkout)
+    return checkout_ref(checkout)
 
 
 def _caller_marked_verified(verification_result) -> bool:
@@ -100,6 +111,31 @@ def _caller_marked_verified(verification_result) -> bool:
     if hasattr(verification_result, "verified"):
         return verification_result.verified is True
     return False
+
+
+def _names_a_document(claim: Any) -> bool:
+    """True for a token's ``verification_context`` claim as v3 writes it:
+    exactly ``spec_version`` "1.0" and a ``sha256:`` ``proof_ref``."""
+    if type(claim) is not dict or set(claim) != {"spec_version", "proof_ref"}:
+        return False
+    proof_ref = claim["proof_ref"]
+    return (claim["spec_version"] == "1.0" and type(proof_ref) is str and len(proof_ref) == 71
+            and proof_ref.startswith("sha256:") and all(c in "0123456789abcdef" for c in proof_ref[7:]))
+
+
+def _admits(document: dict[str, Any]) -> bool:
+    return document["context"]["decision"]["admission"] == "ADMIT"
+
+
+def _names_checkout(document: dict[str, Any], checkout_hash: str) -> bool:
+    return document["context"]["evidence"]["evidence"]["checkout_hash"] == checkout_hash
+
+
+def _verification_document(derived: Any) -> dict[str, Any]:
+    """The verifier result's Verification Context document (BLOCKED if it has none)."""
+    from qwed_ucp.verification_context import verification_context
+
+    return verification_context(derived)
 
 
 @runtime_checkable
@@ -246,8 +282,15 @@ class AttestationGuard:
             verifier: Verifier whose ``verify_checkout`` decides what is signed
                 (default: ``UCPVerifier()``). It is trusted completely: a
                 verifier that verifies everything gets everything signed. Its
-                result must record this guard's context (``result.context``,
-                as a ``UCPVerifier`` result does), or nothing is signed.
+                result must be one ``UCPVerifier.verify_checkout`` records, or
+                one with the same fields: this guard's context
+                (``result.context``), the four guards ``UCPVerifier`` runs,
+                in its order, with statuses that agree with ``status`` and
+                ``verified``, and the checkout's hash (``checkout_hash``).
+                Its Verification Context document must admit the checkout,
+                or nothing is signed. A wrapper that delegates to
+                ``UCPVerifier`` and returns its result meets this; a
+                verifier with its own guards does not.
             consumed_registry: Where consumed token ids are kept (default: a
                 new ``InMemoryConsumedAttestationRegistry``, this guard's
                 alone). Guards that verify tokens of the same key must share
@@ -335,7 +378,7 @@ class AttestationGuard:
             if not request_nonce:
                 raise ValueError("request_nonce is required for attestation")
 
-            canonical, derived, checkout_verified = self._verify_snapshot(checkout)
+            snapshot, derived, checkout_verified = self._verify_snapshot(checkout)
             if not checkout_verified:
                 status = getattr(derived, "status", None)
                 reason = getattr(derived, "error", None) or getattr(status, "name", status)
@@ -358,7 +401,18 @@ class AttestationGuard:
             signed_guards = [g.guard_name for g in derived.guards]
 
             # Hash of the verified snapshot links the attestation without storing PII
-            checkout_hash = _checkout_hash(canonical)
+            checkout_hash = _checkout_hash(snapshot)
+            # The token names the verifier's Verification Context document,
+            # which must admit this very checkout.
+            document = _verification_document(derived)
+            if (document["context"]["decision"]["admission"] != "ADMIT"
+                    or document["context"]["evidence"]["evidence"]["checkout_hash"] != checkout_hash):
+                return AttestationResult(
+                    verified=False,
+                    status=TrustStatus.FAILED,
+                    error="Checkout did not verify; no attestation issued: the verifier's result "
+                    "is not a Verification Context that admits this checkout",
+                )
             attestation_id = str(uuid.uuid4())
 
             payload = {
@@ -376,8 +430,10 @@ class AttestationGuard:
                 "status": TrustStatus.VERIFIED.name,
                 "guards_passed": signed_guards,
                 "errors": errors,
-                "engine": "QWED-Deterministic-v1",
-                "verification_mode": "deterministic",
+                "verification_context": {
+                    "spec_version": document["spec_version"],
+                    "proof_ref": document["context"]["evidence"]["proof_ref"],
+                },
                 "context": self.context.as_dict(),
             }
             
@@ -477,6 +533,14 @@ class AttestationGuard:
                     error="Attestation does not attest a verified checkout",
                     details=payload,
                 )
+            # A v3 token names the Verification Context document that
+            # admitted its checkout; one that does not is not a v3 token.
+            if not _names_a_document(payload.get("verification_context")):
+                return AttestationResult(
+                    verified=False,
+                    error="Attestation names no Verification Context document",
+                    details=payload,
+                )
             # A token says a checkout verified when read in its context; in
             # another (amounts as decimals rather than minor units, say) the
             # same checkout means other amounts.
@@ -488,7 +552,7 @@ class AttestationGuard:
                     details=payload,
                 )
             if expected_checkout is not None:
-                expected_hash = _checkout_hash(_canonical_checkout(expected_checkout))
+                expected_hash = _checkout_hash(expected_checkout)
                 if payload.get("checkout_hash") != expected_hash:
                     return AttestationResult(
                         verified=False,
@@ -548,11 +612,7 @@ class AttestationGuard:
         Returns:
             Receipt dictionary, with the ``context`` the checkout was read in
         """
-        try:
-            _, derived, checkout_verified = self._verify_snapshot(checkout)
-            derived_error = getattr(derived, "error", None)
-        except Exception as e:
-            checkout_verified, derived_error = False, f"Checkout could not be verified: {e}"
+        checkout_verified, derived_error, document = self._receipt_evidence(checkout)
         caller_verified = verification_result is None or _caller_marked_verified(verification_result)
         verified = checkout_verified and caller_verified
         errors = []
@@ -566,6 +626,11 @@ class AttestationGuard:
                 errors.append(f"verification_result could not be read: {e}")
         if not verified and not errors:
             errors.append("verification_result is not marked verified")
+        # And only where it says what the receipt says: never an ADMIT
+        # document in a receipt that is not verified (the caller marked the
+        # result failed).
+        if document is not None and _admits(document) is not verified:
+            document = None
         receipt_id = f"QWED-{attestation_id.upper()}"
 
         return {
@@ -575,11 +640,36 @@ class AttestationGuard:
             "transaction_attempt_id": transaction_attempt_id,
             "previous_receipt_id": previous_receipt_id,
             "verified": verified,
-            "engine": "QWED-Deterministic-v1",
-            "verification_mode": "deterministic",
+            # The verifier's document: ADMIT exactly when verified is true;
+            # None when it would say otherwise or there is none.
+            "verification_context": document,
             "context": self.context.as_dict(),
             "errors": errors,
         }
+
+    def _receipt_evidence(self, checkout: Any) -> tuple[bool, str | None, dict[str, Any] | None]:
+        """Whether the checkout verified, the verifier's error, and its
+        document, or None when the document is not about this checkout.
+
+        The document is evidence about this checkout, read in this guard's
+        context, or it is not carried at all, whatever the verdict: a denial
+        about another checkout or another reading is not this receipt's
+        evidence.
+        """
+        try:
+            snapshot, derived, checkout_verified = self._verify_snapshot(checkout)
+            derived_error = getattr(derived, "error", None)
+            document = _verification_document(derived)
+            if not (context_matches(getattr(derived, "context", None), self.context)
+                    and _names_checkout(document, _checkout_hash(snapshot))):
+                document = None
+            if checkout_verified and (document is None or not _admits(document)):
+                checkout_verified = False
+                derived_error = derived_error or (
+                    "the verifier's result is not a Verification Context that admits this checkout")
+            return checkout_verified, derived_error, document
+        except Exception as e:
+            return False, f"Checkout could not be verified: {e}", None
 
     def _consume_once(self, attestation_id: str, exp: Any, consume: bool) -> str | None:
         """Consume the id (or, with ``consume=False``, check it is unconsumed).
@@ -601,15 +691,17 @@ class AttestationGuard:
             return "Invalid attestation: Attestation token has already been consumed or has expired"
         return None
 
-    def _verify_snapshot(self, checkout: Any) -> tuple[str, Any, bool]:
-        """Encode the checkout once, verify that snapshot, and say whether it verified.
+    def _verify_snapshot(self, checkout: Any) -> tuple[Any, Any, bool]:
+        """Copy the checkout once, verify that snapshot, and say whether it verified.
 
         The snapshot is what is verified and what is hashed, so a token binds
         exactly the content that verified. Raises on a checkout that is not
         plain JSON.
         """
-        canonical = _canonical_checkout(checkout)
-        derived = self._get_verifier().verify_checkout(json.loads(canonical))
+        text = _snapshot(checkout)
+        # The verifier gets its own copy: what it does to it reaches neither
+        # the caller's checkout nor the hashed snapshot.
+        snapshot, derived = json.loads(text), self._get_verifier().verify_checkout(json.loads(text))
         # The token claims this guard's context, so the verdict must have
         # been reached in it: a verifier (or a wrapper around one) that read
         # the amounts another way, or does not say how, gets nothing signed.
@@ -618,7 +710,7 @@ class AttestationGuard:
             and getattr(derived, "verified", None) is True
             and context_matches(getattr(derived, "context", None), self.context)
         )
-        return canonical, derived, checkout_verified
+        return snapshot, derived, checkout_verified
 
     def _get_verifier(self):
         """The verifier that decides what is signed (imported here: core imports the guards)."""

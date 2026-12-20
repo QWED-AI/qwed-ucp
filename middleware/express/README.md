@@ -86,10 +86,16 @@ The rest of this page describes the decimal format
 
 | Guard | Verification |
 |-------|-------------|
-| **Currency** | Valid ISO 4217 codes (USD, EUR, JPY, etc.) |
 | **Money** | Every entry but `total` adds up to `total` (decimal format: `total = subtotal - discount + fulfillment + tax + fee`), exactly, with each component worked out again from its basis |
 | **State** | A UCP checkout status, and what it needs: `requires_escalation` a non-empty `continue_url`; `ready_for_complete`, `complete_in_progress` and `completed` non-empty `line_items`; `completed` an `order`; `complete_in_progress` no `order` at all |
+| **Structure** | The money fields of the UCP checkout schema, as the Python Structure Guard. Minor format: `currency` three capital letters; `line_items` present; `totals` and `line_items` arrays of objects; each total a string `type` and an integer `amount` within ±(2^53−1); a line's `quantity`, if given, an integer from 1 to 2^53−1, and its `item.price`, if given, an integer from 0 to 2^53−1. Decimal format: `currency` three capital letters; `line_items` not required; each total a `type` from the format's list and a JSON number `amount` of at least 0; each line a string `id`, a `quantity`, if given, an integer of at least 1, and a `price`, if given, a JSON number of at least 0; `order`, if given, an object or null. In both, `status`, if given, one of the format's statuses |
 | **Line Items** | `price × quantity = line_total`, and the lines add up to the subtotal exactly |
+
+The guards are the Python verifier's, in its order, so both reach the same
+verdict for every guard. Earlier releases ran a Currency Guard
+(a three-character `currency`) where Python ran the Structure Guard;
+`verifyCurrency` is still exported. In the decimal format a total's amount
+given as text (`"500"`) is now refused, as the Python verifier refuses it.
 
 ## What the Money guard refuses (decimal format)
 
@@ -198,6 +204,42 @@ console.log(result.verified); // true
 console.log(result.status);   // 'VERIFIED'; 'FAILED' with tax 800, 'UNVERIFIABLE' without tax_rate
 console.log(result.context);  // { amount_format: 'minor', spec_version: '2026-08-25', rounding_mode: 'half_up', ... }
 ```
+
+## Verification Context document
+
+`toVerificationContext(result)` returns the result as a
+[QWED Verification Context](https://github.com/QWED-AI/qwed-verification/tree/main/spec)
+v1.0 document, the one the Python verifier's
+`result.to_verification_context()` returns for the same checkout, byte for
+byte once canonicalised, `proof_ref` included. The checkout is named by `result.checkoutHash`, the SHA-256 of its
+canonical JSON (RFC 8785).
+
+```javascript
+const { verifyCheckoutLocally, toVerificationContext } = require('qwed-ucp');
+
+const document = toVerificationContext(verifyCheckoutLocally(checkout));
+if (document.context.decision.admission === 'ADMIT') {
+  // the checkout verified
+}
+```
+
+Gate on the admission, never on the verdict: a checkout proven wrong
+(`FAILED`) is `VERIFIED` with admission `DENY`; `UNVERIFIABLE` stays
+`UNVERIFIABLE`. The builder checks only that the result's status,
+verified flags, guards, context and hash are well formed and agree with
+each other. Anything else gives a `BLOCKED` document, and so does a
+checkout with no canonical encoding (a non-enumerable member, NaN, a lone
+surrogate, nesting deeper than 64, a number beyond 2**53). A change that stays consistent (another
+supported context or well-formed hash) or a result built by hand is not
+detected: build the document from the result `verifyCheckoutLocally`
+returned, unchanged. The document is not signed: its `proof_ref` shows it
+is whole, not who wrote it.
+
+`verifyCheckoutLocally` hashes the value it is given. In the middleware
+that is what `express.json()` parsed, and `JSON.parse` may round an
+integer beyond 2**53 - 1 to the nearest double, so Express can hash a
+number other than the one sent, where Python's encoder refuses an integer
+no double holds exactly.
 
 ## Links
 
