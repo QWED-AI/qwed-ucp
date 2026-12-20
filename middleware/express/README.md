@@ -199,6 +199,35 @@ console.log(result.status);   // 'VERIFIED'; 'FAILED' with tax 800, 'UNVERIFIABL
 console.log(result.context);  // { amount_format: 'minor', spec_version: '2026-08-25', rounding_mode: 'half_up', ... }
 ```
 
+## Verification Context document
+
+`toVerificationContext(result)` returns the result as a
+[QWED Verification Context](https://github.com/QWED-AI/qwed-verification/tree/main/spec)
+v1.0 document, the one the Python verifier's
+`result.to_verification_context()` returns for the same checkout (only the
+proof layer differs: it names the implementation, `express`, and its
+guards). The checkout is named by `result.checkoutHash`, the SHA-256 of its
+canonical JSON (RFC 8785).
+
+```javascript
+const { verifyCheckoutLocally, toVerificationContext } = require('qwed-ucp');
+
+const document = toVerificationContext(verifyCheckoutLocally(checkout));
+if (document.context.decision.admission === 'ADMIT') {
+  // the checkout verified
+}
+```
+
+Gate on the admission, never on the verdict: a checkout proven wrong
+(`FAILED`) is `VERIFIED` with admission `DENY`; `UNVERIFIABLE` stays
+`UNVERIFIABLE`. A result changed after `verifyCheckoutLocally`, or a
+checkout with no canonical encoding, gives a `BLOCKED` document. The
+document is not signed: its `proof_ref` shows it is whole, not who wrote it.
+
+The checkout hashed is the value `express.json()` parsed: an integer beyond
+2**53 has already been rounded by `JSON.parse`, so it hashes as the rounded
+number, where the Python verifier refuses to hash it.
+
 ## Links
 
 - **Documentation:** [docs.qwedai.tech/docs/ucp/overview](https://docs.qwedai.tech/docs/ucp/overview)
