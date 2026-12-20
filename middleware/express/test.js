@@ -64,10 +64,14 @@ function request(server, method, path, { body = BAD_CHECKOUT, headers = {} } = {
     });
 }
 
-/** An app whose every route reaches the handler unless the middleware stops it. */
-async function globalApp(options) {
+/**
+ * An app whose every route reaches the handler unless the middleware stops
+ * it. `before`, if given, runs ahead of the middleware.
+ */
+async function globalApp(options, before) {
     const app = express();
     app.use(express.json());
+    if (before) app.use(before);
     app.use(createQWEDUCPMiddleware(options));
     app.use(handler);
     return listen(app);
@@ -261,10 +265,8 @@ test('acknowledged fail-open passes the request, marks it and logs it', async ()
  * globalApp, but a guard's error cannot go into X-QWED-Error, as Node
  * refuses a header it cannot send. The middleware's own fixed text can.
  */
-async function unsendableErrorApp(options) {
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
+function unsendableErrorApp(options) {
+    return globalApp(options, (req, res, next) => {
         const set = res.set.bind(res);
         res.set = (name, value) => {
             if (name === 'X-QWED-Error' && value !== 'Internal verification error') {
@@ -274,9 +276,6 @@ async function unsendableErrorApp(options) {
         };
         next();
     });
-    app.use(createQWEDUCPMiddleware(options));
-    app.use(handler);
-    return listen(app);
 }
 
 test('a caller\'s text in the error header is escaped, so it can be sent', async () => {
