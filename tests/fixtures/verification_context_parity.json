@@ -1,0 +1,541 @@
+{
+  "description": "Checkouts whose Verification Context the Python verifier and the Express middleware must agree on (#80): checkout hash, status, verdict, admission, statement, interpretation and outcome treatment. Written by the Python verifier; the Express test (middleware/express/test-context.js) and tests/test_verification_context.py read it.",
+  "cases": [
+    {
+      "name": "minor, verified",
+      "options": {},
+      "checkout": {
+        "ucp": {
+          "version": "2026-08-25"
+        },
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "item": {
+              "id": "var_1",
+              "title": "Item",
+              "price": 5000
+            },
+            "quantity": 2
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 10000
+          },
+          {
+            "type": "tax",
+            "amount": 825
+          },
+          {
+            "type": "total",
+            "amount": 10825
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
+        "status": "VERIFIED",
+        "verdict": "VERIFIED",
+        "admission": "ADMIT",
+        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "UCP 2026-08-25, signed integer minor units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "minor, wrong total",
+      "options": {},
+      "checkout": {
+        "ucp": {
+          "version": "2026-08-25"
+        },
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "item": {
+              "id": "var_1",
+              "title": "Item",
+              "price": 5000
+            },
+            "quantity": 2
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 10000
+          },
+          {
+            "type": "tax",
+            "amount": 825
+          },
+          {
+            "type": "total",
+            "amount": 10826
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:2b987c57e62df2e5a9d8844273e0231907fda5b7c70a7cb6890fe80a794c98d5",
+        "status": "FAILED",
+        "verdict": "VERIFIED",
+        "admission": "DENY",
+        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "UCP 2026-08-25, signed integer minor units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "minor, wrong tax",
+      "options": {},
+      "checkout": {
+        "ucp": {
+          "version": "2026-08-25"
+        },
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "item": {
+              "id": "var_1",
+              "title": "Item",
+              "price": 5000
+            },
+            "quantity": 2
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 10000
+          },
+          {
+            "type": "tax",
+            "amount": 824
+          },
+          {
+            "type": "total",
+            "amount": 10825
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:2db7ef9185e6fdf90fe091a1d40499393a13bec253444887bf03b4f6d5fa5c4a",
+        "status": "FAILED",
+        "verdict": "VERIFIED",
+        "admission": "DENY",
+        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "UCP 2026-08-25, signed integer minor units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "minor, line with no price",
+      "options": {},
+      "checkout": {
+        "ucp": {
+          "version": "2026-08-25"
+        },
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "item": {
+              "id": "var_1",
+              "title": "Item"
+            },
+            "quantity": 2
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 10000
+          },
+          {
+            "type": "tax",
+            "amount": 825
+          },
+          {
+            "type": "total",
+            "amount": 10825
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:761169cadcbe705e4849cb9ac762f7b52c986fa85722753ec556b8a59b8d184f",
+        "status": "UNVERIFIABLE",
+        "verdict": "UNVERIFIABLE",
+        "admission": "DENY",
+        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "UCP 2026-08-25, signed integer minor units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "minor, unknown status",
+      "options": {},
+      "checkout": {
+        "ucp": {
+          "version": "2026-08-25"
+        },
+        "id": "chk_1",
+        "status": "shipped",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "item": {
+              "id": "var_1",
+              "title": "Item",
+              "price": 5000
+            },
+            "quantity": 2
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 10000
+          },
+          {
+            "type": "tax",
+            "amount": 825
+          },
+          {
+            "type": "total",
+            "amount": 10825
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:74e420f4c14731fab27f262dbcafd273156ddce31a836b965a8fc280100060ef",
+        "status": "FAILED",
+        "verdict": "VERIFIED",
+        "admission": "DENY",
+        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "UCP 2026-08-25, signed integer minor units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "minor, rounding half_even",
+      "options": {
+        "rounding_mode": "half_even"
+      },
+      "checkout": {
+        "ucp": {
+          "version": "2026-08-25"
+        },
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "item": {
+              "id": "var_1",
+              "title": "Item",
+              "price": 5000
+            },
+            "quantity": 2
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 10000
+          },
+          {
+            "type": "tax",
+            "amount": 825
+          },
+          {
+            "type": "total",
+            "amount": 10825
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
+        "status": "VERIFIED",
+        "verdict": "VERIFIED",
+        "admission": "ADMIT",
+        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_even.",
+        "interpretation": {
+          "dialect": "UCP 2026-08-25, signed integer minor units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "minor, UCP 2026-04-08",
+      "options": {
+        "spec_version": "2026-04-08"
+      },
+      "checkout": {
+        "ucp": {
+          "version": "2026-04-08"
+        },
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "item": {
+              "id": "var_1",
+              "title": "Item",
+              "price": 5000
+            },
+            "quantity": 2
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 10000
+          },
+          {
+            "type": "tax",
+            "amount": 825
+          },
+          {
+            "type": "total",
+            "amount": 10825
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:03feb30a26dff7470fc75c25650c9e70fb9187c47d1b71b58f29e8b367deeb11",
+        "status": "VERIFIED",
+        "verdict": "VERIFIED",
+        "admission": "ADMIT",
+        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-04-08, amounts in signed integer minor units; computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "UCP 2026-04-08, signed integer minor units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "minor, non-ASCII keys and text",
+      "options": {},
+      "checkout": {
+        "ucp": {
+          "version": "2026-08-25"
+        },
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "item": {
+              "id": "var_1",
+              "title": "Item",
+              "price": 5000
+            },
+            "quantity": 2
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 10000
+          },
+          {
+            "type": "tax",
+            "amount": 825
+          },
+          {
+            "type": "total",
+            "amount": 10825
+          }
+        ],
+        "été": "café 😀",
+        "｡": 1,
+        "😀": 2,
+        "z": " "
+      },
+      "expected": {
+        "checkout_hash": "sha256:bec45ffbeaf7661f070efc1fc15983f7ba467d087c7af210b489138fb9e14924",
+        "status": "VERIFIED",
+        "verdict": "VERIFIED",
+        "admission": "ADMIT",
+        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "UCP 2026-08-25, signed integer minor units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "minor, a fraction in the rate",
+      "options": {},
+      "checkout": {
+        "ucp": {
+          "version": "2026-08-25"
+        },
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 1e-07,
+        "line_items": [
+          {
+            "id": "li_1",
+            "item": {
+              "id": "var_1",
+              "title": "Item",
+              "price": 5000
+            },
+            "quantity": 2
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 10000
+          },
+          {
+            "type": "tax",
+            "amount": 825
+          },
+          {
+            "type": "total",
+            "amount": 10825
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:eebbffcfed7fdeb3190a11af2f4aabc457d9eba0badd169e182c3d92d7c799f1",
+        "status": "FAILED",
+        "verdict": "VERIFIED",
+        "admission": "DENY",
+        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "UCP 2026-08-25, signed integer minor units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "decimal, verified",
+      "options": {
+        "amount_format": "decimal"
+      },
+      "checkout": {
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "quantity": 2,
+            "price": 50.0
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 100.0
+          },
+          {
+            "type": "tax",
+            "amount": 8.25
+          },
+          {
+            "type": "total",
+            "amount": 108.25
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:7a5932e3b1b30c341b637fa0b69bfea3e5cf49f04460eeb101e8ffbc5d8d82ca",
+        "status": "VERIFIED",
+        "verdict": "VERIFIED",
+        "admission": "ADMIT",
+        "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "qwed-ucp decimal, positive major units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    },
+    {
+      "name": "decimal, wrong tax",
+      "options": {
+        "amount_format": "decimal"
+      },
+      "checkout": {
+        "id": "chk_1",
+        "status": "ready_for_complete",
+        "currency": "USD",
+        "tax_rate": 0.0825,
+        "line_items": [
+          {
+            "id": "li_1",
+            "quantity": 2,
+            "price": 50.0
+          }
+        ],
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 100.0
+          },
+          {
+            "type": "tax",
+            "amount": 8.24
+          },
+          {
+            "type": "total",
+            "amount": 108.25
+          }
+        ]
+      },
+      "expected": {
+        "checkout_hash": "sha256:cfaf3d5f231dc84f65ae3c1bd28c06865423176cdcc9a3355dc660982d62e87f",
+        "status": "FAILED",
+        "verdict": "VERIFIED",
+        "admission": "DENY",
+        "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
+        "interpretation": {
+          "dialect": "qwed-ucp decimal, positive major units"
+        },
+        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      }
+    }
+  ]
+}
