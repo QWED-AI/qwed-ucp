@@ -1105,3 +1105,74 @@ class TestTokenNamesTheVerificationContext:
             signed.token, expected_transaction_attempt_id="attempt-1",
             expected_request_nonce="nonce-1", expected_checkout=other)
         assert result.verified is False
+
+
+class TestCheckoutBindingVariants:
+    """#80: the checkout a token binds, under variants of the checkout the
+    receiver holds. One JSON value is one checkout; any other is refused."""
+
+    def setup_method(self):
+        self.guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+        self.token = self.guard.sign_checkout(
+            verified_checkout(), None, transaction_attempt_id="attempt-1", request_nonce="nonce-1").token
+        assert self.token
+
+    def accepts(self, checkout):
+        return self.guard.verify_attestation(
+            self.token, expected_transaction_attempt_id="attempt-1", expected_request_nonce="nonce-1",
+            expected_checkout=checkout, consume=False).verified
+
+    @staticmethod
+    def changed(f):
+        checkout = verified_checkout()
+        f(checkout)
+        return checkout
+
+    def test_key_order_is_one_checkout(self):
+        assert self.accepts(dict(reversed(list(verified_checkout().items()))))
+
+    def test_negative_zero_is_zero(self):
+        signed = verified_checkout()
+        signed["discount"] = 0
+        guard = self.guard
+        token = guard.sign_checkout(signed, None, transaction_attempt_id="a", request_nonce="n").token
+        other = verified_checkout()
+        other["discount"] = -0.0
+        assert guard.verify_attestation(token, expected_transaction_attempt_id="a", expected_request_nonce="n",
+                                        expected_checkout=other, consume=False).verified
+
+    @pytest.mark.parametrize("change", [
+        lambda c: c.__setitem__("currency", "usd"),
+        lambda c: c.__setitem__("currency", "USD "),
+        lambda c: c.__setitem__("currency", "U\u200bSD"),
+        lambda c: c.__setitem__("currency", "US\u0044\u0336"),
+        lambda c: c.__setitem__("currency", "\u0055SD".replace("S", "\u0405")),
+        lambda c: c.__setitem__("currency", "\uff35\uff33\uff24"),
+        lambda c: c["line_items"][0].__setitem__("id", "bouquet-roses"),
+        lambda c: c["line_items"][0].__setitem__("id", "bouquetroses"),
+        lambda c: c["line_items"][0].__setitem__("id", "bouquet_roses\t"),
+        lambda c: c["line_items"][0].__setitem__("id", "Bouquet_roses"),
+        lambda c: c["totals"][0].__setitem__("amount", "100.00"),
+        lambda c: c["totals"][0].__setitem__("amount", 100.00000000000001),
+        lambda c: c.__setitem__("note", None),
+        lambda c: c["line_items"].append(c["line_items"][0]),
+        lambda c: c["totals"].reverse(),
+        lambda c: c.__setitem__("caf\u00e9", 1),
+    ], ids=["case", "space", "zero-width", "combining", "cyrillic", "fullwidth", "hyphen", "glued", "tab",
+            "capital", "string-amount", "next-double", "explicit-null", "duplicate-line", "order", "new-key"])
+    def test_any_other_value_is_refused(self, change):
+        assert not self.accepts(self.changed(change))
+
+    def test_nfc_and_nfd_are_two_checkouts(self):
+        import unicodedata
+        nfc = self.changed(lambda c: c["line_items"][0].__setitem__("id", unicodedata.normalize("NFC", "caf\u00e9")))
+        nfd = self.changed(lambda c: c["line_items"][0].__setitem__("id", unicodedata.normalize("NFD", "caf\u00e9")))
+        token = self.guard.sign_checkout(nfc, None, transaction_attempt_id="a", request_nonce="n").token
+        accepts = lambda co: self.guard.verify_attestation(  # noqa: E731
+            token, expected_transaction_attempt_id="a", expected_request_nonce="n",
+            expected_checkout=co, consume=False).verified
+        assert accepts(nfc) and not accepts(nfd)
+
+    @pytest.mark.parametrize("value", [2**53 + 1, "\ud800", float("nan")], ids=["inexact", "surrogate", "nan"])
+    def test_a_checkout_the_encoding_cannot_hold_is_refused(self, value):
+        assert not self.accepts(self.changed(lambda c: c.__setitem__("note", value)))

@@ -311,3 +311,99 @@ def test_express_documents_are_valid_and_agree(tmp_path):
         assert document["context"]["evidence"]["evidence"].pop("guards") is not None
         python["context"]["evidence"]["evidence"].pop("guards")
         assert document == python, case["name"]
+
+
+# Adversarial variants of every value the admission reads (#80): a value
+# that is not exactly what the verifier records is never admitted.
+VALUE_VARIANTS = {
+    "case": str.upper,
+    "trailing space": lambda v: v + " ",
+    "leading tab": lambda v: "\t" + v,
+    "trailing newline": lambda v: v + "\n",
+    "zero-width space": lambda v: v[:1] + "\u200b" + v[1:],
+    "Cyrillic look-alike": lambda v: v.replace("a", "\u0430").replace("e", "\u0435").replace("o", "\u043e"),
+    "fullwidth (NFKC folds it back)": lambda v: "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c for c in v),
+    "underscore for space": lambda v: v.replace(" ", "_").replace("-", "_"),
+    "hyphen for underscore": lambda v: v.replace("_", "-"),
+    "glued": lambda v: v.replace(" ", "").replace("_", ""),
+    "one character short": lambda v: v[:-1],
+    "empty": lambda v: "",
+}
+
+
+def _admitted(mutate):
+    result = _verified()
+    mutate(result)
+    document = check_document(result.to_verification_context())
+    return admission(document) == "ADMIT"
+
+
+@pytest.mark.parametrize("variant", VALUE_VARIANTS, ids=str)
+@pytest.mark.parametrize("field", ["amount_format", "spec_version", "rounding_mode", "qwed_ucp_version"])
+def test_context_value_variants_are_not_admitted(field, variant):
+    def mutate(r):
+        changed = VALUE_VARIANTS[variant](r.context[field])
+        assume_changed(changed, r.context[field])
+        r.context = dict(r.context, **{field: changed})
+
+    assert not _admitted(mutate)
+
+
+@pytest.mark.parametrize("variant", VALUE_VARIANTS, ids=str)
+@pytest.mark.parametrize("index", range(4))
+def test_guard_name_variants_are_not_admitted(index, variant):
+    def mutate(r):
+        changed = VALUE_VARIANTS[variant](r.guards[index].guard_name)
+        assume_changed(changed, r.guards[index].guard_name)
+        r.guards[index].guard_name = changed
+
+    assert not _admitted(mutate)
+
+
+@pytest.mark.parametrize("variant", VALUE_VARIANTS, ids=str)
+def test_checkout_hash_variants_are_not_admitted(variant):
+    def mutate(r):
+        changed = VALUE_VARIANTS[variant](r.checkout_hash)
+        assume_changed(changed, r.checkout_hash)
+        r.checkout_hash = changed
+
+    assert not _admitted(mutate)
+
+
+@pytest.mark.parametrize("length", [0, 70, 72])
+def test_checkout_hash_lengths(length):
+    def mutate(r):
+        r.checkout_hash = ("sha256:" + "a" * 64 + "aaa")[:length]
+
+    assert not _admitted(mutate)
+
+
+def assume_changed(changed, original):
+    if changed == original:
+        pytest.skip("the variant leaves this value unchanged")
+
+
+@given(st.sampled_from(["amount_format", "spec_version", "rounding_mode", "qwed_ucp_version"]), st.text())
+def test_any_other_context_text_is_not_admitted(field, text):
+    original = _verified().context[field]
+    admitted = _admitted(lambda r: r.context.__setitem__(field, text))
+    assert admitted is (text == original)
+
+
+@given(st.text(min_size=71, max_size=71))
+def test_any_other_hash_text_is_not_admitted(text):
+    result = _verified()
+    result.checkout_hash = text
+    admitted = admission(result.to_verification_context()) == "ADMIT"
+    # Any well-formed hash is the verifier's word for its checkout; only the
+    # form is checked here, the binding to a checkout is the caller's.
+    well_formed = text.startswith("sha256:") and all(c in "0123456789abcdef" for c in text[7:])
+    assert admitted is well_formed
+
+
+@pytest.mark.parametrize("value", [True, 1, 1.0, "True", "true", None])
+def test_verified_must_be_exactly_true(value):
+    def mutate(r):
+        r.verified = value
+
+    assert _admitted(mutate) is (value is True)

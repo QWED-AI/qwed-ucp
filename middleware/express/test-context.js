@@ -261,3 +261,59 @@ test('emit the documents for the Python test', { skip: !process.env.QWED_UCP_EMI
     const out = PARITY.cases.map(c => m.toVerificationContext(m.verifyCheckoutLocally(c.checkout, options(c.options))));
     fs.writeFileSync(process.env.QWED_UCP_EMIT_DOCUMENTS, JSON.stringify(out));
 });
+
+const VARIANTS = {
+    case: v => v.toUpperCase(),
+    'trailing space': v => v + ' ',
+    'leading tab': v => '\t' + v,
+    'trailing newline': v => v + '\n',
+    'zero-width space': v => v.slice(0, 1) + '\u200b' + v.slice(1),
+    'Cyrillic look-alike': v => v.replace(/a/g, '\u0430').replace(/e/g, '\u0435').replace(/o/g, '\u043e'),
+    fullwidth: v => v.replace(/[!-~]/g, c => String.fromCharCode(c.charCodeAt(0) + 0xfee0)),
+    'underscore for space': v => v.replace(/[ -]/g, '_'),
+    'hyphen for underscore': v => v.replace(/_/g, '-'),
+    glued: v => v.replace(/[ _]/g, ''),
+    'one character short': v => v.slice(0, -1),
+    empty: () => '',
+};
+
+test('adversarial variants of every value the admission reads are never admitted', () => {
+    const admitted = mutate => {
+        const result = verifiedResult();
+        mutate(result);
+        return checkDocument(m.toVerificationContext(result)).context.decision.admission === 'ADMIT';
+    };
+    assert.equal(admitted(() => {}), true);
+    for (const [name, variant] of Object.entries(VARIANTS)) {
+        for (const field of ['amount_format', 'spec_version', 'rounding_mode', 'qwed_ucp_version']) {
+            const original = verifiedResult().context[field];
+            if (variant(original) === original) continue;
+            assert.equal(admitted(r => { r.context = { ...r.context, [field]: variant(original) }; }), false,
+                `${field} ${name}`);
+        }
+        for (let i = 0; i < 4; i++) {
+            const original = verifiedResult().details[i].guard;
+            if (variant(original) === original) continue;
+            assert.equal(admitted(r => { r.details[i].guard = variant(original); }), false, `guard ${i} ${name}`);
+        }
+        const hash = verifiedResult().checkoutHash;
+        if (variant(hash) !== hash) {
+            assert.equal(admitted(r => { r.checkoutHash = variant(hash); }), false, `hash ${name}`);
+        }
+    }
+    for (const value of [1, 'true', 'True', null, {}]) {
+        assert.equal(admitted(r => { r.verified = value; }), false, `verified ${String(value)}`);
+    }
+});
+
+test('equal JSON values hash alike, other values apart', () => {
+    const base = VERIFIED_CASE.checkout;
+    const reordered = Object.fromEntries(Object.entries(base).reverse());
+    assert.equal(sha256Ref(reordered), sha256Ref(base));
+    assert.equal(sha256Ref({ a: -0 }), sha256Ref({ a: 0 }));
+    for (const other of [{ ...base, currency: 'usd' }, { ...base, currency: 'USD ' }, { ...base, currency: '\uff35SD' },
+        { ...base, id: 'chk-1' }, { ...base, note: null }, { ...base, id: 'caf\u00e9' }, { ...base, id: 'cafe\u0301' }]) {
+        assert.notEqual(sha256Ref(other), sha256Ref(base));
+    }
+    assert.notEqual(sha256Ref({ id: 'caf\u00e9' }), sha256Ref({ id: 'cafe\u0301' }));
+});
