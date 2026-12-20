@@ -1168,7 +1168,7 @@ class TestCheckoutBindingVariants:
         nfc = self.changed(lambda c: c["line_items"][0].__setitem__("id", unicodedata.normalize("NFC", "caf\u00e9")))
         nfd = self.changed(lambda c: c["line_items"][0].__setitem__("id", unicodedata.normalize("NFD", "caf\u00e9")))
         token = self.guard.sign_checkout(nfc, None, transaction_attempt_id="a", request_nonce="n").token
-        accepts = lambda co: self.guard.verify_attestation(  # noqa: E731
+        accepts = lambda co: self.guard.verify_attestation(
             token, expected_transaction_attempt_id="a", expected_request_nonce="n",
             expected_checkout=co, consume=False).verified
         assert accepts(nfc) and not accepts(nfd)

@@ -110,7 +110,7 @@ def _guard_statuses(guards: Any) -> list[dict[str, str]] | None:
     if type(guards) is not list or len(guards) != len(GUARDS):
         return None
     statuses = []
-    for guard, name in zip(guards, GUARDS):
+    for guard, name in zip(guards, GUARDS, strict=True):
         status = getattr(guard, "status", None)
         if getattr(guard, "guard_name", None) != name or status not in _VERDICTS:
             return None
