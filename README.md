@@ -655,7 +655,8 @@ if not check.verified:
   checkout the verifier verifies. It carries the verifier's
   [Verification Context document](#verification-context-document)
   (`verification_context`) in place of the fixed `engine` and
-  `verification_mode` labels.
+  `verification_mode` labels: `ADMIT` exactly when the receipt is verified,
+  and none where the document would say otherwise.
 - The token's `checkout_hash` is the hash the document names (`"sha256:"`
   and the canonical JSON), and its `verification_context` claim holds the
   document's `spec_version` and `proof_ref`. A checkout is signed only when
