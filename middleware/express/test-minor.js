@@ -165,3 +165,55 @@ test('the middleware reads minor units by default, decimals only when told', asy
     assert.equal(await post({ amountFormat: 'decimal' }, DECIMAL_CHECKOUT), 200);
     assert.equal(await post({ amountFormat: 'decimal' }, SPEC_CHECKOUT), 422);
 });
+
+test('the decimal format is deprecated: one warning per process, none for minor units', () => {
+    const { spawnSync } = require('node:child_process');
+    // Each run must exit cleanly: a crash must not pass for "no warning".
+    const run = code => {
+        const result = spawnSync(process.execPath, ['-e', code], { cwd: __dirname, encoding: 'utf8' });
+        assert.equal(result.error, undefined);
+        assert.equal(result.status, 0, result.stderr);
+        return result.stderr;
+    };
+    const decimal = run(`
+        const m = require('./qwed-ucp-middleware');
+        m.verifyCheckoutLocally({}, { amountFormat: 'decimal' });
+        m.verifyCheckoutLocally({}, { amountFormat: 'decimal' });
+        m.createQWEDUCPMiddleware({ amountFormat: 'decimal' });`);
+    assert.equal(decimal.split('QWED_UCP_DECIMAL_FORMAT').length - 1, 1, decimal);
+    assert.match(decimal, /DeprecationWarning: amountFormat: 'decimal' is deprecated since qwed-ucp 0\.8\.0/);
+    const minor = run(`
+        const m = require('./qwed-ucp-middleware');
+        m.verifyCheckoutLocally({}, {});
+        m.verifyCheckoutLocally({}, { amountFormat: 'minor' });
+        m.createQWEDUCPMiddleware({});`);
+    assert.doesNotMatch(minor, /QWED_UCP_DECIMAL_FORMAT/, minor);
+    // A second copy of the package (loaded afresh) shares the one warning.
+    const twoCopies = run(`
+        const path = require.resolve('./qwed-ucp-middleware');
+        require(path).verifyCheckoutLocally({}, { amountFormat: 'decimal' });
+        for (const key of Object.keys(require.cache)) delete require.cache[key];
+        const again = require(path);
+        again.verifyCheckoutLocally({}, { amountFormat: 'decimal' });`);
+    assert.equal(twoCopies.split('QWED_UCP_DECIMAL_FORMAT').length - 1, 1, twoCopies);
+    // A call that throws on another option warns not at all, so it uses up no
+    // warning: a run of only such calls prints none. Anything but the expected
+    // refusal is thrown again, so an unrelated crash cannot pass.
+    const refusals = `
+        const m = require('./qwed-ucp-middleware');
+        const refused = (call, expected) => {
+            try { call(); } catch (e) { if (!expected.test(e.message)) throw e; return; }
+            throw new Error('not refused');
+        };
+        refused(() => m.verifyCheckoutLocally({}, { amountFormat: 'decimal', specVersion: 'invalid' }), /specVersion/);
+        refused(() => m.verifyCheckoutLocally({}, { amountFormat: 'decimal', roundingMode: 'invalid' }), /roundingMode/);
+        refused(() => m.createQWEDUCPMiddleware({ amountFormat: 'decimal', blockOnFailure: 'yes' }), /blockOnFailure/);
+        refused(() => m.createQWEDUCPMiddleware({ amountFormat: 'decimal', blockOnFailure: false }), /acknowledgeFailOpen/);
+        refused(() => m.createQWEDUCPMiddleware({ amountFormat: 'decimal', verifyPaths: '/checkout' }), /verifyPaths/);`;
+    assert.doesNotMatch(run(refusals), /QWED_UCP_DECIMAL_FORMAT/);
+    // After them, the first valid decimal call still warns, once.
+    const thenValid = run(`${refusals}
+        m.createQWEDUCPMiddleware({ amountFormat: 'decimal' });
+        m.verifyCheckoutLocally({}, { amountFormat: 'decimal' });`);
+    assert.equal(thenValid.split('QWED_UCP_DECIMAL_FORMAT').length - 1, 1, thenValid);
+});

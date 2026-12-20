@@ -48,7 +48,9 @@ function createQWEDUCPMiddleware(options = {}) {
     } = options;
     const verifyPaths = listOption(options.verifyPaths, 'verifyPaths', DEFAULT_VERIFY_PATHS);
     const verifyMethods = listOption(options.verifyMethods, 'verifyMethods', DEFAULT_VERIFY_METHODS);
-    const context = makeContext(options);
+    // Read (and checked) here; its deprecation warning waits for every other
+    // option below, so a configuration that throws uses none of it up.
+    const context = readContext(options);
 
     if (typeof blockOnFailure !== 'boolean') {
         throw new TypeError('blockOnFailure must be a boolean');
@@ -66,6 +68,7 @@ function createQWEDUCPMiddleware(options = {}) {
 
     const pathForms = new Set(verifyPaths.flatMap(forms));
     const methods = new Set(verifyMethods.map(m => m.toUpperCase()));
+    warnIfDecimal(context);
 
     return async function qwedUCPMiddleware(req, res, next) {
         if (!shouldVerifyRequest(req, methods, pathForms)) {
@@ -320,6 +323,13 @@ function addGuardResult(result, name, guardResult) {
 // src/qwed_ucp/context.py. It comes from the integrator's options, never from
 // the checkout; an option with a value not listed here throws.
 const AMOUNT_FORMATS = ['minor', 'decimal'];
+// The decimal format is deprecated since 0.8.0 and is to be removed in 1.0.0,
+// as in the Python ReadingContext. Warned once per process, however many
+// copies of this package are loaded (the flag is a registered symbol on
+// globalThis, shared by every copy); the verdicts do not change.
+const DECIMAL_DEPRECATION = "amountFormat: 'decimal' is deprecated since qwed-ucp 0.8.0 and is to be "
+    + "removed in 1.0.0: send amounts in minor units, as UCP defines them (amountFormat: 'minor', the default)";
+const DECIMAL_WARNED = Symbol.for('qwed-ucp.decimal-format-deprecation-warned');
 const SPEC_VERSIONS = ['2026-04-08', '2026-08-25'];
 const DEFAULT_SPEC_VERSION = '2026-08-25';
 const ROUNDING_MODES = ['half_up', 'half_even', 'down', 'up'];
@@ -333,8 +343,20 @@ function choice(name, value, allowed, fallback) {
     return value;
 }
 
-/** A frozen context from { amountFormat, specVersion, roundingMode } (or a context). */
+/**
+ * A frozen context from { amountFormat, specVersion, roundingMode } (or a
+ * context), with the decimal format's deprecation warning. For the guards and
+ * verifyCheckoutLocally, which check nothing else before they use it.
+ */
 function makeContext(options) {
+    if (options?.[CONTEXT]) return options;
+    const context = readContext(options);
+    warnIfDecimal(context);
+    return context;
+}
+
+/** The context alone, checked but without the warning (see createQWEDUCPMiddleware). */
+function readContext(options) {
     if (options === undefined || options === null) options = {};
     if (options[CONTEXT]) return options;
     if (typeof options !== 'object') throw new TypeError('options must be an object');
@@ -346,6 +368,18 @@ function makeContext(options) {
         roundingMode: choice('roundingMode', options.roundingMode, ROUNDING_MODES, 'half_up'),
         minor: amountFormat === 'minor',
     });
+}
+
+/**
+ * The decimal format's deprecation warning, once per process. Called only
+ * with a context every option of the caller has passed, as in Python: a call
+ * that throws must not use up the one warning.
+ */
+function warnIfDecimal(context) {
+    if (context.amountFormat === 'decimal' && !globalThis[DECIMAL_WARNED]) {
+        globalThis[DECIMAL_WARNED] = true;
+        process.emitWarning(DECIMAL_DEPRECATION, { type: 'DeprecationWarning', code: 'QWED_UCP_DECIMAL_FORMAT' });
+    }
 }
 
 /** The context as results record it, as the Python ReadingContext.as_dict(). */

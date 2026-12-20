@@ -77,7 +77,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -114,7 +114,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:444546bc8e376a6afb0dce32409c17d2e8aa47470020fcd305e1a0d785b18c3d"
+       "proof_ref": "sha256:0fdf38ba8089cbf330bd941df88f09770b22f4c8434c51e194613bccb23625a2"
       },
       "decision": {
        "admission": "ADMIT"
@@ -200,7 +200,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -237,7 +237,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:c7cd32655231747e74400ff70206445aa642517478ac2834c860c4be4450b4c1"
+       "proof_ref": "sha256:d59bbfb16b61817333223f0afd8f0ddf82c0b5c1c3b81f295729be17d636e139"
       },
       "decision": {
        "admission": "DENY"
@@ -323,7 +323,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -360,7 +360,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:80bb9b62adee000b6301222c50bb44412e6ef59d0e58d24a3fa4dde8c2cbd735"
+       "proof_ref": "sha256:69ee1559703d774d95820cb887770e4769aaa0cba377aca0c8b3c2519a33fcca"
       },
       "decision": {
        "admission": "DENY"
@@ -445,7 +445,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -568,7 +568,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -605,7 +605,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:a639361c3dd313959f637be909db3e7fc9b418fbfab2bb378d9d665287f3854b"
+       "proof_ref": "sha256:2efd691dca2d4797537c0e57560f6d016808cddc2f84b736fef3904d04fd2042"
       },
       "decision": {
        "admission": "DENY"
@@ -693,7 +693,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -730,7 +730,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:ba752cb47a7272926fd6434c59023309eddfdc06c3678b122582ee0095f04cf8"
+       "proof_ref": "sha256:7a5c466227b7a412a1fc4a9d0535df3fded91ca991576b645adaec5ef9318087"
       },
       "decision": {
        "admission": "ADMIT"
@@ -818,7 +818,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -855,7 +855,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:6d542078292f26db64ec5c19ad4606876655d2079fa373cd90738223438dc031"
+       "proof_ref": "sha256:805d21f45c2a998c0fbd6dad08c3ca451854e24cecc3d487df03080814966cd8"
       },
       "decision": {
        "admission": "ADMIT"
@@ -945,7 +945,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -982,7 +982,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:ec957be4247827da5ed80a01ea35ce0cf231e75286e3063494c2910d1f377bca"
+       "proof_ref": "sha256:eec136b590b0be0a13f98824798af364226179e1a7bf70e46e00ac201b060521"
       },
       "decision": {
        "admission": "ADMIT"
@@ -1068,7 +1068,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -1105,7 +1105,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:a2709136173bf640e5a35bfe01894caee57fd9dd88b175cf7e98a8570f4aadf2"
+       "proof_ref": "sha256:069243c0c0eb0acb481be1d39ffe88d88d68730607653df285046ba10160caa5"
       },
       "decision": {
        "admission": "DENY"
@@ -1186,7 +1186,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -1223,7 +1223,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:502e0fd44ab36747bd4cbf38db4196868def890690c9180458360812292fbb29"
+       "proof_ref": "sha256:2ed1175694c352a40cc3195b6c5df4f819895d769533f629c05f7c12fd5d2452"
       },
       "decision": {
        "admission": "ADMIT"
@@ -1304,7 +1304,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -1341,7 +1341,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:ddbe60c1e01a0b072c84cd14fc871fb7715c5e84970e8e1d1c314bb8157e37c1"
+       "proof_ref": "sha256:3b032b9d02c63423d6d314e7d7a39e012b6d1d3c5c2294336c4f54955b95c46e"
       },
       "decision": {
        "admission": "DENY"
@@ -1427,7 +1427,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -1464,7 +1464,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:309430d954bcd22f54d100ed9509c65c9756a8c392b40ac2752c43366249e829"
+       "proof_ref": "sha256:082f5fc3b5eed431f545d209bc937dbf3645306f2713fcc72648a6a0184559ae"
       },
       "decision": {
        "admission": "DENY"
@@ -1550,7 +1550,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -1587,7 +1587,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:67d1c1d74d160a5dfe83d8637127102a026c070d738891be6d52978c0055f1b7"
+       "proof_ref": "sha256:2c7204a3ae7303e19741a73ad72401c842514de243a6a1eaa5a2d62ae57133fc"
       },
       "decision": {
        "admission": "DENY"
@@ -1673,7 +1673,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -1710,7 +1710,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:d4d21a5200379089cd5215892ade7f335f08533b7d99fc263840c0284ab581fd"
+       "proof_ref": "sha256:9d52ab728dff81e98815605b0328b8feaceafe609e88752cb660bbf0ea81369d"
       },
       "decision": {
        "admission": "DENY"
@@ -1785,7 +1785,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -1822,7 +1822,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:c5380c69fc37760cf51d64f13e7368c5a9d2324d20be757ab273aec2013e9e29"
+       "proof_ref": "sha256:18b896acb62599cf4b3043e55220480209917ed2ef2aa14c43d797059e064071"
       },
       "decision": {
        "admission": "DENY"
@@ -1908,7 +1908,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -1945,7 +1945,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:f46ac1535f4d236726321392da8db0a12ffc27bd7f2abb6ebe417d0b3886607a"
+       "proof_ref": "sha256:7e949f27513b27592fb335ec5a22126db1beb63bb9eee264beb843a8384f5659"
       },
       "decision": {
        "admission": "DENY"
@@ -2031,7 +2031,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -2068,7 +2068,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:f1b7fcdcd7874092dcffa30823e7c91d747fffdb27678ed12f6e5519575988fb"
+       "proof_ref": "sha256:58bedc859de32633583184d8a56cef0f14edb3a000791b804026feaf560b5bbf"
       },
       "decision": {
        "admission": "DENY"
@@ -2155,7 +2155,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -2192,7 +2192,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:dc240fd1964ae03a0ad2aa59244ea3a7f4dbf2b1f37f64163b046efe6f93e214"
+       "proof_ref": "sha256:65865acf44ba6905552ff51d78eb2bc272acb6fe6d7ec888da28960add6002fd"
       },
       "decision": {
        "admission": "DENY"
@@ -2278,7 +2278,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -2315,7 +2315,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:444546bc8e376a6afb0dce32409c17d2e8aa47470020fcd305e1a0d785b18c3d"
+       "proof_ref": "sha256:0fdf38ba8089cbf330bd941df88f09770b22f4c8434c51e194613bccb23625a2"
       },
       "decision": {
        "admission": "ADMIT"
@@ -2396,7 +2396,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -2433,7 +2433,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:a56d2f0ef4472ec0d7327047d0a031408383e6aff37a723de121bcf614517d97"
+       "proof_ref": "sha256:c5778ca53aa5ffc09c762d77a818fe5b43e7980ff0c65fa17dfa99aa5e5a0508"
       },
       "decision": {
        "admission": "DENY"
@@ -2513,7 +2513,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -2550,7 +2550,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:01b7d91ed82adbbff05ee0f7a31dd8f1d46791e76cc472c67d7ccd62045277df"
+       "proof_ref": "sha256:ae122d45f2c43811a81f94511b414d4213604b84eb4d19d8fe6af96c622487b5"
       },
       "decision": {
        "admission": "DENY"
@@ -2631,7 +2631,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -2668,7 +2668,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:9cd8bf0db16aba9ed5ce4272326b0c96a4dbf62e54837c0e0d29cfd7cc94b0d2"
+       "proof_ref": "sha256:0d627f548cf00aa6aed7c42a76d09ee592b3d17267f29726e5d280887e860e76"
       },
       "decision": {
        "admission": "DENY"
@@ -2750,7 +2750,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -2787,7 +2787,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:8e0064f4f2467de7e6514dcdded91dcf7ddc605ddd9966e5b463e51ee7d2e44c"
+       "proof_ref": "sha256:8c48ef8bbbbe65f620aecdfa1ba5f0207b23d71577dbc7f1561ed81d6bcc5a24"
       },
       "decision": {
        "admission": "DENY"
@@ -2869,7 +2869,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -2906,7 +2906,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:c9462abc11613f1fdd06ddd503a04a5374e6cc45a98bb6a1b2d10ac7a3217424"
+       "proof_ref": "sha256:ea180a2ef4e93a51366aec7aaa263886562812ff19ec41849b1d419d5592b71a"
       },
       "decision": {
        "admission": "ADMIT"
@@ -2992,7 +2992,7 @@
       },
       "proof": {
        "verifier": "qwed-ucp",
-       "verifier_version": "0.7.1",
+       "verifier_version": "0.8.0",
        "configuration": {
         "guards": [
          "Money Guard",
@@ -3029,7 +3029,7 @@
          }
         ]
        },
-       "proof_ref": "sha256:cac2950f199dcfcb6185d8e9b79f40ae70070b96a659cd8923d6022b16d78325"
+       "proof_ref": "sha256:2c2655deb5be921d84afb5c293cf36374ec3c011db3006782edc1f8a3c410cec"
       },
       "decision": {
        "admission": "DENY"

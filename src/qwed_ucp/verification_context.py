@@ -43,7 +43,7 @@ text and no value of the checkout is copied in.
 from typing import Any
 
 from qwed_ucp.canonical import sha256_ref
-from qwed_ucp.context import ReadingContext
+from qwed_ucp.context import ReadingContext, rebuild_context
 from qwed_ucp.types import TrustStatus, aggregate_status
 
 SPEC_VERSION = "1.0"
@@ -96,7 +96,7 @@ def _reading_context(recorded: Any) -> ReadingContext | None:
     if type(recorded) is not dict:
         return None
     try:
-        context = ReadingContext(
+        context = rebuild_context(
             amount_format=recorded.get("amount_format"),
             # In the decimal format the record has no spec version.
             **({"spec_version": recorded.get("spec_version")}

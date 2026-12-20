@@ -12,7 +12,8 @@ inputs:
   amount-format:
     description: >-
       How amounts are read: minor (integer minor units, as UCP defines them;
-      10000 is 100.00 USD) or decimal (the format of qwed-ucp before 0.7.0)
+      10000 is 100.00 USD) or decimal (the format of qwed-ucp before 0.7.0;
+      deprecated since 0.8.0, to be removed in 1.0.0)
     required: false
     default: 'minor'
   spec-version:
