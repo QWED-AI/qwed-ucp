@@ -36,18 +36,24 @@ no request.
 
 import argparse
 import json
+import os
 import re
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from evals.outcomes import CHECKS, FAILING_OUTCOMES, OUTCOMES
+from evals.outcomes import IMPLEMENTATIONS as _IMPLEMENTATIONS
+from evals.outcomes import outcome as case_outcome
+
 REPORT_ASSET = "eval-results.json"
 
 # The tags the release workflows accept: vX.Y.Z with an optional pre-release
-# part, as publish-sdks.yml checks before it tags the Go SDK. ASCII digits
-# only: \d also matches the digits of other scripts.
-TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?")
+# part. ASCII digits only: without re.ASCII, \d also matches the digits of
+# other scripts.
+TAG = re.compile(r"v\d+\.\d+\.\d+(?:-[\dA-Za-z.-]+)?", re.ASCII)
 # A full commit id as the GitHub API and GITHUB_SHA give it.
 COMMIT = re.compile(r"[0-9a-f]{40}")
 
@@ -58,11 +64,9 @@ MAX_RELEASES_BYTES = 50_000_000
 
 # The outcomes evals/run.py gives a case, and those a release report must not
 # hold. A case with any other outcome, or none, has not been shown to pass.
-OUTCOMES = ("proved", "not_proved", "caught", "false_accept", "disagreement", "error")
-FAILING_OUTCOMES = ("false_accept", "disagreement", "error")
 # The report's format, and the implementations a release report must have run.
 SCHEMA = "qwed-ucp-eval/1"
-IMPLEMENTATIONS = ["python", "express"]
+IMPLEMENTATIONS = list(_IMPLEMENTATIONS)
 
 
 class CheckError(Exception):
@@ -89,8 +93,22 @@ def _refuse_constant(name: str) -> Any:
     raise CheckError(f"the JSON holds {name}, which is not a JSON number")
 
 
+def _readable(path: Path) -> Path:
+    """``path`` resolved, if it is inside a folder the workflows write their
+    files to: the working directory, RUNNER_TEMP, or the system's temporary
+    folder. A path given on the command line reads nothing else."""
+    resolved = path.resolve()
+    bases = [Path.cwd(), Path(tempfile.gettempdir())]
+    if os.environ.get("RUNNER_TEMP"):
+        bases.append(Path(os.environ["RUNNER_TEMP"]))
+    if not any(resolved.is_relative_to(base.resolve()) for base in bases):
+        raise CheckError(f"{path} is outside the working directory and the temporary folders")
+    return resolved
+
+
 def load_json(path: Path, limit: int) -> Any:
     """The JSON in ``path``, refused if it is over ``limit`` bytes or not strict JSON."""
+    path = _readable(path)
     try:
         size = path.stat().st_size
         if size > limit:
@@ -164,24 +182,45 @@ def _ids(cases: list[dict[str, Any]]) -> str:
 
 
 def _case_problems(cases: Any, totals: dict[str, Any]) -> list[str]:
-    """What is wrong with the report's list of cases, checked against its totals."""
+    """What is wrong with the report's list of cases, checked against its totals.
+
+    A case's outcome is never taken from the report: it is derived again from
+    the case's known answer and results (evals/outcomes.py, the rule
+    evals/run.py follows), with both implementations required for a checkout
+    case. A label that differs from it, and every failing outcome, stops the
+    report.
+    """
     if not isinstance(cases, list) or not all(isinstance(case, dict) for case in cases):
         return ["the report has no list of cases"]
     problems = []
     if len(cases) != totals.get("cases"):
         problems.append(f"the report lists {len(cases)} cases but its totals say {totals.get('cases')!r}")
-    unknown = [case for case in cases if not isinstance(case.get("id"), str) or case.get("outcome") not in OUTCOMES]
+    unknown = [case for case in cases
+               if not isinstance(case.get("id"), str) or not case["id"] or case.get("outcome") not in OUTCOMES]
     if unknown:
         problems.append(f"cases with no id, or an outcome the runner does not give: {_ids(unknown)}")
+    # The runner refuses two cases with one id; a report that repeats a case
+    # could make its count up with one case that passes.
+    ids = [case.get("id") for case in cases]
+    repeated = sorted({i for i in ids if isinstance(i, str) and ids.count(i) > 1})
+    if repeated:
+        problems.append(f"cases named twice: {', '.join(repeated[:20])}")
+    derived = [case_outcome(case.get("check"), case.get("holds"), case.get("results")) for case in cases]
+    mislabelled = [case for case, got in zip(cases, derived, strict=True) if case.get("outcome") != got]
+    if mislabelled:
+        problems.append(f"cases whose outcome is not the one their answer and results give: {_ids(mislabelled)}")
     for outcome in OUTCOMES:
-        listed = sum(case.get("outcome") == outcome for case in cases)
+        listed = derived.count(outcome)
         counted = totals.get(outcome)
         if not _is_count(counted) or counted != listed:
             problems.append(f"the totals count {counted!r} for {outcome}, but {listed} cases have that outcome")
     for outcome in FAILING_OUTCOMES:
-        failing = [case for case in cases if case.get("outcome") == outcome]
+        failing = [case for case, got in zip(cases, derived, strict=True) if got == outcome]
         if failing:
             problems.append(f"cases with the outcome {outcome}: {_ids(failing)}")
+    if not any(case.get("check") == "checkout" and set(CHECKS["checkout"]) == set(case.get("results") or {})
+               for case in cases if isinstance(case.get("results"), dict)):
+        problems.append("no checkout case ran on both implementations")
     return problems
 
 

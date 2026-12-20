@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98"
-GATE = "./.github/workflows/eval-gate.yml"
+GATE = "QWED-AI/qwed-ucp/.github/workflows/eval-gate.yml@main"
 
 
 def _release(tag="v14.0.0", *, draft=True, target=SHA, assets=()):
@@ -38,13 +38,29 @@ def _release(tag="v14.0.0", *, draft=True, target=SHA, assets=()):
 TOTALS = {"cases": 2, "proved": 1, "not_proved": 0, "caught": 1, "false_accept": 0, "disagreement": 0, "error": 0}
 
 
+def _result(accepted, status=None, error=None):
+    return {"status": status or ("VERIFIED" if accepted else "FAILED"), "accepted": accepted, "error": error}
+
+
+def _case(case_id, holds, accepted, outcome=None, *, check="checkout", results=None):
+    """A case as evals/run.py writes it, with the outcome its results give
+    unless ``outcome`` says otherwise."""
+    if results is None:
+        results = {i: _result(accepted) for i in ("python", "express")} if check == "checkout" else {
+            "python": _result(accepted)}
+    from evals.outcomes import outcome as derive
+
+    return {"id": case_id, "check": check, "holds": holds, "results": results,
+            "outcome": outcome or derive(check, holds, results)}
+
+
 def _report(**changes):
     report = {
         "schema": "qwed-ucp-eval/1",
         "implementations": ["python", "express"],
         "commit": SHA,
         "totals": dict(TOTALS),
-        "cases": [{"id": "g77m-minor-tax-800", "outcome": "caught"}, {"id": "4342-control", "outcome": "proved"}],
+        "cases": [_case("g77m-minor-tax-800", False, False), _case("4342-control", True, True)],
     }
     report.update(changes)
     return report
@@ -52,6 +68,15 @@ def _report(**changes):
 
 def _totals(**changes):
     return _report(totals={**TOTALS, **changes})
+
+
+def _cases(*cases):
+    """A report of these cases, with totals that count their real outcomes."""
+    from evals.outcomes import OUTCOMES
+    from evals.outcomes import outcome as derive
+
+    derived = [derive(c.get("check"), c.get("holds"), c.get("results")) for c in cases]
+    return _report(cases=list(cases), totals={"cases": len(cases), **{o: derived.count(o) for o in OUTCOMES}})
 
 
 # --- the draft a report is made for -----------------------------------------
@@ -173,18 +198,16 @@ def test_a_report_for_the_release_commit_with_no_failures_passes():
         (_totals(cases=3), "lists 2 cases but its totals say 3"),
         (_report(cases=None), "no list of cases"),
         (_report(cases=["g77m-minor-tax-800"]), "no list of cases"),
-        (
-            _report(cases=[{"id": "g77m-minor-tax-800", "outcome": "false_accept"}, {"id": "m", "outcome": "proved"}]),
-            "cases with the outcome false_accept: g77m-minor-tax-800",
-        ),
-        (
-            _report(cases=[{"id": "mccg-no-total", "outcome": "error"}, {"id": "m", "outcome": "proved"}]),
-            "cases with the outcome error: mccg-no-total",
-        ),
-        (
-            _report(cases=[{"id": "80-currency-newline", "outcome": "disagreement"}, {"id": "m", "outcome": "proved"}]),
-            "cases with the outcome disagreement: 80-currency-newline",
-        ),
+        (_cases(_case("g77m-minor-tax-800", False, True), _case("m", True, True)),
+         "cases with the outcome false_accept: g77m-minor-tax-800"),
+        (_cases(_case("mccg-no-total", False, False, results={"python": _result(False, "ENGINE_ERROR"),
+                                                              "express": _result(False)}),
+                _case("m", True, True)),
+         "cases with the outcome error: mccg-no-total"),
+        (_cases(_case("80-currency-newline", False, None, results={"python": _result(True),
+                                                                   "express": _result(False)}),
+                _case("m", True, True)),
+         "cases with the outcome disagreement: 80-currency-newline"),
         ([], "the report is not a JSON object"),
         ("passed", "the report is not a JSON object"),
     ],
@@ -203,13 +226,15 @@ def test_check_report_lists_every_problem():
 @pytest.mark.parametrize(
     ("cases", "reason"),
     [
-        ([{"id": "g77m-minor-tax-800"}, {"id": "4342-control", "outcome": "proved"}], "an outcome the runner does not give: g77m-minor-tax-800"),
-        ([{"id": "g77m-minor-tax-800", "outcome": "passed"}, {"id": "m", "outcome": "proved"}], "does not give: g77m-minor-tax-800"),
-        ([{"id": "g77m-minor-tax-800", "outcome": "CAUGHT"}, {"id": "m", "outcome": "proved"}], "does not give: g77m-minor-tax-800"),
-        ([{"id": "g77m-minor-tax-800", "outcome": None}, {"id": "m", "outcome": "proved"}], "does not give: g77m-minor-tax-800"),
-        ([{"outcome": "caught"}, {"id": "m", "outcome": "proved"}], "cases with no id"),
-        ([{"id": 7, "outcome": "caught"}, {"id": "m", "outcome": "proved"}], "cases with no id"),
-        ([{"id": "a", "outcome": "proved"}, {"id": "b", "outcome": "proved"}], "count 1 for proved, but 2 cases"),
+        ([{**_case("g77m-minor-tax-800", False, False), "outcome": None}, _case("m", True, True)],
+         "an outcome the runner does not give: g77m-minor-tax-800"),
+        ([_case("g77m-minor-tax-800", False, False, "passed"), _case("m", True, True)], "does not give: g77m-minor-tax-800"),
+        ([_case("g77m-minor-tax-800", False, False, "CAUGHT"), _case("m", True, True)], "does not give: g77m-minor-tax-800"),
+        ([{k: v for k, v in _case("x", False, False).items() if k != "id"}, _case("m", True, True)], "cases with no id"),
+        ([{**_case("x", False, False), "id": 7}, _case("m", True, True)], "cases with no id"),
+        ([_case("", False, False), _case("m", True, True)], "cases with no id"),
+        ([_case("m", True, True), _case("m", True, True)], "cases named twice: m"),
+        ([_case("a", True, True), _case("b", True, True)], "count 1 for proved, but 2 cases"),
     ],
 )
 def test_every_case_needs_an_id_and_an_outcome_the_totals_count(cases, reason):
@@ -219,18 +244,79 @@ def test_every_case_needs_an_id_and_an_outcome_the_totals_count(cases, reason):
     assert any(reason in problem for problem in problems), problems
 
 
+@pytest.mark.parametrize(("case", "real"), [
+    # A false accept labelled as caught, with totals that agree with the label.
+    (_case("g77m-minor-tax-800", False, True, "caught"), "false_accept"),
+    # An engine error labelled as caught.
+    (_case("x", False, False, "caught", results={"python": _result(False, "ENGINE_ERROR"),
+                                                 "express": _result(False)}), "error"),
+    # A split verdict labelled as proved.
+    (_case("x", True, None, "proved", results={"python": _result(True), "express": _result(False)}), "disagreement"),
+    # Express never ran, labelled as caught.
+    (_case("x", False, False, "caught", results={"python": _result(False)}), "error"),
+    # accepted written as text or a number, labelled as caught.
+    (_case("x", False, False, "caught", results={"python": {"status": "VERIFIED", "accepted": "true", "error": None},
+                                                 "express": _result(False)}), "error"),
+    (_case("x", False, False, "caught", results={"python": {"status": "VERIFIED", "accepted": 1, "error": None},
+                                                 "express": _result(False)}), "error"),
+    # holds written as text, labelled as proved.
+    ({**_case("x", True, True), "holds": "true"}, "error"),
+])
+def test_an_outcome_is_derived_again_never_taken_from_the_label(case, real):
+    # Totals that agree with the labels, as a report written to pass would have.
+    totals = {**dict.fromkeys(TOTALS, 0), "cases": 2, "proved": 1}
+    totals[case["outcome"]] += 1
+    problems = check_report(_report(cases=[case, _case("m", True, True)], totals=totals), SHA)
+    assert any("not the one their answer and results give" in p for p in problems), problems
+    assert any(f"cases with the outcome {real}" in p for p in problems), problems
+
+
+_ACCEPTED = st.one_of(st.booleans(), st.none(), st.integers(0, 1), st.sampled_from(["true", "false"]))
+_STATUS = st.sampled_from(["VERIFIED", "FAILED", "UNVERIFIABLE", "ENGINE_ERROR", "ERROR", "verified"])
+
+
+@given(
+    holds=st.one_of(st.booleans(), st.sampled_from(["true", 1, None])),
+    python=st.fixed_dictionaries({"status": _STATUS, "accepted": _ACCEPTED,
+                                  "error": st.one_of(st.none(), st.just("boom"))}),
+    express=st.one_of(st.none(), st.fixed_dictionaries({"status": _STATUS, "accepted": _ACCEPTED,
+                                                        "error": st.none()})),
+    label=st.sampled_from(["proved", "not_proved", "caught", "false_accept", "disagreement", "error"]),
+)
+def test_a_report_passes_only_when_every_label_is_the_derived_outcome_and_none_fails(holds, python, express, label):
+    from evals.outcomes import FAILING_OUTCOMES
+    from evals.outcomes import outcome as derive
+
+    results = {"python": python} if express is None else {"python": python, "express": express}
+    case = {"id": "x", "check": "checkout", "holds": holds, "results": results, "outcome": label}
+    cases = [case, _case("m", True, True)]
+    # Totals that agree with the labels, as a report written to pass would have.
+    totals = {**dict.fromkeys(TOTALS, 0), "cases": 2, "proved": 1}
+    totals[label] += 1
+    passes = check_report(_report(cases=cases, totals=totals), SHA) == []
+    real = derive("checkout", holds, results)
+    assert passes is (label == real and real not in FAILING_OUTCOMES)
+
+
+def test_a_report_must_have_run_express_on_a_checkout_case():
+    attestation_only = _cases(_case("a", False, False, check="attestation"), _case("b", True, True, check="attestation"))
+    assert any("no checkout case ran on both implementations" in p for p in check_report(attestation_only, SHA))
+
+
 def test_a_long_list_of_failing_cases_is_cut_short():
-    cases = [{"id": f"case-{i:03}", "outcome": "false_accept"} for i in range(25)]
+    cases = [_case(f"case-{i:03}", False, True) for i in range(25)]
     totals = {**TOTALS, "cases": 25, "proved": 0, "caught": 0, "false_accept": 25}
     problems = check_report(_report(cases=cases, totals=totals), SHA)
     assert any(problem.endswith("case-019 and 5 more") for problem in problems), problems
 
 
 def test_the_outcomes_are_those_the_runner_gives():
-    assert set(release_check.OUTCOMES) == set(run.ALL_OUTCOMES)
-    assert set(release_check.FAILING_OUTCOMES) == set(run.FAILING_OUTCOMES)
+    from evals import outcomes
+
+    assert release_check.OUTCOMES == outcomes.OUTCOMES
+    assert release_check.FAILING_OUTCOMES == outcomes.FAILING_OUTCOMES
     assert release_check.SCHEMA == run.SCHEMA
-    assert release_check.IMPLEMENTATIONS == list(run.IMPLEMENTATIONS)
+    assert release_check.IMPLEMENTATIONS == list(outcomes.IMPLEMENTATIONS)
 
 
 @pytest.mark.parametrize("commit", ["", SHA.upper(), SHA[:39], SHA + "0", f"{SHA}\n"])
@@ -291,6 +377,27 @@ def test_load_json_refuses_a_file_over_its_limit(tmp_path):
         load_json(path, len(data) - 1)
 
 
+def test_load_json_reads_nothing_outside_the_working_and_temporary_folders(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("RUNNER_TEMP", raising=False)
+    outside = Path(Path.cwd().anchor) / "eval-results.json"
+    if outside.resolve().is_relative_to(Path(release_check.tempfile.gettempdir()).resolve()):
+        pytest.skip("the temporary folder is the filesystem root here")
+    with pytest.raises(CheckError, match="outside the working directory"):
+        load_json(outside, 1_000)
+    with pytest.raises(CheckError, match="outside the working directory"):
+        load_json(tmp_path / ".." / ".." / ".." / ".." / ".." / ".." / "eval-results.json", 1_000)
+
+
+def test_load_json_reads_from_runner_temp(tmp_path, monkeypatch):
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir()
+    monkeypatch.setenv("RUNNER_TEMP", str(runner_temp))
+    path = runner_temp / "eval-results.json"
+    path.write_text(json.dumps(_report()), encoding="utf-8")
+    assert load_json(path, 10_000) == _report()
+
+
 def test_load_json_says_when_the_file_is_missing(tmp_path):
     with pytest.raises(CheckError, match="cannot read"):
         load_json(tmp_path / "missing.json", 1_000)
@@ -335,45 +442,12 @@ def test_the_report_command_fails_without_a_report(tmp_path, capsys):
 # --- the commit a report names -----------------------------------------------
 
 
-def _checkout(tmp_path, monkeypatch, files):
-    for name, text in files.items():
-        path = tmp_path / ".git" / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    monkeypatch.setattr(run, "_checkout_under_check", lambda: tmp_path)
-
-
-@pytest.mark.parametrize(
-    "files",
-    [
-        {"HEAD": SHA + "\n"},
-        {"HEAD": "ref: refs/heads/main\n", "refs/heads/main": SHA + "\n"},
-        {"HEAD": "ref: refs/heads/main\n", "packed-refs": f"# pack-refs\n{OTHER_SHA} refs/heads/other\n{SHA} refs/heads/main\n"},
-    ],
-)
-def test_the_report_names_the_checked_commit_before_github_sha(tmp_path, monkeypatch, files):
-    # eval.yml runs main's evaluator on a release commit's verifiers, while
-    # GITHUB_SHA names main's commit.
-    _checkout(tmp_path, monkeypatch, files)
-    monkeypatch.setenv("GITHUB_SHA", OTHER_SHA)
-    assert run._commit() == SHA
-
-
-def test_the_checkout_under_check_is_where_qwed_ucp_is_imported_from():
-    # Here the tests import qwed_ucp from this checkout's src/, and the
-    # Express middleware checked is the one beside it.
-    assert run._checkout_under_check() == ROOT
-    assert run.default_express() == ROOT / "middleware" / "express"
-
-
-@pytest.mark.parametrize("checkout", ["no git directory", None])
-def test_the_report_falls_back_to_github_sha_without_a_checkout(tmp_path, monkeypatch, checkout):
-    # A wheel has no checkout; GITHUB_SHA, if set, names the commit.
-    monkeypatch.setattr(run, "_checkout_under_check", lambda: tmp_path if checkout else None)
-    monkeypatch.setenv("GITHUB_SHA", OTHER_SHA)
-    assert run._commit() == OTHER_SHA
-    monkeypatch.delenv("GITHUB_SHA")
-    assert run._commit() is None
+def test_the_report_names_only_the_commit_it_is_given():
+    # eval.yml passes the commit it evaluated; nothing is read from the
+    # checkout under check, which could name any commit it likes.
+    result = run.build([], {"results": {}}, {"results": {}})
+    assert run.report(result, SHA)["commit"] == SHA
+    assert run.report(result, None)["commit"] is None
 
 
 # --- the workflows -----------------------------------------------------------
@@ -426,16 +500,17 @@ def test_each_eval_job_has_only_the_permissions_it_needs():
     spec = _workflow("eval.yml")
     assert spec["permissions"] == {"contents": "read"}
     jobs = spec["jobs"]
-    assert set(jobs) == {"draft", "eval", "attest"}
+    assert set(jobs) == {"draft", "eval", "report", "attest"}
     assert jobs["draft"]["permissions"] == {"contents": "write"}
     assert jobs["eval"]["permissions"] == {"contents": "read"}
+    assert jobs["report"]["permissions"] == {"contents": "read"}
     assert jobs["attest"]["permissions"] == {"contents": "write", "id-token": "write", "attestations": "write"}
     # GitHub-hosted: the gate refuses a report attested on a self-hosted runner.
     assert {job["runs-on"] for job in jobs.values()} == {"ubuntu-latest"}
 
 
-@pytest.mark.parametrize(("name", "job"), [("eval.yml", "draft"), ("eval.yml", "eval"), ("eval.yml", "attest"),
-                                           ("eval-gate.yml", "eval-report")])
+@pytest.mark.parametrize(("name", "job"), [("eval.yml", "draft"), ("eval.yml", "eval"), ("eval.yml", "report"),
+                                           ("eval.yml", "attest"), ("eval-gate.yml", "eval-report")])
 def test_every_checkout_token_is_removed_before_anything_runs(name, job):
     # persist-credentials: false fails on the ucp-samples gitlink, so each
     # job removes the token in the step after its checkouts, and fails if
@@ -450,19 +525,25 @@ def test_every_checkout_token_is_removed_before_anything_runs(name, job):
     assert "set -euo pipefail" in remove["run"]
 
 
-@pytest.mark.parametrize("job", ["draft", "attest"])
-def test_the_jobs_that_can_write_or_sign_run_none_of_the_release_code(job):
+# What would run, install or reach the code under check.
+RELEASE_CODE = ("release/", "python_runner", "express_runner", "pip install", "uv sync", "npm", "node ",
+                "PYTHONPATH")
+
+
+@pytest.mark.parametrize("job", ["draft", "report", "attest"])
+def test_the_jobs_that_judge_write_or_sign_run_none_of_the_release_code(job):
     # They check out only the commit the run started on (main, for a
-    # release), install nothing and run no eval.
+    # release), install nothing and run no runner: the release's code runs
+    # only in `eval`, which can do no more than upload its raw results.
     spec = _workflow("eval.yml")
     for checkout in _checkouts(spec, job):
         assert "ref" not in checkout.get("with", {})
         assert "path" not in checkout.get("with", {})
     for step in _steps(spec, job):
+        assert not step.get("uses", "").startswith(("actions/setup-node@", "actions/setup-python@")), step.get("name")
         run_text = step.get("run", "")
-        assert "pip install" not in run_text, step.get("name")
-        assert "npm" not in run_text, step.get("name")
-        assert "evals.run" not in run_text, step.get("name")
+        for marker in RELEASE_CODE:
+            assert marker not in run_text, (job, step.get("name"), marker)
 
 
 def test_the_draft_job_checks_main_and_the_commit():
@@ -475,7 +556,7 @@ def test_the_draft_job_checks_main_and_the_commit():
     assert 'git cat-file -e "$sha:.github/workflows/eval-gate.yml"' in run_text
 
 
-def test_the_eval_job_runs_main_s_evaluator_on_the_release_s_verifiers():
+def test_the_eval_job_runs_main_s_runners_on_the_release_s_verifiers():
     spec = _workflow("eval.yml")
     job = spec["jobs"]["eval"]
     assert job["needs"] == "draft"
@@ -486,26 +567,65 @@ def test_the_eval_job_runs_main_s_evaluator_on_the_release_s_verifiers():
     evaluator, release = _checkouts(spec, "eval")
     assert evaluator["with"] == {"path": "evaluator"}
     assert release["with"] == {"ref": "${{ needs.draft.outputs.sha || github.sha }}", "path": "release"}
-    assert "pip install -e ./release" in _step(spec, "eval", "Install the commit to evaluate")["run"]
-    # Node, for the Express half: without it every Express result is an error.
+    install = _step(spec, "eval", "Install the commit to evaluate")["run"]
+    # The commit's own lock, wheels only: no unpinned version, no setup script.
+    assert "pip install --only-binary :all: uv==" in install
+    assert "uv sync --project release --locked --no-build --no-install-project" in install
+    assert "pip install -e" not in install
     assert _step(spec, "eval", "Set up Node.js")["uses"].startswith("actions/setup-node@")
-    run_text = _step(spec, "eval", "Run the eval")["run"]
-    assert 'cp -R evaluator/evals "$RUNNER_TEMP/run/evals"' in run_text
-    assert 'cp -R evaluator/tests/fixtures "$RUNNER_TEMP/run/tests/fixtures"' in run_text
-    assert run_text.index('cd "$RUNNER_TEMP/run"') < run_text.index("python -m evals.run --json")
-    assert '--express "$GITHUB_WORKSPACE/release/middleware/express"' in run_text
+    run_text = _step(spec, "eval", "Run the release's verifiers")["run"]
+    commands = [
+        "cd evaluator",
+        'python -m evals.run --runner-cases "$RUNNER_TEMP/raw/cases.json"',
+        'PYTHONPATH="$GITHUB_WORKSPACE/release/src" "$GITHUB_WORKSPACE/release/.venv/bin/python"',
+        'evals/python_runner.py < "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/python-results.json"',
+        'node evals/express_runner.js "$GITHUB_WORKSPACE/release/middleware/express/index.js"',
+        '< "$RUNNER_TEMP/raw/cases.json" > "$RUNNER_TEMP/raw/express-results.json"',
+    ]
+    positions = [run_text.index(command) for command in commands]
+    assert positions == sorted(positions)
+    # Its only output is the raw results; it writes no report.
+    assert "--json" not in run_text
+    assert "--commit" not in run_text
+    upload = _step(spec, "eval", "Keep the raw results")
+    assert upload["with"]["name"] == "eval-raw"
+    assert set(upload["with"]["path"].splitlines()) == {
+        "${{ runner.temp }}/raw/python-results.json", "${{ runner.temp }}/raw/express-results.json"}
+
+
+def test_the_report_is_built_by_main_s_code_with_the_commit_the_workflow_names():
+    spec = _workflow("eval.yml")
+    job = spec["jobs"]["report"]
+    assert _needs(job) == {"draft", "eval"}
+    assert job["if"] == "${{ !cancelled() && needs.eval.result == 'success' }}"
+    build_step = _step(spec, "report", "Build the report")
+    assert build_step["env"] == {"SHA": "${{ needs.draft.outputs.sha || github.sha }}"}
+    assert 'python3 -m evals.run --python-results "$RUNNER_TEMP/raw/python-results.json"' in build_step["run"]
+    assert '--express-results "$RUNNER_TEMP/raw/express-results.json" --commit "$SHA" --json' in build_step["run"]
+    assert _step(spec, "report", "Keep the report")["with"]["name"] == "eval-results"
+
+
+def test_the_runner_and_the_judge_are_separate():
+    # The one module that imports qwed_ucp is the Python runner; what judges
+    # its results (run.py, release_check.py, outcomes.py) never does.
+    assert "import qwed_ucp" in (ROOT / "evals" / "python_runner.py").read_text(encoding="utf-8") or \
+        "from qwed_ucp import" in (ROOT / "evals" / "python_runner.py").read_text(encoding="utf-8")
+    for name in ("run.py", "release_check.py", "outcomes.py"):
+        text = (ROOT / "evals" / name).read_text(encoding="utf-8")
+        assert "qwed_ucp import" not in text and "import qwed_ucp" not in text, name
+        for forbidden in ("subprocess", "os.system", "os.popen", "Popen"):
+            assert forbidden not in text, (name, forbidden)
 
 
 def test_only_a_report_that_passes_is_attested_and_attached():
     spec = _workflow("eval.yml")
     job = spec["jobs"]["attest"]
-    assert _needs(job) == {"draft", "eval"}
+    assert _needs(job) == {"draft", "report"}
     # No status function: the job runs only if both jobs it needs passed.
     assert job["if"] == "inputs.tag != ''"
     names = [s.get("name") for s in job["steps"]]
-    assert names.index("Check the report") < names.index("Attest the report") < names.index(
-        "Attach the report to the draft release"
-    )
+    assert names.index("Download the report") < names.index("Check the report") < names.index(
+        "Attest the report") < names.index("Attach the report to the draft release")
     check = _step(spec, "attest", "Check the report")
     assert check["env"] == {"SHA": "${{ needs.draft.outputs.sha }}"}
     assert 'python3 -m evals.release_check report --report "$RUNNER_TEMP/eval/eval-results.json" --commit "$SHA"' in check["run"]
@@ -545,7 +665,8 @@ def test_inputs_reach_the_scripts_only_as_data(name):
             assert "${{" not in step.get("run", ""), step.get("name")
 
 
-@pytest.mark.parametrize(("name", "job"), [("eval.yml", "draft"), ("eval.yml", "attest"), ("eval-gate.yml", "eval-report")])
+@pytest.mark.parametrize(("name", "job"), [("eval.yml", "draft"), ("eval.yml", "eval"), ("eval.yml", "report"),
+                                           ("eval.yml", "attest"), ("eval-gate.yml", "eval-report")])
 def test_a_failing_check_stops_the_job(name, job):
     # `|| true`, `set +e` or continue-on-error would let a refused draft, a
     # report that does not pass or an attestation that does not verify through.

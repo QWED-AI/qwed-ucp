@@ -6,19 +6,33 @@ amounts do not follow from it**. Modelled on QWED-AI/qwed-verification's
 `evals/`.
 
 ```bash
-pip install -e .
-python -m evals.run          # summary
-python -m evals.run --json   # also writes eval-results.json
+python -m evals.run --runner-cases cases.json
+PYTHONPATH=src python evals/python_runner.py < cases.json > python-results.json
+node evals/express_runner.js middleware/express/index.js < cases.json > express-results.json
+python -m evals.run --python-results python-results.json \
+  --express-results express-results.json --commit "$(git rev-parse HEAD)" --json
 ```
 
-No network, model or database is involved. Each case runs through:
+No network, model or database is involved. The code under check runs only
+in the two **runners**, each in its own process, and they decide nothing:
 
-- the **Python verifier**: `UCPVerifier(**options).verify_checkout(checkout)`,
-  then `to_verification_context()`;
-- the **Express middleware** of the same checkout (`middleware/express`, or
-  `--express PATH`): `verifyCheckoutLocally(checkout, options)`, then
-  `toVerificationContext(result)`, run by `evals/express_runner.js` under
-  Node.
+- `evals/python_runner.py` runs each case through the **Python verifier**,
+  `UCPVerifier(**options).verify_checkout(checkout)` then
+  `to_verification_context()` (and `AttestationGuard` for the attestation
+  cases). It is the one module of `evals/` that imports `qwed_ucp`.
+- `evals/express_runner.js` runs each checkout case through the **Express
+  middleware** under Node: `verifyCheckoutLocally(checkout, options)` then
+  `toVerificationContext(result)`.
+
+Each writes only its raw results: a status, whether its document admitted
+the checkout, and the error if it raised. The **judge**, `evals/run.py` (with
+`evals/outcomes.py`), writes the cases the runners read and builds the
+report from what they wrote. It never imports `qwed_ucp` and starts no
+process, so in a release the code under check cannot write the report, its
+commit or its outcomes; it can answer only for itself. The report names the
+commit `--commit` gives it, never one read from the checkout. Without
+`--express-results` only the Python half is judged, and the report's
+`implementations` says so; a release report must have both.
 
 A verifier **accepts** when its Verification Context document's admission is
 `ADMIT`. `FAILED` (proven wrong), `UNVERIFIABLE` and `BLOCKED` never accept.
@@ -36,13 +50,18 @@ Two more outcomes fail a run:
 
 - **disagreement**: the Python verifier and the Express middleware admit
   differently. Both ship from the same release and must give one verdict.
-- **error**: a verifier raised, or Node or the middleware could not be run.
-  An error is never counted as caught.
+- **error**: no verdict. A verifier raised (`ERROR`) or ended in
+  `ENGINE_ERROR`, a runner left out a case, or a result is not what a runner
+  writes (an `accepted` that is not `true` or `false`, say). An error is
+  never counted as caught.
 
-`false_accept`, `disagreement` and `error` must be zero.
-`tests/test_evals.py` runs every case in CI and fails the build otherwise;
-where Node is not installed (CircleCI, the Docker image) it runs the Python
-half only. "Not proved" is allowed: qwed-ucp fails closed, so a correct
+Every outcome is derived from the case's answer and results by
+`evals/outcomes.py`, and `evals/release_check.py` derives it again rather than
+reading the report's label. `false_accept`, `disagreement` and `error` must be
+zero. `tests/test_evals.py` runs every case in CI and fails the build
+otherwise. On GitHub Actions it runs the Express half (ci.yml installs Node,
+and the test fails rather than skip without it); where Node is not installed
+(CircleCI, the Docker image) it judges the Python half only. "Not proved" is allowed: qwed-ucp fails closed, so a correct
 checkout it cannot admit is held, not passed. The report shows how many.
 
 ## The cases
@@ -100,21 +119,27 @@ Each release carries its own report, made before the release is published:
    `.github/workflows/eval-gate.yml`.
 2. Run `.github/workflows/eval.yml` from `main` with the draft's tag
    (Actions > Soundness eval > Run workflow, or
-   `gh workflow run eval.yml -f tag=vX.Y.Z`). It runs `main`'s evaluator and
-   cases on the Python package and the Express middleware of the draft's
-   commit. If the report passes, a separate job that runs none of the
-   release's code attests `eval-results.json` and attaches it to the draft. A
-   report is never replaced: to run it again, delete the report from the
-   draft first.
+   `gh workflow run eval.yml -f tag=vX.Y.Z`). Its jobs:
+   - `eval` installs the draft's commit from its own `uv.lock` (wheels only)
+     and runs `main`'s runners on it, with read access only. It uploads only
+     the raw results.
+   - `report` runs `main`'s judge on those results, with the draft's commit
+     as `--commit`, and builds `eval-results.json`. None of the release's
+     code is checked out or run there.
+   - `attest`, which also runs none of the release's code, checks the report
+     again, attests it and attaches it to the draft. A report is never
+     replaced: to run it again, delete the report from the draft first.
 3. Publish the release.
 
 `publish.yml` (PyPI) and `publish-npm.yml` (npm) first run
-`.github/workflows/eval-gate.yml`, on a release and on a manual run that
+`eval-gate.yml` from `main` (`QWED-AI/qwed-ucp/.github/workflows/eval-gate.yml@main`,
+never the release commit's own copy), on a release and on a manual run that
 publishes a tag again. With the checker from `main`, it stops them unless the
 release carries a report that `eval.yml` on `main` attested, for the commit
-they publish, run on both implementations with at least one case, an outcome
-the runner gives for every case, totals that agree with the cases, and no
-false accepts, disagreements or errors:
+they publish, run on both implementations with at least one checkout case
+judged on both, every case's outcome the one its answer and results give,
+totals that agree, unique case ids, and no false accepts, disagreements or
+errors:
 
 ```bash
 python -m evals.release_check report --report eval-results.json --commit <the release's commit>

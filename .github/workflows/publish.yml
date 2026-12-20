@@ -79,7 +79,9 @@ jobs:
   eval-gate:
     needs: build
     if: github.event_name == 'release' || github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/eval-gate.yml
+    # From main, never from the release's own commit: a release commit could
+    # otherwise bring a gate of its own.
+    uses: QWED-AI/qwed-ucp/.github/workflows/eval-gate.yml@main
     with:
       tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
       commit: ${{ needs.build.outputs.sha }}
