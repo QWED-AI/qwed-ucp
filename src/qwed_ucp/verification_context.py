@@ -48,8 +48,9 @@ from qwed_ucp.types import TrustStatus, aggregate_status
 
 SPEC_VERSION = "1.0"
 VERIFIER = "qwed-ucp"
-IMPLEMENTATION = "python"
-# The guards UCPVerifier.verify_checkout runs, in order.
+# The guards UCPVerifier.verify_checkout runs, in order. The Express
+# middleware's verifyCheckoutLocally runs the same guards, in the same order,
+# with the same verdicts, so the two implementations write the same document.
 GUARDS = ("Money Guard", "State Guard", "Structure Guard", "Line Items Guard")
 OUTCOME_TREATMENT = (
     "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL "
@@ -139,11 +140,10 @@ def build_document(
     verdict: str,
     admission: str,
     verifier_version: str,
-    implementation: str,
     guard_names: tuple[str, ...],
 ) -> dict[str, Any]:
     """The document, with its proof_ref when the verdict is VERIFIED."""
-    configuration: dict[str, Any] = {"implementation": implementation, "guards": list(guard_names)}
+    configuration: dict[str, Any] = {"guards": list(guard_names)}
     if context is not None:
         recorded = context.as_dict()
         configuration.update(
@@ -180,7 +180,7 @@ def _blocked(context: ReadingContext | None = None, status: str | None = None) -
     return build_document(
         context=context, status=status, guards=None, checkout_hash=None,
         verdict="BLOCKED", admission="DENY", verifier_version=__version__,
-        implementation=IMPLEMENTATION, guard_names=GUARDS,
+        guard_names=GUARDS,
     )
 
 
@@ -209,7 +209,7 @@ def verification_context(result: Any) -> dict[str, Any]:
         return build_document(
             context=context, status=status.name, guards=guards, checkout_hash=checkout_hash,
             verdict=verdict, admission="ADMIT" if status is TrustStatus.VERIFIED else "DENY",
-            verifier_version=__version__, implementation=IMPLEMENTATION, guard_names=GUARDS,
+            verifier_version=__version__, guard_names=GUARDS,
         )
     except Exception:
         return _blocked()

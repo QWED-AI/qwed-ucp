@@ -7,6 +7,7 @@ Validates that checkout objects conform to UCP specification:
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -49,7 +50,10 @@ CHECKOUT_SCHEMA = {
         "currency": {
             "type": "string",
             "description": "ISO 4217 currency code",
-            "pattern": "^[A-Z]{3}$"
+            # maxLength too: Python's re.search lets "$" match before a
+            # final newline, so the pattern alone admits "USD\n".
+            "pattern": "^[A-Z]{3}$",
+            "maxLength": 3,
         },
         "status": {
             "type": "string",
@@ -108,7 +112,10 @@ UCP_CHECKOUT_SCHEMA = {
         "currency": {
             "type": "string",
             "description": "ISO 4217 currency code",
-            "pattern": "^[A-Z]{3}$"
+            # maxLength too: Python's re.search lets "$" match before a
+            # final newline, so the pattern alone admits "USD\n".
+            "pattern": "^[A-Z]{3}$",
+            "maxLength": 3,
         },
         "status": {"type": "string", "enum": list(UCP_STATUSES)},
         "totals": {
@@ -275,9 +282,10 @@ class SchemaGuard:
                 errors.append(f"Missing required field: '{field_name}'")
         
         # Check currency format if present
+        # Present is enough: "currency": null is not a code either.
         currency = checkout.get("currency")
-        if currency is not None:
-            if not isinstance(currency, str) or len(currency) != 3:
+        if "currency" in checkout:
+            if not isinstance(currency, str) or re.fullmatch("[A-Z]{3}", currency) is None:
                 errors.append(f"Invalid currency format: '{show_text(currency)}' (expected 3-letter ISO code)")
         
         # Check totals format if present

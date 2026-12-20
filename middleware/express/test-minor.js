@@ -74,8 +74,11 @@ test('an unknown option value throws, in every entry point', () => {
 });
 
 test('the format is never guessed', () => {
-    // It declares no ucp.version, so the minor format has no version to read it against.
-    assert.equal(m.verifyCheckoutLocally(DECIMAL_CHECKOUT).status, 'UNVERIFIABLE');
+    // It declares no ucp.version, so the minor format has no version to read
+    // it against; and 8.25 is no integer, so the Structure Guard refuses it,
+    // as the Python verifier does.
+    assert.deepEqual(m.verifyCheckoutLocally(DECIMAL_CHECKOUT).details.map(d => d.status),
+        ['UNVERIFIABLE', 'VERIFIED', 'FAILED', 'UNVERIFIABLE']);
     const tagged = { ...DECIMAL_CHECKOUT, ucp: { version: '2026-08-25' } };
     assert.equal(m.verifyCheckoutLocally(tagged).status, 'FAILED');
     assert.equal(m.verifyCheckoutLocally(DECIMAL_CHECKOUT, { amountFormat: 'decimal' }).status, 'VERIFIED');

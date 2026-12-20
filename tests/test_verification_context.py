@@ -11,6 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from qwed_ucp import UCPVerifier, __version__
+from qwed_ucp.canonical import canonical_json
 from qwed_ucp.core import GuardResult, UCPVerificationResult
 from qwed_ucp.types import TrustStatus, aggregate_status
 from qwed_ucp.verification_context import GUARDS
@@ -65,8 +66,7 @@ def test_verified_checkout_is_admitted():
     assert document["context"]["proof"]["verifier"] == "qwed-ucp"
     assert document["context"]["proof"]["verifier_version"] == __version__
     assert document["context"]["proof"]["configuration"] == {
-        "implementation": "python",
-        "guards": list(GUARDS),
+        "guards": ["Money Guard", "State Guard", "Structure Guard", "Line Items Guard"],
         "amount_format": "minor",
         "spec_version": "2026-08-25",
         "rounding_mode": "half_up",
@@ -287,6 +287,21 @@ def test_parity_cases(case):
     assert document["object"]["formal_statement"] == expected["formal_statement"]
     assert document["context"]["interpretation"] == expected["interpretation"]
     assert document["context"]["proof"]["outcome_treatment"] == expected["outcome_treatment"]
+    assert [{"guard": g.guard_name, "status": g.status.name} for g in result.guards] == expected["guards"]
+    # The whole document, proof_ref included, as the Express middleware writes it.
+    assert document == expected["document"]
+    assert canonical_json(document) == canonical_json(expected["document"])
+
+
+def test_parity_cases_cover_each_guard_deciding_alone():
+    """Every guard is the only one to refuse some shared case, so a guard
+    verdict that differs between the two implementations shows."""
+    alone = set()
+    for case in PARITY["cases"]:
+        refused = [g["guard"] for g in case["expected"]["guards"] if g["status"] != "VERIFIED"]
+        if len(refused) == 1:
+            alone.add(refused[0])
+    assert alone == set(GUARDS)
 
 
 def test_express_documents_are_valid_and_agree(tmp_path):
@@ -309,16 +324,9 @@ def test_express_documents_are_valid_and_agree(tmp_path):
     for case, document in zip(PARITY["cases"], documents, strict=True):
         check_document(document)
         python = UCPVerifier(**case["options"]).verify_checkout(case["checkout"]).to_verification_context()
-        # The same document but for the proof layer's implementation and guards.
-        for doc in (document, python):
-            configuration = doc["context"]["proof"]["configuration"]
-            del configuration["implementation"], configuration["guards"]
-            doc["context"]["evidence"]["proof_ref"] = None
-            for guard in doc["context"]["evidence"]["evidence"]["guards"] or []:
-                guard.pop("guard")
-        assert document["context"]["evidence"]["evidence"].pop("guards") is not None
-        python["context"]["evidence"]["evidence"].pop("guards")
-        assert document == python, case["name"]
+        # The same document, byte for byte once canonicalised, proof_ref included.
+        assert canonical_json(document) == canonical_json(python), case["name"]
+        assert document == python == case["expected"]["document"], case["name"]
 
 
 # Adversarial variants of every value the admission reads (#80): a value

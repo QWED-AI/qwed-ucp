@@ -3,9 +3,8 @@
  * result (#80), as src/qwed_ucp/verification_context.py builds it for the
  * Python verifier: the same statement, interpretation, outcome treatment,
  * checkout hash, verdict and admission for the same checkout and context.
- * The proof layer says which implementation ran and its guards (Express
- * runs a Currency Guard where Python runs a Structure Guard), so the two
- * documents' proof_refs differ.
+ * Both run the same guards, in the same order, with the same verdicts, so
+ * the two documents are the same, proof_ref included.
  *
  * FAILED is VERIFIED with admission DENY (the spec has no FAILED);
  * UNVERIFIABLE is UNVERIFIABLE; only VERIFIED is ADMIT. Gate on
@@ -26,8 +25,7 @@ const { sha256Ref } = require('./canonical');
 const PACKAGE_VERSION = require('./package.json').version;
 const SPEC_VERSION = '1.0';
 const VERIFIER = 'qwed-ucp';
-const IMPLEMENTATION = 'express';
-const GUARDS = ['Currency Guard', 'Money Guard', 'State Guard', 'Line Items Guard'];
+const GUARDS = ['Money Guard', 'State Guard', 'Structure Guard', 'Line Items Guard'];
 const OUTCOME_TREATMENT =
     'FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL ' +
     'are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT';
@@ -94,7 +92,7 @@ function guardStatuses(details) {
 }
 
 function buildDocument({ context, status, guards, checkoutHash, verdict, admission }) {
-    const configuration = { implementation: IMPLEMENTATION, guards: GUARDS.slice() };
+    const configuration = { guards: GUARDS.slice() };
     if (context) {
         configuration.amount_format = context.amount_format;
         configuration.spec_version = context.spec_version;

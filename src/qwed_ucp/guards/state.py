@@ -223,7 +223,9 @@ class StateGuard:
             details={
                 "status": status,
                 "has_order": checkout.get("order") is not None,
-                "line_items_count": len(checkout.get("line_items", [])),
+                # A number has no len(): "line_items": 5 raised here, and the
+                # guard ended in ENGINE_ERROR instead of a verdict.
+                "line_items_count": len(lines) if isinstance(lines := checkout.get("line_items"), list) else 0,
                 "rules_checked": [
                     _COMPLETED_NEEDS_ORDER,
                     "non-incomplete -> line_items exist"

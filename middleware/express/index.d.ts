@@ -58,7 +58,7 @@ export interface VerificationContextDocument {
             verifier: 'qwed-ucp';
             verifier_version: string;
             configuration: {
-                implementation: 'express' | 'python';
+                /** Money, State, Structure and Line Items Guard, in that order, as Python */
                 guards: string[];
                 amount_format?: 'minor' | 'decimal';
                 spec_version?: string | null;
@@ -196,9 +196,16 @@ export function createQWEDUCPMiddleware(options?: MiddlewareOptions): (req: any,
 export function verifyCheckoutLocally(checkout: Checkout, options?: VerificationOptions): VerificationResult;
 
 /**
- * Verify currency is valid ISO 4217
+ * Verify the currency is a 3-letter code. Not run by verifyCheckoutLocally:
+ * verifyStructure refuses everything this refuses.
  */
 export function verifyCurrency(checkout: Checkout): GuardVerdict;
+
+/**
+ * Verify the checkout against the money fields of the UCP checkout schema,
+ * as the Python Structure Guard (SchemaGuard) does
+ */
+export function verifyStructure(checkout: Checkout, options?: VerificationOptions): GuardVerdict;
 
 /**
  * Verify totals add up correctly

@@ -384,9 +384,10 @@ checkout proven wrong is `VERIFIED` with admission `DENY`.
   elsewhere, verify the checkout again or use an attestation, which
   verifies the checkout itself.
 - The Express middleware's `toVerificationContext(result)` gives the same
-  document but for the proof layer, which names the implementation and its
-  guards; [`tests/fixtures/verification_context_parity.json`](tests/fixtures/verification_context_parity.json)
-  holds the cases both must agree on.
+  document, byte for byte once canonicalised, `proof_ref` included: both run
+  the Money, State, Structure and Line Items Guard, in that order, with the
+  same verdicts. [`tests/fixtures/verification_context_parity.json`](tests/fixtures/verification_context_parity.json)
+  holds the cases and the documents both must write.
 - The canonical encoding is tested against qwed-verification's shared
   vectors ([`tests/fixtures/qwed_verification`](tests/fixtures/qwed_verification)).
 
@@ -815,6 +816,24 @@ containing PII, PCI-DSS compliant environments.
       integer and the double that holds it encode alike but read as two
       amounts. `v2` tokens are refused, and `v2` readers refuse `v3` tokens:
       upgrade the services that check tokens with the ones that issue them.
+- [x] Python and Express write the same Verification Context document, byte
+      for byte once canonicalised, `proof_ref` included. Express
+      `verifyCheckoutLocally` runs the Python guards in the Python order
+      (Money, State, Structure, Line Items): its new `verifyStructure` reads
+      the money fields of the UCP schema as the Python Structure Guard does,
+      and replaces the Currency Guard there (`verifyCurrency` is still
+      exported). Express now refuses what Python refused: a lowercase or
+      malformed currency, a status outside the format's list, a non-integer
+      amount, price or quantity in the minor format, and in the decimal
+      format an amount given as text or a line item without a string `id`.
+      The document's `proof.configuration` no longer has `implementation`.
+      The Structure Guard refuses a currency with a trailing newline
+      (`"USD\n"`), which its pattern let through (the Money Guard already
+      refused such a checkout). The decimal State Guard reads as Python in
+      Express too: a status that is not text is `FAILED` instead of throwing,
+      and `"status": null` is no longer read as no status. In Python a
+      truthy `line_items` that is not a list (`5`) no longer ends the State
+      Guard in `ENGINE_ERROR`.
 
 ### v0.7.1 (Current)
 

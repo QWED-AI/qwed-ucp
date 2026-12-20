@@ -15,6 +15,7 @@ const {
     verifyTotalsMath,
     verifyState,
     verifyLineItems,
+    verifyStructure,
     toVerificationContext
 } = require('./qwed-ucp-middleware');
 
@@ -33,6 +34,7 @@ module.exports = {
     verifyTotalsMath,
     verifyState,
     verifyLineItems,
+    verifyStructure,
 
     // Convenience aliases
     middleware: createQWEDUCPMiddleware,

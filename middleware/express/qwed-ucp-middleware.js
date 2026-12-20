@@ -261,17 +261,18 @@ function verifyCheckoutLocally(checkout, options) {
         context: contextRecord(context),
     };
 
-    // Guard 1: Currency (required)
-    const currencyResult = verifyCurrency(checkout);
-    addGuardResult(result, 'Currency Guard', currencyResult);
-
-    // Guard 2: Totals Math
+    // The guards UCPVerifier.verify_checkout runs, in its order, so both
+    // write the same Verification Context document.
+    // Guard 1: Totals Math
     const mathResult = verifyTotalsMath(checkout, context);
     addGuardResult(result, 'Money Guard', mathResult);
 
-    // Guard 3: State Machine
+    // Guard 2: State Machine
     const stateResult = verifyState(checkout, context);
     addGuardResult(result, 'State Guard', stateResult);
+
+    // Guard 3: Structure (the money fields of the UCP checkout schema)
+    addGuardResult(result, 'Structure Guard', verifyStructure(checkout, context));
 
     // Guard 4: Line Items
     const lineItemsResult = verifyLineItems(checkout, context);
@@ -357,7 +358,8 @@ function contextRecord(context) {
     };
 }
 
-// Currency Guard
+// Currency Guard. verifyCheckoutLocally runs the Structure Guard instead,
+// which refuses everything this refuses; kept for callers that use it alone.
 function verifyCurrency(checkout) {
     if (!isObject(checkout)) return failed('Checkout must be a JSON object');
     const currency = checkout.currency;
@@ -845,25 +847,29 @@ function verifyState(checkout, options) {
     return context.minor ? verifyStateMinor(checkout) : verifyStateDecimal(checkout);
 }
 
+// The Python StateGuard's decimal rules, as Python reads them: a status that
+// is not text (null, a number, a list) is FAILED, an order is missing only
+// when absent or null, and line_items are missing when Python reads them as
+// empty.
 function verifyStateDecimal(checkout) {
-    const status = (checkout.status || '').toLowerCase();
-    const validStatuses = ['incomplete', 'ready_for_complete', 'completed', 'failed', 'cancelled'];
+    const given = own(checkout, 'status');
+    const raw = given === undefined ? '' : given;
+    if (!isText(raw)) return failed(`Invalid status ${describe(raw)}: not text`);
+    const status = raw.toLowerCase();
 
-    if (status && !validStatuses.includes(status)) {
-        return failed(`Invalid status: ${status}`);
+    if (status && !DECIMAL_STATUSES.includes(status)) {
+        return failed(`Invalid status ${describe(status)}`);
     }
 
     // completed -> order must exist
-    if (status === 'completed' && !checkout.order) {
+    const order = own(checkout, 'order');
+    if (status === 'completed' && (order === undefined || order === null)) {
         return failed("Status is 'completed' but order is missing");
     }
 
     // non-incomplete -> line_items should exist
-    if (status && status !== 'incomplete') {
-        const lineItems = checkout.line_items || [];
-        if (lineItems.length === 0) {
-            return failed(`Status is '${status}' but line_items is empty`);
-        }
+    if (status && status !== 'incomplete' && isEmpty(own(checkout, 'line_items'))) {
+        return failed(`Status is '${status}' but line_items is empty`);
     }
 
     return passed();
@@ -1654,6 +1660,116 @@ function verifyLineItemsMinor(checkout, context) {
     return passed();
 }
 
+// Structure Guard - the Python SchemaGuard with its default schemas
+// (src/qwed_ucp/guards/schema.py: UCP_CHECKOUT_SCHEMA in the minor format,
+// CHECKOUT_SCHEMA in the decimal format), rule for rule, so both
+// implementations reach the same verdict. Only keys the checkout has are
+// read; a key that is present must hold a valid value ("status": null is not
+// a string). "integer" is a number with no fraction (100.0 is one, as JSON
+// Schema reads it); "number" is any number.
+const DECIMAL_STATUSES = ['incomplete', 'ready_for_complete', 'completed', 'failed', 'cancelled'];
+const DECIMAL_TOTAL_TYPES = ['subtotal', 'tax', 'fulfillment', 'discount', 'fee', 'total'];
+const CURRENCY_CODE = /^[A-Z]{3}$/;
+
+const hasKey = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+const isNumber = value => typeof value === 'number';
+// JSON Schema's "minimum" refuses only what is below it, as the Python
+// jsonschema compares.
+const notBelow = (value, low) => !(value < low);
+const safeWhole = (value, low) => Number.isInteger(value) && value >= low && value <= Number.MAX_SAFE_INTEGER;
+
+function verifyStructure(checkout, options) {
+    const context = makeContext(options);
+    const problem = context.minor ? minorStructureProblem(checkout) : decimalStructureProblem(checkout);
+    return problem ? failed(`Schema validation failed: ${problem}`) : passed();
+}
+
+/** What both schemas say of the checkout, its currency and its status. */
+function commonStructureProblem(checkout, required, statuses) {
+    if (!isObject(checkout)) return 'the checkout must be a JSON object';
+    for (const key of required) {
+        if (!hasKey(checkout, key)) return `'${key}' is a required property`;
+    }
+    const currency = checkout.currency;
+    if (typeof currency !== 'string' || !CURRENCY_CODE.test(currency)) {
+        return `currency must be three capital letters, got ${describe(currency)}`;
+    }
+    if (hasKey(checkout, 'status') && !(typeof checkout.status === 'string' && statuses.includes(checkout.status))) {
+        return `status must be one of ${statuses.join(', ')}, got ${describe(checkout.status)}`;
+    }
+    return null;
+}
+
+/** The array's own problem, or the first entry `problemOf` finds wrong. */
+function arrayProblem(checkout, key, problemOf) {
+    if (!hasKey(checkout, key)) return null;
+    const entries = checkout[key];
+    if (!Array.isArray(entries)) return `'${key}' must be an array`;
+    for (let i = 0; i < entries.length; i++) {
+        if (!isObject(entries[i])) return `${key}[${i}] must be an object`;
+        const problem = problemOf(entries[i]);
+        if (problem) return `${key}[${i}]${problem}`;
+    }
+    return null;
+}
+
+function minorStructureProblem(checkout) {
+    return commonStructureProblem(checkout, ['currency', 'line_items'], UCP_STATUSES)
+        || arrayProblem(checkout, 'totals', total => {
+            if (!hasKey(total, 'type') || !hasKey(total, 'amount')) return ' needs a type and an amount';
+            if (typeof total.type !== 'string') return '.type must be a string';
+            if (!safeWhole(total.amount, -Number.MAX_SAFE_INTEGER)) {
+                return `.amount must be an integer within \u00b1${Number.MAX_SAFE_INTEGER}`;
+            }
+            return null;
+        })
+        || arrayProblem(checkout, 'line_items', line => {
+            if (hasKey(line, 'quantity') && !safeWhole(line.quantity, 1)) {
+                return `.quantity must be an integer from 1 to ${Number.MAX_SAFE_INTEGER}`;
+            }
+            if (!hasKey(line, 'item')) return null;
+            if (!isObject(line.item)) return '.item must be an object';
+            if (hasKey(line.item, 'price') && !safeWhole(line.item.price, 0)) {
+                return `.item.price must be an integer from 0 to ${Number.MAX_SAFE_INTEGER}`;
+            }
+            return null;
+        });
+}
+
+function decimalStructureProblem(checkout) {
+    return commonStructureProblem(checkout, ['currency'], DECIMAL_STATUSES)
+        || arrayProblem(checkout, 'totals', total => {
+            if (!hasKey(total, 'type') || !hasKey(total, 'amount')) return ' needs a type and an amount';
+            if (typeof total.type !== 'string' || !DECIMAL_TOTAL_TYPES.includes(total.type)) {
+                return `.type must be one of ${DECIMAL_TOTAL_TYPES.join(', ')}`;
+            }
+            if (!isNumber(total.amount) || !notBelow(total.amount, 0)) return '.amount must be a number of at least 0';
+            return null;
+        })
+        || arrayProblem(checkout, 'line_items', line => {
+            if (!hasKey(line, 'id')) return ' needs an id';
+            if (typeof line.id !== 'string') return '.id must be a string';
+            if (hasKey(line, 'quantity') && !(Number.isInteger(line.quantity) && line.quantity >= 1)) {
+                return '.quantity must be an integer of at least 1';
+            }
+            if (hasKey(line, 'price') && !(isNumber(line.price) && notBelow(line.price, 0))) {
+                return '.price must be a number of at least 0';
+            }
+            return null;
+        })
+        || orderProblem(checkout);
+}
+
+function orderProblem(checkout) {
+    if (!hasKey(checkout, 'order') || checkout.order === null) return null;
+    const order = checkout.order;
+    if (!isObject(order)) return 'order must be an object or null';
+    for (const key of ['id', 'status']) {
+        if (hasKey(order, key) && typeof order[key] !== 'string') return `order.${key} must be a string`;
+    }
+    return null;
+}
+
 // Export for use in Express.js
 module.exports = {
     createQWEDUCPMiddleware,
@@ -1664,6 +1780,7 @@ module.exports = {
     verifyTotalsMath,
     verifyState,
     verifyLineItems,
+    verifyStructure,
     makeContext,
     toVerificationContext,
 };

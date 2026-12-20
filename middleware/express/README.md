@@ -86,10 +86,16 @@ The rest of this page describes the decimal format
 
 | Guard | Verification |
 |-------|-------------|
-| **Currency** | Valid ISO 4217 codes (USD, EUR, JPY, etc.) |
 | **Money** | Every entry but `total` adds up to `total` (decimal format: `total = subtotal - discount + fulfillment + tax + fee`), exactly, with each component worked out again from its basis |
 | **State** | A UCP checkout status, and what it needs: `requires_escalation` a non-empty `continue_url`; `ready_for_complete`, `complete_in_progress` and `completed` non-empty `line_items`; `completed` an `order`; `complete_in_progress` no `order` at all |
+| **Structure** | The money fields of the UCP checkout schema, as the Python Structure Guard: `currency` three capital letters, `line_items` present, totals and line items objects, amounts, prices and quantities integers within ±2^53−1 (decimal format: JSON numbers of at least 0, line items with a string `id`) |
 | **Line Items** | `price × quantity = line_total`, and the lines add up to the subtotal exactly |
+
+The guards are the Python verifier's, in its order, so both reach the same
+verdict for every guard. Earlier releases ran a Currency Guard
+(a three-character `currency`) where Python ran the Structure Guard;
+`verifyCurrency` is still exported. In the decimal format a total's amount
+given as text (`"500"`) is now refused, as the Python verifier refuses it.
 
 ## What the Money guard refuses (decimal format)
 
@@ -204,9 +210,8 @@ console.log(result.context);  // { amount_format: 'minor', spec_version: '2026-0
 `toVerificationContext(result)` returns the result as a
 [QWED Verification Context](https://github.com/QWED-AI/qwed-verification/tree/main/spec)
 v1.0 document, the one the Python verifier's
-`result.to_verification_context()` returns for the same checkout (only the
-proof layer differs: it names the implementation, `express`, and its
-guards). The checkout is named by `result.checkoutHash`, the SHA-256 of its
+`result.to_verification_context()` returns for the same checkout, byte for
+byte once canonicalised, `proof_ref` included. The checkout is named by `result.checkoutHash`, the SHA-256 of its
 canonical JSON (RFC 8785).
 
 ```javascript

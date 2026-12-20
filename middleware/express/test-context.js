@@ -192,8 +192,20 @@ test('parity: the Python verifier and Express agree on every shared case', () =>
         assert.equal(document.context.evidence.evidence.checkout_hash, e.checkout_hash, c.name);
         assert.equal(document.context.proof.verifier, 'qwed-ucp');
         assert.equal(document.context.proof.verifier_version, version);
-        assert.equal(document.context.proof.configuration.implementation, 'express');
+        assert.deepEqual(result.details.map(d => ({ guard: d.guard, status: d.status })), e.guards, c.name);
+        // The whole document, proof_ref included, as the Python verifier writes it.
+        assert.deepEqual(document, e.document, c.name);
+        assert.equal(canonicalJson(document), canonicalJson(e.document), c.name);
     }
+});
+
+test('parity: the guards are the Python verifier\'s, in its order', () => {
+    const { GUARDS } = require('./verification-context');
+    assert.deepEqual(GUARDS, ['Money Guard', 'State Guard', 'Structure Guard', 'Line Items Guard']);
+    const result = verifiedResult();
+    assert.deepEqual(result.details.map(d => d.guard), GUARDS);
+    assert.deepEqual(m.toVerificationContext(result).context.proof.configuration.guards, GUARDS);
+    assert.ok(!('implementation' in m.toVerificationContext(result).context.proof.configuration));
 });
 
 test('the document is exported from the package entry', () => {
@@ -206,7 +218,9 @@ const verifiedResult = () => m.verifyCheckoutLocally(structuredClone(VERIFIED_CA
 test('an inconsistent result is never admitted', () => {
     const tampers = {
         'guard failed': r => { r.details[1].status = 'FAILED'; r.details[1].verified = false; },
-        'guard renamed': r => { r.details[0].guard = 'Currency guard'; },
+        'guard renamed': r => { r.details[2].guard = 'Structure guard'; },
+        'the Currency Guard in place of Structure': r => { r.details[2].guard = 'Currency Guard'; },
+        'guards reordered': r => { r.details.unshift(r.details.splice(2, 1)[0]); },
         'guard dropped': r => { r.details.pop(); },
         'guard verified truthy': r => { r.details[0].verified = 1; },
         'failed guard verified not boolean': r => {

@@ -257,12 +257,47 @@ test('acknowledged fail-open passes the request, marks it and logs it', async ()
     }
 });
 
-test('fail-open: an error a header cannot carry is refused (500), not passed on', async () => {
-    // The currency guard puts the request's currency into X-QWED-Error; Node
-    // rejects a newline in a header, so the request fails closed.
-    const body = JSON.stringify({ currency: 'US\nINFO forged' });
+/**
+ * globalApp, but a guard's error cannot go into X-QWED-Error, as Node
+ * refuses a header it cannot send. The middleware's own fixed text can.
+ */
+async function unsendableErrorApp(options) {
+    const app = express();
+    app.use(express.json());
+    app.use((req, res, next) => {
+        const set = res.set.bind(res);
+        res.set = (name, value) => {
+            if (name === 'X-QWED-Error' && value !== 'Internal verification error') {
+                throw new TypeError('Invalid character in header content');
+            }
+            return set(name, value);
+        };
+        next();
+    });
+    app.use(createQWEDUCPMiddleware(options));
+    app.use(handler);
+    return listen(app);
+}
+
+test('a caller\'s text in the error header is escaped, so it can be sent', async () => {
+    // No guard writes a caller's text into X-QWED-Error unescaped.
+    const body = JSON.stringify({ currency: 'US\nINFO forged', totals: [{ type: 'x\r\nX-Evil: 1', amount: 1 }] });
     await withApp(
         () => globalApp({ blockOnFailure: false, acknowledgeFailOpen: true }),
+        async server => {
+            const resp = await request(server, 'POST', '/checkout', { body });
+            assert.equal(resp.headers['x-qwed-verified'], 'false');
+            assert.match(resp.headers['x-qwed-error'], /^[\x20-\x7e]+$/);
+            assert.equal(resp.headers['x-evil'], undefined);
+        },
+    );
+});
+
+test('fail-open: an error a header cannot carry is refused (500), not passed on', async () => {
+    // Should X-QWED-Error be refused, the request fails closed.
+    const body = JSON.stringify({ currency: 'US\nINFO forged' });
+    await withApp(
+        () => unsendableErrorApp({ blockOnFailure: false, acknowledgeFailOpen: true }),
         async server => {
             const resp = await request(server, 'POST', '/checkout', { body });
             assert.equal(resp.status, 500);
@@ -295,26 +330,24 @@ test('a body a guard cannot read is refused, not passed', async () => {
 
 test('every error response records the reading context', async () => {
     const expected = { amount_format: 'minor', spec_version: '2026-04-08', rounding_mode: 'half_up' };
-    await withApp(
-        () => globalApp({ amountFormat: 'minor', specVersion: '2026-04-08' }),
-        async server => {
-            const cases = [
-                [BAD_CHECKOUT, 422, 'VERIFICATION_FAILED', {}],
-                ['[1]', 422, 'UNPARSEABLE_REQUEST', {}],
-                ['{}', 422, 'UNPARSEABLE_REQUEST', { 'content-type': 'text/plain' }],
-                [JSON.stringify({ currency: 'US\nX' }), 500, 'INTERNAL_VERIFICATION_ERROR', {}],
-            ];
-            await eachCase(cases, async ([body, status, code, headers]) => {
-                const resp = await request(server, 'POST', '/checkout', { body, headers });
-                assert.equal(resp.status, status, resp.body);
-                const parsed = JSON.parse(resp.body);
-                assert.equal(parsed.code, code);
-                const { qwed_ucp_version, ...context } = parsed.context;
-                assert.deepEqual(context, expected);
-                assert.equal(typeof qwed_ucp_version, 'string');
-            });
-        },
-    );
+    const options = { amountFormat: 'minor', specVersion: '2026-04-08' };
+    const cases = [
+        [globalApp, BAD_CHECKOUT, 422, 'VERIFICATION_FAILED', {}],
+        [globalApp, '[1]', 422, 'UNPARSEABLE_REQUEST', {}],
+        [globalApp, '{}', 422, 'UNPARSEABLE_REQUEST', { 'content-type': 'text/plain' }],
+        [unsendableErrorApp, JSON.stringify({ currency: 'US\nX' }), 500, 'INTERNAL_VERIFICATION_ERROR', {}],
+    ];
+    for (const [makeApp, body, status, code, headers] of cases) {
+        await withApp(() => makeApp(options), async server => {
+            const resp = await request(server, 'POST', '/checkout', { body, headers });
+            assert.equal(resp.status, status, resp.body);
+            const parsed = JSON.parse(resp.body);
+            assert.equal(parsed.code, code);
+            const { qwed_ucp_version, ...context } = parsed.context;
+            assert.deepEqual(context, expected);
+            assert.equal(typeof qwed_ucp_version, 'string');
+        });
+    }
 });
 
 test('a request whose path cannot be read is verified', () => {
@@ -342,6 +375,20 @@ test('a request whose path cannot be read is verified', () => {
 
 
 const ITEMS = [{ id: 'a', quantity: 1, price: 500 }];
+
+/**
+ * The checkout with its totals' amounts and line prices as JSON numbers: the
+ * Structure Guard (decimal format) refuses them as text, as Python does.
+ */
+function withNumberAmounts(checkout) {
+    const number = v => (typeof v === 'string' ? Number(v) : v);
+    const out = { ...checkout };
+    if (Array.isArray(out.totals)) out.totals = out.totals.map(t => ({ ...t, amount: number(t.amount) }));
+    if (Array.isArray(out.line_items)) {
+        out.line_items = out.line_items.map(l => ('price' in l ? { ...l, price: number(l.price) } : l));
+    }
+    return out;
+}
 const checkoutWith = totals => ({ currency: 'USD', status: 'ready_for_complete', line_items: ITEMS, totals });
 const sub500 = { type: 'subtotal', amount: '500' };
 const totalOf = amount => ({ type: 'total', amount });
@@ -373,7 +420,11 @@ test('money: a consistent checkout passes, as text and as numbers', () => {
         tax_rate: '0.0825', tax_basis: 'subtotal',
     };
     assert.deepEqual(verifyTotalsMath(full), { verified: true, status: 'VERIFIED', error: null });
-    assert.equal(verifyCheckoutLocally(full).verified, true);
+    // The whole checkout also needs the Structure Guard, which reads amounts
+    // as JSON numbers in the decimal format, as the Python SchemaGuard does.
+    assert.deepEqual(verifyCheckoutLocally(full).details.map(d => d.guard + ' ' + d.status), [
+        'Money Guard VERIFIED', 'State Guard VERIFIED', 'Structure Guard FAILED', 'Line Items Guard VERIFIED']);
+    assert.equal(verifyCheckoutLocally(withNumberAmounts(full)).verified, true);
     // 0.1 + 0.1 + 0.1 is 0.3 exactly, not 0.30000000000000004.
     const floats = {
         totals: [{ type: 'subtotal', amount: 0.1 }, { type: 'fee', amount: 0.2 }, totalOf(0.3)],
@@ -507,7 +558,7 @@ test('basis: the whole checkout carries the most severe verdict', () => {
     const result = verifyCheckoutLocally(yes);
     assert.equal(result.verified, false);
     assert.equal(result.status, 'UNVERIFIABLE');
-    assert.deepEqual(result.details.map(d => d.status), ['VERIFIED', 'UNVERIFIABLE', 'VERIFIED', 'VERIFIED']);
+    assert.deepEqual(result.details.map(d => d.status), ['UNVERIFIABLE', 'VERIFIED', 'VERIFIED', 'VERIFIED']);
 });
 
 test('basis: the middleware blocks the advisory checkouts (422) with a sendable header', async () => {
@@ -522,7 +573,8 @@ test('basis: the middleware blocks the advisory checkouts (422) with a sendable 
             assert.match(resp.headers['x-qwed-error'], /^[\x20-\x7e]+$/);
         });
         const good = PARITY.find(c => c.name.startsWith('GHSA: correct'));
-        const ok = await request(server, 'POST', '/checkout', { body: JSON.stringify({ status: 'incomplete', ...good.checkout }) });
+        const goodBody = withNumberAmounts({ status: 'incomplete', ...good.checkout });
+        const ok = await request(server, 'POST', '/checkout', { body: JSON.stringify(goodBody) });
         assert.equal(ok.status, 200, ok.body);
     } finally {
         server.close();
@@ -619,7 +671,7 @@ test('money: the middleware refuses a checkout with no total (422)', async () =>
             const resp = await request(server, 'POST', '/checkout', { body: JSON.stringify(body) });
             assertBlocked(resp, JSON.stringify(body));
         });
-        const good = { currency: 'USD', totals: [{ type: 'subtotal', amount: '500' }, { type: 'total', amount: '500' }] };
+        const good = { currency: 'USD', totals: [{ type: 'subtotal', amount: 500 }, { type: 'total', amount: 500 }] };
         const ok = await request(server, 'POST', '/checkout', { body: JSON.stringify(good) });
         assert.equal(ok.status, 200, ok.body);
     } finally {
