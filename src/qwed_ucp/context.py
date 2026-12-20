@@ -53,9 +53,12 @@ def _caller_stacklevel() -> int:
 
 def _ours(frame: Any) -> bool:
     code = frame.f_code
-    if code.co_name == "__init__" and isinstance(frame.f_locals.get("self"), ReadingContext):
-        return True
-    return not code.co_filename.startswith("<") and os.path.abspath(code.co_filename).startswith(_PACKAGE + os.sep)
+    if code.co_filename.startswith("<"):
+        # Code with no file: only ReadingContext's own __init__, which
+        # dataclass generates with this module's globals, is ours. A
+        # subclass's __init__, generated or written, belongs to its module.
+        return code.co_name == "__init__" and frame.f_globals.get("__name__") == __name__
+    return os.path.abspath(code.co_filename).startswith(_PACKAGE + os.sep)
 
 # UCP versions whose checkout amounts this release reads. 2026-01-11 and
 # 2026-01-23 wrote discounts as positive amounts and are not supported.

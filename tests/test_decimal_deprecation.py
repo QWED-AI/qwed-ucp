@@ -139,3 +139,22 @@ def test_silencing_a_rebuild_does_not_silence_another_thread():
     finally:
         _REBUILDING.reset(token)
     assert seen == [1]
+
+
+class _OwnInit(ReadingContext):
+    """A subclass with an __init__ of its own: its frame is the integrator's."""
+
+    def __init__(self):
+        super().__init__(amount_format="decimal")  # the line the warning must name
+
+
+def test_a_subclass_s_own_init_is_the_integrator_s_line():
+    import inspect
+
+    lines, start = inspect.getsourcelines(_OwnInit.__init__)
+    expected = start + next(i for i, line in enumerate(lines) if "super().__init__" in line)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _OwnInit()
+    (warning,) = [w for w in caught if str(w.message) == DECIMAL_DEPRECATION]
+    assert (warning.filename, warning.lineno) == (__file__, expected)

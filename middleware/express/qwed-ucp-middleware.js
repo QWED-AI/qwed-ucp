@@ -48,7 +48,9 @@ function createQWEDUCPMiddleware(options = {}) {
     } = options;
     const verifyPaths = listOption(options.verifyPaths, 'verifyPaths', DEFAULT_VERIFY_PATHS);
     const verifyMethods = listOption(options.verifyMethods, 'verifyMethods', DEFAULT_VERIFY_METHODS);
-    const context = makeContext(options);
+    // Read (and checked) here; its deprecation warning waits for every other
+    // option below, so a configuration that throws uses none of it up.
+    const context = readContext(options);
 
     if (typeof blockOnFailure !== 'boolean') {
         throw new TypeError('blockOnFailure must be a boolean');
@@ -66,6 +68,7 @@ function createQWEDUCPMiddleware(options = {}) {
 
     const pathForms = new Set(verifyPaths.flatMap(forms));
     const methods = new Set(verifyMethods.map(m => m.toUpperCase()));
+    warnIfDecimal(context);
 
     return async function qwedUCPMiddleware(req, res, next) {
         if (!shouldVerifyRequest(req, methods, pathForms)) {
@@ -340,27 +343,43 @@ function choice(name, value, allowed, fallback) {
     return value;
 }
 
-/** A frozen context from { amountFormat, specVersion, roundingMode } (or a context). */
+/**
+ * A frozen context from { amountFormat, specVersion, roundingMode } (or a
+ * context), with the decimal format's deprecation warning. For the guards and
+ * verifyCheckoutLocally, which check nothing else before they use it.
+ */
 function makeContext(options) {
+    if (options !== undefined && options !== null && options[CONTEXT]) return options;
+    const context = readContext(options);
+    warnIfDecimal(context);
+    return context;
+}
+
+/** The context alone, checked but without the warning (see createQWEDUCPMiddleware). */
+function readContext(options) {
     if (options === undefined || options === null) options = {};
     if (options[CONTEXT]) return options;
     if (typeof options !== 'object') throw new TypeError('options must be an object');
     const amountFormat = choice('amountFormat', options.amountFormat, AMOUNT_FORMATS, 'minor');
-    const specVersion = choice('specVersion', options.specVersion, SPEC_VERSIONS, DEFAULT_SPEC_VERSION);
-    const roundingMode = choice('roundingMode', options.roundingMode, ROUNDING_MODES, 'half_up');
-    // Only once every option is valid, as in Python: a call that throws makes
-    // no context and must not use up the one warning.
-    if (amountFormat === 'decimal' && !globalThis[DECIMAL_WARNED]) {
-        globalThis[DECIMAL_WARNED] = true;
-        process.emitWarning(DECIMAL_DEPRECATION, { type: 'DeprecationWarning', code: 'QWED_UCP_DECIMAL_FORMAT' });
-    }
     return Object.freeze({
         [CONTEXT]: true,
         amountFormat,
-        specVersion,
-        roundingMode,
+        specVersion: choice('specVersion', options.specVersion, SPEC_VERSIONS, DEFAULT_SPEC_VERSION),
+        roundingMode: choice('roundingMode', options.roundingMode, ROUNDING_MODES, 'half_up'),
         minor: amountFormat === 'minor',
     });
+}
+
+/**
+ * The decimal format's deprecation warning, once per process. Called only
+ * with a context every option of the caller has passed, as in Python: a call
+ * that throws must not use up the one warning.
+ */
+function warnIfDecimal(context) {
+    if (context.amountFormat === 'decimal' && !globalThis[DECIMAL_WARNED]) {
+        globalThis[DECIMAL_WARNED] = true;
+        process.emitWarning(DECIMAL_DEPRECATION, { type: 'DeprecationWarning', code: 'QWED_UCP_DECIMAL_FORMAT' });
+    }
 }
 
 /** The context as results record it, as the Python ReadingContext.as_dict(). */

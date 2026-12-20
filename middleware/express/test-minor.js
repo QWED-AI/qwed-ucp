@@ -196,12 +196,24 @@ test('the decimal format is deprecated: one warning per process, none for minor 
         const again = require(path);
         again.verifyCheckoutLocally({}, { amountFormat: 'decimal' });`);
     assert.equal(twoCopies.split('QWED_UCP_DECIMAL_FORMAT').length - 1, 1, twoCopies);
-    // A call that throws on another option uses up no warning.
-    const invalidFirst = run(`
+    // A call that throws on another option warns not at all, so it uses up no
+    // warning: a run of only such calls prints none. Anything but the expected
+    // refusal is thrown again, so an unrelated crash cannot pass.
+    const refusals = `
         const m = require('./qwed-ucp-middleware');
-        for (const bad of [{ specVersion: 'invalid' }, { roundingMode: 'invalid' }]) {
-            try { m.verifyCheckoutLocally({}, { amountFormat: 'decimal', ...bad }); } catch (e) { /* refused */ }
-        }
+        const refused = (call, expected) => {
+            try { call(); } catch (e) { if (!expected.test(e.message)) throw e; return; }
+            throw new Error('not refused');
+        };
+        refused(() => m.verifyCheckoutLocally({}, { amountFormat: 'decimal', specVersion: 'invalid' }), /specVersion/);
+        refused(() => m.verifyCheckoutLocally({}, { amountFormat: 'decimal', roundingMode: 'invalid' }), /roundingMode/);
+        refused(() => m.createQWEDUCPMiddleware({ amountFormat: 'decimal', blockOnFailure: 'yes' }), /blockOnFailure/);
+        refused(() => m.createQWEDUCPMiddleware({ amountFormat: 'decimal', blockOnFailure: false }), /acknowledgeFailOpen/);
+        refused(() => m.createQWEDUCPMiddleware({ amountFormat: 'decimal', verifyPaths: '/checkout' }), /verifyPaths/);`;
+    assert.doesNotMatch(run(refusals), /QWED_UCP_DECIMAL_FORMAT/);
+    // After them, the first valid decimal call still warns, once.
+    const thenValid = run(`${refusals}
+        m.createQWEDUCPMiddleware({ amountFormat: 'decimal' });
         m.verifyCheckoutLocally({}, { amountFormat: 'decimal' });`);
-    assert.equal(invalidFirst.split('QWED_UCP_DECIMAL_FORMAT').length - 1, 1, invalidFirst);
+    assert.equal(thenValid.split('QWED_UCP_DECIMAL_FORMAT').length - 1, 1, thenValid);
 });
