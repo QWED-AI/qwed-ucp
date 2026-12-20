@@ -22,10 +22,11 @@ The release workflows run two commands:
     python -m evals.release_check report --report eval-results.json --commit SHA
 
         Checks a release's report: it is for the release's own commit, it
-        ran at least one case with both implementations, every case has an
-        id and one of the runner's outcomes, the totals agree with the
-        cases, and there are no false accepts, no disagreements and no
-        errors. eval.yml runs it before it attests the
+        ran at least one checkout case on both implementations, every case
+        has an id of its own, each case's outcome is the one its answer and
+        results give (derived again, never read from the label), the totals
+        count those outcomes, and there are no false accepts, no
+        disagreements and no errors. eval.yml runs it before it attests the
         report, and eval-gate.yml after ``gh attestation verify`` has checked
         that eval.yml on main made the file. Both run the copy on main.
 

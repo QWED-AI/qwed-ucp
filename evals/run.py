@@ -18,8 +18,10 @@ and one with an ``UNVERIFIABLE`` verdict has no known answer and is left out.
 This module never imports qwed_ucp and starts no process: the code under
 check runs only in the two runners, each in its own process, and this module
 reads what they wrote. That is how eval.yml keeps the release's code away
-from the report: its eval job runs the runners, and its attest job, which
-runs none of the release's code, builds the report here.
+from the report: its eval-python and eval-express jobs each run one runner,
+and its report job, which runs none of the release's code, builds the
+report here. Its attest job then checks the report again, attests it and
+attaches it to the draft.
 
     python -m evals.run --runner-cases cases.json
     PYTHONPATH=src python evals/python_runner.py < cases.json > python-results.json

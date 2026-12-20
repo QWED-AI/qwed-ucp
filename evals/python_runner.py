@@ -10,7 +10,7 @@ and writes what came back:
     {"qwed_ucp_version": ..., "python": ..., "results": [{id, status, accepted, error}]}
 
 It decides nothing: no outcome, no report, no commit. evals/run.py builds the
-report from these results, in a process (eval.yml's attest job) that never
+report from these results, in a process (eval.yml's report job) that never
 imports qwed_ucp, so the code under check cannot write its own report.
 
 - ``checkout``: ``UCPVerifier(**options).verify_checkout(checkout)``; accepted
