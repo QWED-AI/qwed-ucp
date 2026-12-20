@@ -1,0 +1,261 @@
+"""The QWED Verification Context document of a checkout's verification (#80)."""
+
+import copy
+import json
+import math
+from pathlib import Path
+
+import jsonschema
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from qwed_ucp import UCPVerifier, __version__
+from qwed_ucp.core import GuardResult, UCPVerificationResult
+from qwed_ucp.types import TrustStatus, aggregate_status
+from qwed_ucp.verification_context import GUARDS
+from tests.test_canonical_json import _document_proof_ref
+
+SCHEMA = json.loads(
+    (Path(__file__).parent / "fixtures" / "qwed_verification" / "verification-context-1.0.schema.json")
+    .read_text(encoding="utf-8"))
+VALIDATOR = jsonschema.Draft202012Validator(SCHEMA)
+
+CHECKOUT = {
+    "ucp": {"version": "2026-08-25"},
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [{"id": "li-1", "quantity": 1, "item": {"id": "sku-1", "price": 10000}}],
+    "totals": [
+        {"type": "subtotal", "amount": 10000},
+        {"type": "tax", "amount": 825},
+        {"type": "total", "amount": 10825},
+    ],
+    "status": "ready_for_complete",
+}
+
+
+def _wrong_total():
+    checkout = copy.deepcopy(CHECKOUT)
+    checkout["totals"][2]["amount"] = 10826
+    return checkout
+
+
+def check_document(document):
+    """Valid under the spec's schema, and its proof_ref resolves."""
+    VALIDATOR.validate(document)
+    proof_ref = document["context"]["evidence"]["proof_ref"]
+    if document["verdict"] == "VERIFIED":
+        assert proof_ref == _document_proof_ref(json.dumps(document))
+    else:
+        assert proof_ref is None
+        assert document["context"]["decision"]["admission"] == "DENY"
+    return document
+
+
+def admission(document):
+    return document["context"]["decision"]["admission"]
+
+
+def test_verified_checkout_is_admitted():
+    result = UCPVerifier().verify_checkout(CHECKOUT)
+    document = check_document(result.to_verification_context())
+    assert (document["verdict"], admission(document)) == ("VERIFIED", "ADMIT")
+    assert document["spec_version"] == "1.0"
+    assert document["context"]["proof"]["verifier"] == "qwed-ucp"
+    assert document["context"]["proof"]["verifier_version"] == __version__
+    assert document["context"]["proof"]["configuration"] == {
+        "implementation": "python",
+        "guards": list(GUARDS),
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up",
+    }
+    assert document["context"]["interpretation"] == {"dialect": "UCP 2026-08-25, signed integer minor units"}
+    evidence = document["context"]["evidence"]["evidence"]
+    assert evidence["checkout_hash"] == result.checkout_hash
+    assert evidence["status"] == "VERIFIED"
+    assert [g["guard"] for g in evidence["guards"]] == list(GUARDS)
+
+
+def test_proven_wrong_checkout_is_verified_and_denied():
+    document = check_document(UCPVerifier().verify_checkout(_wrong_total()).to_verification_context())
+    assert (document["verdict"], admission(document)) == ("VERIFIED", "DENY")
+    assert document["context"]["evidence"]["evidence"]["status"] == "FAILED"
+
+
+def test_no_error_text_or_checkout_value_is_copied():
+    checkout = _wrong_total()
+    checkout["currency"] = "USD"
+    checkout["line_items"][0]["id"] = "SECRET-LINE-ID"
+    text = json.dumps(UCPVerifier().verify_checkout(checkout).to_verification_context())
+    assert "SECRET-LINE-ID" not in text
+    assert "10826" not in text
+
+
+def test_decimal_format():
+    result = UCPVerifier(amount_format="decimal").verify_checkout({
+        "currency": "USD",
+        "line_items": [{"id": "li-1", "quantity": 1, "price": 100.0}],
+        "totals": [{"type": "subtotal", "amount": 100.0}, {"type": "total", "amount": 100.0}],
+        "status": "ready_for_complete",
+    })
+    document = check_document(result.to_verification_context())
+    assert document["context"]["proof"]["configuration"]["spec_version"] is None
+    assert "no UCP version" in document["object"]["formal_statement"]
+
+
+def test_the_reading_context_is_bound():
+    minor = UCPVerifier().verify_checkout(CHECKOUT).to_verification_context()
+    other = UCPVerifier(rounding_mode="half_even").verify_checkout(CHECKOUT).to_verification_context()
+    assert minor["object"]["formal_statement"] != other["object"]["formal_statement"]
+    assert minor["context"]["evidence"]["proof_ref"] != other["context"]["evidence"]["proof_ref"]
+
+
+def test_equal_json_values_hash_alike():
+    as_floats = copy.deepcopy(CHECKOUT)
+    for total in as_floats["totals"]:
+        total["amount"] = float(total["amount"])
+    a = UCPVerifier().verify_checkout(CHECKOUT)
+    b = UCPVerifier().verify_checkout(as_floats)
+    assert a.checkout_hash == b.checkout_hash
+    assert a.status is b.status is TrustStatus.VERIFIED
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, 2**53 + 1, "\ud800"])
+def test_checkout_without_canonical_encoding_is_blocked(value):
+    checkout = copy.deepcopy(CHECKOUT)
+    checkout["note"] = value
+    result = UCPVerifier().verify_checkout(checkout)
+    assert result.checkout_hash is None
+    document = check_document(result.to_verification_context())
+    assert (document["verdict"], admission(document)) == ("BLOCKED", "DENY")
+
+
+def test_engine_error_is_blocked(monkeypatch):
+    verifier = UCPVerifier()
+
+    def boom(_checkout):
+        raise RuntimeError("guard crashed")
+
+    monkeypatch.setattr(verifier.money_guard, "verify", boom)
+    result = verifier.verify_checkout(CHECKOUT)
+    assert result.status is TrustStatus.ENGINE_ERROR
+    document = check_document(result.to_verification_context())
+    assert (document["verdict"], admission(document)) == ("BLOCKED", "DENY")
+    assert "guard crashed" not in json.dumps(document)
+
+
+# A result changed after verify_checkout, or built by hand, is not what the
+# verifier recorded: nothing in it is admitted.
+def _verified():
+    return UCPVerifier().verify_checkout(CHECKOUT)
+
+
+def _tamper_guard_failed(r):
+    r.guards[1].status = TrustStatus.FAILED
+    r.guards[1].verified = False
+
+
+def _tamper_guard_renamed(r):
+    r.guards[0].guard_name = "Money Guard "
+
+
+def _tamper_guard_dropped(r):
+    r.guards.pop()
+
+
+def _tamper_guard_verified_flag(r):
+    r.guards[0].verified = 1
+
+
+def _tamper_verified_flag(r):
+    r.verified = False
+
+
+def _tamper_context_version(r):
+    r.context = dict(r.context, qwed_ucp_version="0.6.0")
+
+
+def _tamper_context_extra_key(r):
+    r.context = dict(r.context, extra=1)
+
+
+def _tamper_context_unknown_format(r):
+    r.context = dict(r.context, amount_format="MINOR")
+
+
+def _tamper_context_not_dict(r):
+    r.context = list(r.context.items())
+
+
+def _tamper_hash_none(r):
+    r.checkout_hash = None
+
+
+def _tamper_hash_upper(r):
+    r.checkout_hash = r.checkout_hash.upper().replace("SHA256", "sha256")
+
+
+def _tamper_hash_short(r):
+    r.checkout_hash = r.checkout_hash[:-1]
+
+
+def _tamper_status_name(r):
+    r.status = "VERIFIED"
+
+
+@pytest.mark.parametrize("tamper", [
+    _tamper_guard_failed, _tamper_guard_renamed, _tamper_guard_dropped, _tamper_guard_verified_flag,
+    _tamper_verified_flag, _tamper_context_version, _tamper_context_extra_key,
+    _tamper_context_unknown_format, _tamper_context_not_dict, _tamper_hash_none, _tamper_hash_upper,
+    _tamper_hash_short, _tamper_status_name,
+])
+def test_a_result_the_verifier_did_not_record_is_never_admitted(tamper):
+    result = _verified()
+    tamper(result)
+    document = check_document(result.to_verification_context())
+    assert admission(document) == "DENY"
+    assert document["verdict"] == "BLOCKED"
+
+
+def test_a_hand_built_result_is_blocked():
+    document = check_document(UCPVerificationResult(verified=True).to_verification_context())
+    assert (document["verdict"], admission(document)) == ("BLOCKED", "DENY")
+
+
+@given(st.lists(st.sampled_from(list(TrustStatus)), min_size=4, max_size=4))
+def test_every_status_maps_as_the_spec_requires(statuses):
+    result = _verified()
+    result.guards = [GuardResult(guard_name=name, status=s) for name, s in zip(GUARDS, statuses)]
+    result.status = aggregate_status(statuses)
+    result.verified = result.status is TrustStatus.VERIFIED
+    document = check_document(result.to_verification_context())
+    expected = {
+        TrustStatus.VERIFIED: ("VERIFIED", "ADMIT"),
+        TrustStatus.FAILED: ("VERIFIED", "DENY"),
+        TrustStatus.UNVERIFIABLE: ("UNVERIFIABLE", "DENY"),
+        TrustStatus.UNSUPPORTED: ("UNVERIFIABLE", "DENY"),
+        TrustStatus.PARTIAL: ("UNVERIFIABLE", "DENY"),
+        TrustStatus.ENGINE_ERROR: ("BLOCKED", "DENY"),
+        TrustStatus.QUARANTINED: ("BLOCKED", "DENY"),
+    }[result.status]
+    assert (document["verdict"], admission(document)) == expected
+
+
+class _Anything:
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        raise RuntimeError(name)
+
+    def __repr__(self):
+        return "_Anything"
+
+
+@pytest.mark.parametrize("result", [None, 1, "VERIFIED", {"verified": True}, _Anything()], ids=repr)
+def test_never_raises(result):
+    from qwed_ucp.verification_context import verification_context
+
+    document = check_document(verification_context(result))
+    assert (document["verdict"], admission(document)) == ("BLOCKED", "DENY")

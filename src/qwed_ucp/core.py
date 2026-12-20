@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+from qwed_ucp.canonical import CanonicalJsonError, sha256_ref
 from qwed_ucp.context import ReadingContext, make_context
 from qwed_ucp.guards.line_items import LineItemsGuard
 from qwed_ucp.guards.money import MoneyGuard
@@ -39,15 +40,39 @@ class UCPVerificationResult:
     # How the amounts were read: amount_format, spec_version, rounding_mode
     # and qwed_ucp_version (see qwed_ucp.context).
     context: dict = field(default_factory=dict)
+    # "sha256:" and the SHA-256 of the checkout's canonical JSON (RFC 8785,
+    # as the QWED Verification Context hashes), or None when the checkout
+    # has no canonical encoding (not plain JSON, NaN, an integer no double
+    # holds exactly). Equal JSON values hash alike: 100 and 100.0 are one
+    # number, as the guards read them.
+    checkout_hash: str | None = None
     
     def __post_init__(self):
         self.verified, self.status = reconcile_trust_status(self.verified, self.status)
+
+    def to_verification_context(self) -> dict[str, Any]:
+        """This result as a QWED Verification Context v1.0 document.
+
+        Gate on ``document["context"]["decision"]["admission"] == "ADMIT"``,
+        not on the verdict: a checkout proven wrong is ``VERIFIED`` with
+        admission ``DENY``. See ``qwed_ucp.verification_context``.
+        """
+        from qwed_ucp.verification_context import verification_context
+
+        return verification_context(self)
     
     def __str__(self) -> str:
         if self.verified:
             return "✅ All guards passed"
         failed = [g for g in self.guards if not g.verified]
         return f"❌ {len(failed)} guard(s) failed: {', '.join(g.guard_name for g in failed)}"
+
+
+def _checkout_hash(checkout: Any) -> str | None:
+    try:
+        return sha256_ref(checkout)
+    except CanonicalJsonError:
+        return None
 
 
 class UCPVerifier:
@@ -165,6 +190,7 @@ class UCPVerifier:
             guards=guards_results,
             error=error,
             context=self.context.as_dict(),
+            checkout_hash=_checkout_hash(checkout),
         )
     
     def _run_guard(self, guard_name: str, guard: Any, checkout: dict[str, Any]) -> GuardResult:
