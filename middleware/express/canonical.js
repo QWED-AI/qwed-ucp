@@ -134,15 +134,17 @@ function checkCheckoutNumbers(value, depth) {
 }
 
 /** The values the encoder writes for a container: every index slot of an
- * array, enumerable or not, or an object's enumerable members. */
-function membersOf(value) {
-    if (!Array.isArray(value)) return Object.keys(value).map(key => value[key]);
-    const members = [];
+ * array, enumerable or not, or an object's enumerable members, one at a
+ * time. */
+function* membersOf(value) {
+    if (!Array.isArray(value)) {
+        for (const key of Object.keys(value)) yield value[key];
+        return;
+    }
     for (let i = 0; i < value.length; i++) {
         const desc = Object.getOwnPropertyDescriptor(value, i);
-        if (desc && 'value' in desc) members.push(desc.value);
+        if (desc && 'value' in desc) yield desc.value;
     }
-    return members;
 }
 
 /** A checkout's hash: sha256Ref, refusing any number beyond +-2**53. */

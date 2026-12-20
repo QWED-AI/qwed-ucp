@@ -175,9 +175,7 @@ for value in (looped, looped_dict, {"note": looped}):
     raise SystemExit("not refused")
 """
     src = str(Path(__file__).parent.parent / "src")
-    try:
-        done = subprocess.run([sys.executable, "-c", script], env={**os.environ, "PYTHONPATH": src},
-                              capture_output=True, text=True, timeout=30)
-    except subprocess.TimeoutExpired:
-        pytest.fail("checkout_ref did not refuse a self-referencing value within 30 seconds")
+    # A run past 30 seconds raises TimeoutExpired, which fails the test.
+    done = subprocess.run([sys.executable, "-c", script], env={**os.environ, "PYTHONPATH": src},
+                          capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr or done.stdout
