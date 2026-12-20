@@ -1,3043 +1,3043 @@
 {
-  "description": "Checkouts whose Verification Context document the Python verifier and the Express middleware must write alike (#80): each guard's verdict and the whole document, byte for byte once canonicalised, proof_ref included. Written by the Python verifier; the Express test (middleware/express/test-context.js) and tests/test_verification_context.py read it.",
-  "cases": [
-    {
-      "name": "minor, verified",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
-        ]
+ "description": "Checkouts whose Verification Context document the Python verifier and the Express middleware must write alike (#80): each guard's verdict and the whole document, byte for byte once canonicalised, proof_ref included. Written by the Python verifier; the Express test (middleware/express/test-context.js) and tests/test_verification_context.py read it.",
+ "cases": [
+  {
+   "name": "minor, verified",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
       },
-      "expected": {
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
+    "status": "VERIFIED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "ADMIT",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
         "status": "VERIFIED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "ADMIT",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
-                "status": "VERIFIED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:444546bc8e376a6afb0dce32409c17d2e8aa47470020fcd305e1a0d785b18c3d"
-            },
-            "decision": {
-              "admission": "ADMIT"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, wrong total",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10826
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:444546bc8e376a6afb0dce32409c17d2e8aa47470020fcd305e1a0d785b18c3d"
       },
-      "expected": {
+      "decision": {
+       "admission": "ADMIT"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, wrong total",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10826
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:2b987c57e62df2e5a9d8844273e0231907fda5b7c70a7cb6890fe80a794c98d5",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:2b987c57e62df2e5a9d8844273e0231907fda5b7c70a7cb6890fe80a794c98d5",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:2b987c57e62df2e5a9d8844273e0231907fda5b7c70a7cb6890fe80a794c98d5",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:c7cd32655231747e74400ff70206445aa642517478ac2834c860c4be4450b4c1"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, wrong tax",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 824
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:c7cd32655231747e74400ff70206445aa642517478ac2834c860c4be4450b4c1"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, wrong tax",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 824
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:2db7ef9185e6fdf90fe091a1d40499393a13bec253444887bf03b4f6d5fa5c4a",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:2db7ef9185e6fdf90fe091a1d40499393a13bec253444887bf03b4f6d5fa5c4a",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:2db7ef9185e6fdf90fe091a1d40499393a13bec253444887bf03b4f6d5fa5c4a",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:80bb9b62adee000b6301222c50bb44412e6ef59d0e58d24a3fa4dde8c2cbd735"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, line with no price",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item"
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:80bb9b62adee000b6301222c50bb44412e6ef59d0e58d24a3fa4dde8c2cbd735"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, line with no price",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item"
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:761169cadcbe705e4849cb9ac762f7b52c986fa85722753ec556b8a59b8d184f",
+    "status": "UNVERIFIABLE",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "UNVERIFIABLE"
+     }
+    ],
+    "verdict": "UNVERIFIABLE",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:761169cadcbe705e4849cb9ac762f7b52c986fa85722753ec556b8a59b8d184f",
         "status": "UNVERIFIABLE",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "UNVERIFIABLE"
-          }
-        ],
-        "verdict": "UNVERIFIABLE",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:761169cadcbe705e4849cb9ac762f7b52c986fa85722753ec556b8a59b8d184f",
-                "status": "UNVERIFIABLE",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "UNVERIFIABLE"
-                  }
-                ]
-              },
-              "proof_ref": null
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "UNVERIFIABLE"
-        }
-      }
-    },
-    {
-      "name": "minor, unknown status",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "shipped",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "UNVERIFIABLE"
+         }
         ]
+       },
+       "proof_ref": null
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "UNVERIFIABLE"
+    }
+   }
+  },
+  {
+   "name": "minor, unknown status",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "shipped",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:74e420f4c14731fab27f262dbcafd273156ddce31a836b965a8fc280100060ef",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:74e420f4c14731fab27f262dbcafd273156ddce31a836b965a8fc280100060ef",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:74e420f4c14731fab27f262dbcafd273156ddce31a836b965a8fc280100060ef",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:a639361c3dd313959f637be909db3e7fc9b418fbfab2bb378d9d665287f3854b"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, rounding half_even",
-      "options": {
-        "rounding_mode": "half_even"
-      },
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:a639361c3dd313959f637be909db3e7fc9b418fbfab2bb378d9d665287f3854b"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, rounding half_even",
+   "options": {
+    "rounding_mode": "half_even"
+   },
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
+    "status": "VERIFIED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "ADMIT",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_even.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_even."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_even"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
         "status": "VERIFIED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "ADMIT",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_even.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_even."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_even"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
-                "status": "VERIFIED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:ba752cb47a7272926fd6434c59023309eddfdc06c3678b122582ee0095f04cf8"
-            },
-            "decision": {
-              "admission": "ADMIT"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, UCP 2026-04-08",
-      "options": {
-        "spec_version": "2026-04-08"
-      },
-      "checkout": {
-        "ucp": {
-          "version": "2026-04-08"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:ba752cb47a7272926fd6434c59023309eddfdc06c3678b122582ee0095f04cf8"
       },
-      "expected": {
+      "decision": {
+       "admission": "ADMIT"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, UCP 2026-04-08",
+   "options": {
+    "spec_version": "2026-04-08"
+   },
+   "checkout": {
+    "ucp": {
+     "version": "2026-04-08"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:03feb30a26dff7470fc75c25650c9e70fb9187c47d1b71b58f29e8b367deeb11",
+    "status": "VERIFIED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "ADMIT",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-04-08, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-04-08, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-04-08, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-04-08, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-04-08",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:03feb30a26dff7470fc75c25650c9e70fb9187c47d1b71b58f29e8b367deeb11",
         "status": "VERIFIED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "ADMIT",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-04-08, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-04-08, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-04-08, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-04-08, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-04-08",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:03feb30a26dff7470fc75c25650c9e70fb9187c47d1b71b58f29e8b367deeb11",
-                "status": "VERIFIED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:6d542078292f26db64ec5c19ad4606876655d2079fa373cd90738223438dc031"
-            },
-            "decision": {
-              "admission": "ADMIT"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, non-ASCII keys and text",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
-        ],
-        "été": "café 😀",
-        "｡": 1,
-        "😀": 2,
-        "z": " "
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
+        ]
+       },
+       "proof_ref": "sha256:6d542078292f26db64ec5c19ad4606876655d2079fa373cd90738223438dc031"
       },
-      "expected": {
+      "decision": {
+       "admission": "ADMIT"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, non-ASCII keys and text",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ],
+    "été": "café 😀",
+    "｡": 1,
+    "😀": 2,
+    "z": " "
+   },
+   "expected": {
+    "checkout_hash": "sha256:bec45ffbeaf7661f070efc1fc15983f7ba467d087c7af210b489138fb9e14924",
+    "status": "VERIFIED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "ADMIT",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:bec45ffbeaf7661f070efc1fc15983f7ba467d087c7af210b489138fb9e14924",
         "status": "VERIFIED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "ADMIT",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:bec45ffbeaf7661f070efc1fc15983f7ba467d087c7af210b489138fb9e14924",
-                "status": "VERIFIED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:ec957be4247827da5ed80a01ea35ce0cf231e75286e3063494c2910d1f377bca"
-            },
-            "decision": {
-              "admission": "ADMIT"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, a fraction in the rate",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 1e-07,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:ec957be4247827da5ed80a01ea35ce0cf231e75286e3063494c2910d1f377bca"
       },
-      "expected": {
+      "decision": {
+       "admission": "ADMIT"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, a fraction in the rate",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 1e-07,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:eebbffcfed7fdeb3190a11af2f4aabc457d9eba0badd169e182c3d92d7c799f1",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:eebbffcfed7fdeb3190a11af2f4aabc457d9eba0badd169e182c3d92d7c799f1",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:eebbffcfed7fdeb3190a11af2f4aabc457d9eba0badd169e182c3d92d7c799f1",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:a2709136173bf640e5a35bfe01894caee57fd9dd88b175cf7e98a8570f4aadf2"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "decimal, verified",
-      "options": {
-        "amount_format": "decimal"
-      },
-      "checkout": {
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "quantity": 2,
-            "price": 50.0
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 100.0
-          },
-          {
-            "type": "tax",
-            "amount": 8.25
-          },
-          {
-            "type": "total",
-            "amount": 108.25
-          }
+         {
+          "guard": "Money Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:a2709136173bf640e5a35bfe01894caee57fd9dd88b175cf7e98a8570f4aadf2"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "decimal, verified",
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "quantity": 2,
+      "price": 50.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:7a5932e3b1b30c341b637fa0b69bfea3e5cf49f04460eeb101e8ffbc5d8d82ca",
+    "status": "VERIFIED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "ADMIT",
+    "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "qwed-ucp decimal, positive major units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "qwed-ucp decimal, positive major units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "decimal",
+        "spec_version": null,
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:7a5932e3b1b30c341b637fa0b69bfea3e5cf49f04460eeb101e8ffbc5d8d82ca",
         "status": "VERIFIED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "ADMIT",
-        "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "qwed-ucp decimal, positive major units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "qwed-ucp decimal, positive major units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "decimal",
-                "spec_version": null,
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:7a5932e3b1b30c341b637fa0b69bfea3e5cf49f04460eeb101e8ffbc5d8d82ca",
-                "status": "VERIFIED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:502e0fd44ab36747bd4cbf38db4196868def890690c9180458360812292fbb29"
-            },
-            "decision": {
-              "admission": "ADMIT"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "decimal, wrong tax",
-      "options": {
-        "amount_format": "decimal"
-      },
-      "checkout": {
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "quantity": 2,
-            "price": 50.0
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 100.0
-          },
-          {
-            "type": "tax",
-            "amount": 8.24
-          },
-          {
-            "type": "total",
-            "amount": 108.25
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:502e0fd44ab36747bd4cbf38db4196868def890690c9180458360812292fbb29"
       },
-      "expected": {
+      "decision": {
+       "admission": "ADMIT"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "decimal, wrong tax",
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "quantity": 2,
+      "price": 50.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.24
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:cfaf3d5f231dc84f65ae3c1bd28c06865423176cdcc9a3355dc660982d62e87f",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "qwed-ucp decimal, positive major units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "qwed-ucp decimal, positive major units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "decimal",
+        "spec_version": null,
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:cfaf3d5f231dc84f65ae3c1bd28c06865423176cdcc9a3355dc660982d62e87f",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "qwed-ucp decimal, positive major units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "qwed-ucp decimal, positive major units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "decimal",
-                "spec_version": null,
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:cfaf3d5f231dc84f65ae3c1bd28c06865423176cdcc9a3355dc660982d62e87f",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:ddbe60c1e01a0b072c84cd14fc871fb7715c5e84970e8e1d1c314bb8157e37c1"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, Structure: lowercase currency",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "usd",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:ddbe60c1e01a0b072c84cd14fc871fb7715c5e84970e8e1d1c314bb8157e37c1"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, Structure: lowercase currency",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "usd",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:fe1ecfe83583f3108afd5032ebc68358d93d18b6c6c089ec1e86258cf97d8b7c",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:fe1ecfe83583f3108afd5032ebc68358d93d18b6c6c089ec1e86258cf97d8b7c",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:fe1ecfe83583f3108afd5032ebc68358d93d18b6c6c089ec1e86258cf97d8b7c",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:309430d954bcd22f54d100ed9509c65c9756a8c392b40ac2752c43366249e829"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, Structure: currency with a trailing newline",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD\n",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:309430d954bcd22f54d100ed9509c65c9756a8c392b40ac2752c43366249e829"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, Structure: currency with a trailing newline",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD\n",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:9ea81772aa85550ecef2a23b860356e012a6e05b764f884161c62b0aac83aead",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "UNVERIFIABLE"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "UNVERIFIABLE"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:9ea81772aa85550ecef2a23b860356e012a6e05b764f884161c62b0aac83aead",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "UNVERIFIABLE"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "UNVERIFIABLE"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:9ea81772aa85550ecef2a23b860356e012a6e05b764f884161c62b0aac83aead",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "UNVERIFIABLE"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "UNVERIFIABLE"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:67d1c1d74d160a5dfe83d8637127102a026c070d738891be6d52978c0055f1b7"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, Structure: currency of four letters",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USDT",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "UNVERIFIABLE"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "UNVERIFIABLE"
+         }
         ]
+       },
+       "proof_ref": "sha256:67d1c1d74d160a5dfe83d8637127102a026c070d738891be6d52978c0055f1b7"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, Structure: currency of four letters",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USDT",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:c2ffd224819195e92d0024257fccd9f5f605729a13dcbfed4e2fa0dc46b1bab8",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:c2ffd224819195e92d0024257fccd9f5f605729a13dcbfed4e2fa0dc46b1bab8",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:c2ffd224819195e92d0024257fccd9f5f605729a13dcbfed4e2fa0dc46b1bab8",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:d4d21a5200379089cd5215892ade7f335f08533b7d99fc263840c0284ab581fd"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, Structure: no line_items",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "incomplete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:d4d21a5200379089cd5215892ade7f335f08533b7d99fc263840c0284ab581fd"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, Structure: no line_items",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "incomplete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:a8ccaf64c2875f77fa9ee6a9323c2b946de9bd5608c6e6ba9f8291a6d00c1124",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "FAILED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:a8ccaf64c2875f77fa9ee6a9323c2b946de9bd5608c6e6ba9f8291a6d00c1124",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "FAILED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:a8ccaf64c2875f77fa9ee6a9323c2b946de9bd5608c6e6ba9f8291a6d00c1124",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "FAILED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:c5380c69fc37760cf51d64f13e7368c5a9d2324d20be757ab273aec2013e9e29"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, Structure: status null",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": null,
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "FAILED"
+         }
         ]
+       },
+       "proof_ref": "sha256:c5380c69fc37760cf51d64f13e7368c5a9d2324d20be757ab273aec2013e9e29"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, Structure: status null",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": null,
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:fdc72f3fd8634e61fb9c3d886e0b3bacb01d32bcd17455b87dca3382514bd4d2",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:fdc72f3fd8634e61fb9c3d886e0b3bacb01d32bcd17455b87dca3382514bd4d2",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:fdc72f3fd8634e61fb9c3d886e0b3bacb01d32bcd17455b87dca3382514bd4d2",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:f46ac1535f4d236726321392da8db0a12ffc27bd7f2abb6ebe417d0b3886607a"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, Structure: quantity 0",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 0
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:f46ac1535f4d236726321392da8db0a12ffc27bd7f2abb6ebe417d0b3886607a"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, Structure: quantity 0",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:dbc176e86dc256bd85bbfd102c70c395497c0292e328fc3298ad80b4cff384c9",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "FAILED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:dbc176e86dc256bd85bbfd102c70c395497c0292e328fc3298ad80b4cff384c9",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "FAILED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:dbc176e86dc256bd85bbfd102c70c395497c0292e328fc3298ad80b4cff384c9",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "FAILED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:f1b7fcdcd7874092dcffa30823e7c91d747fffdb27678ed12f6e5519575988fb"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, Structure: a total that is not an object",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          },
-          "fee"
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "FAILED"
+         }
         ]
+       },
+       "proof_ref": "sha256:f1b7fcdcd7874092dcffa30823e7c91d747fffdb27678ed12f6e5519575988fb"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, Structure: a total that is not an object",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     },
+     "fee"
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:ff4fd1affd0bd48c4c6fb765680804d88a4f1c8460a5b895a8b39a71ea3d0db7",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:ff4fd1affd0bd48c4c6fb765680804d88a4f1c8460a5b895a8b39a71ea3d0db7",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:ff4fd1affd0bd48c4c6fb765680804d88a4f1c8460a5b895a8b39a71ea3d0db7",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:dc240fd1964ae03a0ad2aa59244ea3a7f4dbf2b1f37f64163b046efe6f93e214"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, Structure: integral amounts written with a fraction",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000.0
-          },
-          {
-            "type": "tax",
-            "amount": 825.0
-          },
-          {
-            "type": "total",
-            "amount": 10825.0
-          }
+         {
+          "guard": "Money Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:dc240fd1964ae03a0ad2aa59244ea3a7f4dbf2b1f37f64163b046efe6f93e214"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, Structure: integral amounts written with a fraction",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000.0
+     },
+     {
+      "type": "tax",
+      "amount": 825.0
+     },
+     {
+      "type": "total",
+      "amount": 10825.0
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
+    "status": "VERIFIED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "ADMIT",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
         "status": "VERIFIED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "ADMIT",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:2d6aec36371295345310ded82c95545102074dc1a0495885d28f6a7bedd2e9d4",
-                "status": "VERIFIED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:444546bc8e376a6afb0dce32409c17d2e8aa47470020fcd305e1a0d785b18c3d"
-            },
-            "decision": {
-              "admission": "ADMIT"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "decimal, Structure: an amount as text",
-      "options": {
-        "amount_format": "decimal"
-      },
-      "checkout": {
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "quantity": 2,
-            "price": 50.0
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": "100.0"
-          },
-          {
-            "type": "tax",
-            "amount": "8.25"
-          },
-          {
-            "type": "total",
-            "amount": "108.25"
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:444546bc8e376a6afb0dce32409c17d2e8aa47470020fcd305e1a0d785b18c3d"
       },
-      "expected": {
+      "decision": {
+       "admission": "ADMIT"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "decimal, Structure: an amount as text",
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "quantity": 2,
+      "price": 50.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": "100.0"
+     },
+     {
+      "type": "tax",
+      "amount": "8.25"
+     },
+     {
+      "type": "total",
+      "amount": "108.25"
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:34f0acf00dd2114ac5a26f64ca29740052f8549a315ddc4f7aa2653e57c93dbe",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "qwed-ucp decimal, positive major units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "qwed-ucp decimal, positive major units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "decimal",
+        "spec_version": null,
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:34f0acf00dd2114ac5a26f64ca29740052f8549a315ddc4f7aa2653e57c93dbe",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "qwed-ucp decimal, positive major units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "qwed-ucp decimal, positive major units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "decimal",
-                "spec_version": null,
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:34f0acf00dd2114ac5a26f64ca29740052f8549a315ddc4f7aa2653e57c93dbe",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:a56d2f0ef4472ec0d7327047d0a031408383e6aff37a723de121bcf614517d97"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "decimal, Structure: a line item without an id",
-      "options": {
-        "amount_format": "decimal"
-      },
-      "checkout": {
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "quantity": 2,
-            "price": 50.0
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 100.0
-          },
-          {
-            "type": "tax",
-            "amount": 8.25
-          },
-          {
-            "type": "total",
-            "amount": 108.25
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:a56d2f0ef4472ec0d7327047d0a031408383e6aff37a723de121bcf614517d97"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "decimal, Structure: a line item without an id",
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "quantity": 2,
+      "price": 50.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:f22ec89c0b69b7c05a9dd186a67fdccbe39fe8d3574e1c612d4ca064ed54d3e9",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "qwed-ucp decimal, positive major units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "qwed-ucp decimal, positive major units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "decimal",
+        "spec_version": null,
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:f22ec89c0b69b7c05a9dd186a67fdccbe39fe8d3574e1c612d4ca064ed54d3e9",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "qwed-ucp decimal, positive major units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "qwed-ucp decimal, positive major units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "decimal",
-                "spec_version": null,
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:f22ec89c0b69b7c05a9dd186a67fdccbe39fe8d3574e1c612d4ca064ed54d3e9",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:01b7d91ed82adbbff05ee0f7a31dd8f1d46791e76cc472c67d7ccd62045277df"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "decimal, Structure: a total type in capitals",
-      "options": {
-        "amount_format": "decimal"
-      },
-      "checkout": {
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "quantity": 2,
-            "price": 50.0
-          }
-        ],
-        "totals": [
-          {
-            "type": "SUBTOTAL",
-            "amount": 100.0
-          },
-          {
-            "type": "tax",
-            "amount": 8.25
-          },
-          {
-            "type": "total",
-            "amount": 108.25
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:01b7d91ed82adbbff05ee0f7a31dd8f1d46791e76cc472c67d7ccd62045277df"
       },
-      "expected": {
+      "decision": {
+       "admission": "DENY"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "decimal, Structure: a total type in capitals",
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "quantity": 2,
+      "price": 50.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "SUBTOTAL",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:41e376c885474d33f951b932f14d1b99cb086f6fd1296357b5ab0a2eeea0d115",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "qwed-ucp decimal, positive major units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "qwed-ucp decimal, positive major units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "decimal",
+        "spec_version": null,
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:41e376c885474d33f951b932f14d1b99cb086f6fd1296357b5ab0a2eeea0d115",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "qwed-ucp decimal, positive major units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "qwed-ucp decimal, positive major units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "decimal",
-                "spec_version": null,
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:41e376c885474d33f951b932f14d1b99cb086f6fd1296357b5ab0a2eeea0d115",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:9cd8bf0db16aba9ed5ce4272326b0c96a4dbf62e54837c0e0d29cfd7cc94b0d2"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
+        ]
+       },
+       "proof_ref": "sha256:9cd8bf0db16aba9ed5ce4272326b0c96a4dbf62e54837c0e0d29cfd7cc94b0d2"
+      },
+      "decision": {
+       "admission": "DENY"
       }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "decimal, Structure: an order that is not an object",
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "quantity": 2,
+      "price": 50.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ],
+    "order": "ord_1"
+   },
+   "expected": {
+    "checkout_hash": "sha256:ac7aa7ec6a0da54edb51ff8cf4c8016ca31fb301e8f654e9bec95377ce0fc96a",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "qwed-ucp decimal, positive major units"
     },
-    {
-      "name": "decimal, Structure: an order that is not an object",
-      "options": {
-        "amount_format": "decimal"
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "qwed-ucp decimal, positive major units"
       },
-      "checkout": {
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "quantity": 2,
-            "price": 50.0
-          }
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
         ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 100.0
-          },
-          {
-            "type": "tax",
-            "amount": 8.25
-          },
-          {
-            "type": "total",
-            "amount": 108.25
-          }
-        ],
-        "order": "ord_1"
+        "amount_format": "decimal",
+        "spec_version": null,
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
       },
-      "expected": {
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:ac7aa7ec6a0da54edb51ff8cf4c8016ca31fb301e8f654e9bec95377ce0fc96a",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "qwed-ucp decimal, positive major units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "qwed-ucp decimal, positive major units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "decimal",
-                "spec_version": null,
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:ac7aa7ec6a0da54edb51ff8cf4c8016ca31fb301e8f654e9bec95377ce0fc96a",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:8e0064f4f2467de7e6514dcdded91dcf7ddc605ddd9966e5b463e51ee7d2e44c"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
+        ]
+       },
+       "proof_ref": "sha256:8e0064f4f2467de7e6514dcdded91dcf7ddc605ddd9966e5b463e51ee7d2e44c"
+      },
+      "decision": {
+       "admission": "DENY"
       }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "decimal, Structure: an order of null",
+   "options": {
+    "amount_format": "decimal"
+   },
+   "checkout": {
+    "id": "chk_1",
+    "status": "ready_for_complete",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "quantity": 2,
+      "price": 50.0
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 100.0
+     },
+     {
+      "type": "tax",
+      "amount": 8.25
+     },
+     {
+      "type": "total",
+      "amount": 108.25
+     }
+    ],
+    "order": null
+   },
+   "expected": {
+    "checkout_hash": "sha256:2fcb566968aad32ebbe94c3d0f4ffd185730f2aa17541e98854df016018e55aa",
+    "status": "VERIFIED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "ADMIT",
+    "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "qwed-ucp decimal, positive major units"
     },
-    {
-      "name": "decimal, Structure: an order of null",
-      "options": {
-        "amount_format": "decimal"
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "qwed-ucp decimal, positive major units"
       },
-      "checkout": {
-        "id": "chk_1",
-        "status": "ready_for_complete",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "quantity": 2,
-            "price": 50.0
-          }
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
         ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 100.0
-          },
-          {
-            "type": "tax",
-            "amount": 8.25
-          },
-          {
-            "type": "total",
-            "amount": 108.25
-          }
-        ],
-        "order": null
+        "amount_format": "decimal",
+        "spec_version": null,
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
       },
-      "expected": {
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:2fcb566968aad32ebbe94c3d0f4ffd185730f2aa17541e98854df016018e55aa",
         "status": "VERIFIED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "ADMIT",
-        "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "qwed-ucp decimal, positive major units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow qwed-ucp's decimal format (positive decimal major units, as before 0.7.0; no UCP version); computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "qwed-ucp decimal, positive major units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "decimal",
-                "spec_version": null,
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:2fcb566968aad32ebbe94c3d0f4ffd185730f2aa17541e98854df016018e55aa",
-                "status": "VERIFIED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:c9462abc11613f1fdd06ddd503a04a5374e6cc45a98bb6a1b2d10ac7a3217424"
-            },
-            "decision": {
-              "admission": "ADMIT"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
-      }
-    },
-    {
-      "name": "minor, State: completed without an order",
-      "options": {},
-      "checkout": {
-        "ucp": {
-          "version": "2026-08-25"
-        },
-        "id": "chk_1",
-        "status": "completed",
-        "currency": "USD",
-        "tax_rate": 0.0825,
-        "line_items": [
-          {
-            "id": "li_1",
-            "item": {
-              "id": "var_1",
-              "title": "Item",
-              "price": 5000
-            },
-            "quantity": 2
-          }
-        ],
-        "totals": [
-          {
-            "type": "subtotal",
-            "amount": 10000
-          },
-          {
-            "type": "tax",
-            "amount": 825
-          },
-          {
-            "type": "total",
-            "amount": 10825
-          }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
         ]
+       },
+       "proof_ref": "sha256:c9462abc11613f1fdd06ddd503a04a5374e6cc45a98bb6a1b2d10ac7a3217424"
       },
-      "expected": {
+      "decision": {
+       "admission": "ADMIT"
+      }
+     },
+     "verdict": "VERIFIED"
+    }
+   }
+  },
+  {
+   "name": "minor, State: completed without an order",
+   "options": {},
+   "checkout": {
+    "ucp": {
+     "version": "2026-08-25"
+    },
+    "id": "chk_1",
+    "status": "completed",
+    "currency": "USD",
+    "tax_rate": 0.0825,
+    "line_items": [
+     {
+      "id": "li_1",
+      "item": {
+       "id": "var_1",
+       "title": "Item",
+       "price": 5000
+      },
+      "quantity": 2
+     }
+    ],
+    "totals": [
+     {
+      "type": "subtotal",
+      "amount": 10000
+     },
+     {
+      "type": "tax",
+      "amount": 825
+     },
+     {
+      "type": "total",
+      "amount": 10825
+     }
+    ]
+   },
+   "expected": {
+    "checkout_hash": "sha256:25b026a70cd907147f85156e15f2381bef091b8f212de2779b1dfb6ad4f8a3f1",
+    "status": "FAILED",
+    "guards": [
+     {
+      "guard": "Money Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "State Guard",
+      "status": "FAILED"
+     },
+     {
+      "guard": "Structure Guard",
+      "status": "VERIFIED"
+     },
+     {
+      "guard": "Line Items Guard",
+      "status": "VERIFIED"
+     }
+    ],
+    "verdict": "VERIFIED",
+    "admission": "DENY",
+    "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
+    "interpretation": {
+     "dialect": "UCP 2026-08-25, signed integer minor units"
+    },
+    "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
+    "document": {
+     "spec_version": "1.0",
+     "object": {
+      "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
+     },
+     "context": {
+      "interpretation": {
+       "dialect": "UCP 2026-08-25, signed integer minor units"
+      },
+      "proof": {
+       "verifier": "qwed-ucp",
+       "verifier_version": "0.7.1",
+       "configuration": {
+        "guards": [
+         "Money Guard",
+         "State Guard",
+         "Structure Guard",
+         "Line Items Guard"
+        ],
+        "amount_format": "minor",
+        "spec_version": "2026-08-25",
+        "rounding_mode": "half_up"
+       },
+       "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
+      },
+      "evidence": {
+       "evidence": {
         "checkout_hash": "sha256:25b026a70cd907147f85156e15f2381bef091b8f212de2779b1dfb6ad4f8a3f1",
         "status": "FAILED",
         "guards": [
-          {
-            "guard": "Money Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "State Guard",
-            "status": "FAILED"
-          },
-          {
-            "guard": "Structure Guard",
-            "status": "VERIFIED"
-          },
-          {
-            "guard": "Line Items Guard",
-            "status": "VERIFIED"
-          }
-        ],
-        "verdict": "VERIFIED",
-        "admission": "DENY",
-        "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up.",
-        "interpretation": {
-          "dialect": "UCP 2026-08-25, signed integer minor units"
-        },
-        "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT",
-        "document": {
-          "spec_version": "1.0",
-          "object": {
-            "formal_statement": "The checkout's amounts, line items and state follow UCP 2026-08-25, amounts in signed integer minor units; computed amounts are rounded half_up."
-          },
-          "context": {
-            "interpretation": {
-              "dialect": "UCP 2026-08-25, signed integer minor units"
-            },
-            "proof": {
-              "verifier": "qwed-ucp",
-              "verifier_version": "0.7.1",
-              "configuration": {
-                "guards": [
-                  "Money Guard",
-                  "State Guard",
-                  "Structure Guard",
-                  "Line Items Guard"
-                ],
-                "amount_format": "minor",
-                "spec_version": "2026-08-25",
-                "rounding_mode": "half_up"
-              },
-              "outcome_treatment": "FAILED is VERIFIED with admission DENY; UNVERIFIABLE, UNSUPPORTED and PARTIAL are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT"
-            },
-            "evidence": {
-              "evidence": {
-                "checkout_hash": "sha256:25b026a70cd907147f85156e15f2381bef091b8f212de2779b1dfb6ad4f8a3f1",
-                "status": "FAILED",
-                "guards": [
-                  {
-                    "guard": "Money Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "State Guard",
-                    "status": "FAILED"
-                  },
-                  {
-                    "guard": "Structure Guard",
-                    "status": "VERIFIED"
-                  },
-                  {
-                    "guard": "Line Items Guard",
-                    "status": "VERIFIED"
-                  }
-                ]
-              },
-              "proof_ref": "sha256:cac2950f199dcfcb6185d8e9b79f40ae70070b96a659cd8923d6022b16d78325"
-            },
-            "decision": {
-              "admission": "DENY"
-            }
-          },
-          "verdict": "VERIFIED"
-        }
+         {
+          "guard": "Money Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "State Guard",
+          "status": "FAILED"
+         },
+         {
+          "guard": "Structure Guard",
+          "status": "VERIFIED"
+         },
+         {
+          "guard": "Line Items Guard",
+          "status": "VERIFIED"
+         }
+        ]
+       },
+       "proof_ref": "sha256:cac2950f199dcfcb6185d8e9b79f40ae70070b96a659cd8923d6022b16d78325"
+      },
+      "decision": {
+       "admission": "DENY"
       }
+     },
+     "verdict": "VERIFIED"
     }
-  ]
+   }
+  }
+ ]
 }
