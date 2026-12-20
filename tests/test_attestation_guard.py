@@ -1034,14 +1034,16 @@ class TestTokenNamesTheVerificationContext:
             "proof_ref": document["context"]["evidence"]["proof_ref"],
         }
         assert document["context"]["evidence"]["evidence"]["checkout_hash"] == payload["checkout_hash"]
-        assert "engine" not in payload and "verification_mode" not in payload
+        assert "engine" not in payload
+        assert "verification_mode" not in payload
 
     def test_receipt_carries_the_document(self):
         receipt = self.guard.create_receipt(
             verified_checkout(), None, attestation_id="a-1", transaction_attempt_id="attempt-1")
         assert receipt["verified"] is True
         assert receipt["verification_context"]["context"]["decision"]["admission"] == "ADMIT"
-        assert "engine" not in receipt and "verification_mode" not in receipt
+        assert "engine" not in receipt
+        assert "verification_mode" not in receipt
 
     def test_receipt_of_a_failing_checkout_carries_a_denying_document(self):
         receipt = self.guard.create_receipt(
@@ -1171,7 +1173,8 @@ class TestCheckoutBindingVariants:
         accepts = lambda co: self.guard.verify_attestation(
             token, expected_transaction_attempt_id="a", expected_request_nonce="n",
             expected_checkout=co, consume=False).verified
-        assert accepts(nfc) and not accepts(nfd)
+        assert accepts(nfc)
+        assert not accepts(nfd)
 
     @pytest.mark.parametrize("value", [2**53 + 1, "\ud800", float("nan")], ids=["inexact", "surrogate", "nan"])
     def test_a_checkout_the_encoding_cannot_hold_is_refused(self, value):

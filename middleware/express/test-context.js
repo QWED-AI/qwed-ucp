@@ -85,7 +85,7 @@ function readJsonText(text) {
         return JSON.parse(match[0]);
     }
     function number() {
-        const match = /^-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(i));
+        const match = /^-?(?:0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/.exec(text.slice(i));
         if (!match) fail('not JSON');
         i += match[0].length;
         const n = Number(match[0]);
@@ -147,7 +147,7 @@ test('canonical encoding refuses what JSON cannot hold', () => {
     const accessor = Object.defineProperty({}, 'a', { get: () => 1, enumerable: true });
     let deep = [];
     for (let i = 0; i < 200; i++) deep = [deep];
-    for (const value of [NaN, Infinity, -Infinity, undefined, 1n, () => 1, Symbol('s'), new Date(0),
+    for (const value of [Number.NaN, Infinity, -Infinity, undefined, 1n, () => 1, Symbol('s'), new Date(0),
         new Map(), Buffer.from('x'), '\ud800', 'a\udc00', { '\ud800': 1 }, holed, Sub.from([1]),
         accessor, { [Symbol('k')]: 1 }, deep]) {
         assert.throws(() => canonicalJson(value), CanonicalJsonError, String(typeof value));
@@ -160,7 +160,7 @@ test('canonical encoding refuses what JSON cannot hold', () => {
 /** The document is whole and keeps the spec's verdict invariants. */
 function checkDocument(document) {
     assert.equal(document.spec_version, '1.0');
-    assert.deepEqual(Object.keys(document).sort(), ['context', 'object', 'spec_version', 'verdict']);
+    assert.deepEqual(new Set(Object.keys(document)), new Set(['context', 'object', 'spec_version', 'verdict']));
     const proofRef = document.context.evidence.proof_ref;
     if (document.verdict === 'VERIFIED') {
         assert.equal(proofRef, documentProofRef(JSON.stringify(document)));
@@ -245,7 +245,7 @@ test('toVerificationContext never throws', () => {
 });
 
 test('a checkout without a canonical encoding is BLOCKED', () => {
-    for (const note of [NaN, Infinity, '\ud800', 1n]) {
+    for (const note of [Number.NaN, Infinity, '\ud800', 1n]) {
         const checkout = structuredClone(VERIFIED_CASE.checkout);
         checkout.note = note;
         const result = m.verifyCheckoutLocally(checkout);
@@ -275,7 +275,7 @@ const VARIANTS = {
     'trailing newline': v => v + '\n',
     'zero-width space': v => v.slice(0, 1) + '\u200b' + v.slice(1),
     'Cyrillic look-alike': v => v.replace(/a/g, '\u0430').replace(/e/g, '\u0435').replace(/o/g, '\u043e'),
-    fullwidth: v => v.replace(/[!-~]/g, c => String.fromCharCode(c.charCodeAt(0) + 0xfee0)),
+    fullwidth: v => v.replace(/[!-~]/g, c => String.fromCodePoint(c.codePointAt(0) + 0xfee0)),
     'underscore for space': v => v.replace(/[ -]/g, '_'),
     'hyphen for underscore': v => v.replace(/_/g, '-'),
     glued: v => v.replace(/[ _]/g, ''),
@@ -308,7 +308,7 @@ test('adversarial variants of every value the admission reads are never admitted
         }
     }
     for (const value of [1, 'true', 'True', null, {}]) {
-        assert.equal(admitted(r => { r.verified = value; }), false, `verified ${String(value)}`);
+        assert.equal(admitted(r => { r.verified = value; }), false, `verified ${JSON.stringify(value)}`);
     }
 });
 

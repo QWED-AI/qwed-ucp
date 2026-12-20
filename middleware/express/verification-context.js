@@ -29,8 +29,9 @@ const OUTCOME_TREATMENT =
     'are UNVERIFIABLE; ENGINE_ERROR and QUARANTINED are BLOCKED; only VERIFIED is ADMIT';
 const VERDICTS = { VERIFIED: 'VERIFIED', FAILED: 'VERIFIED', UNVERIFIABLE: 'UNVERIFIABLE' };
 const SEVERITY = ['FAILED', 'UNVERIFIABLE', 'VERIFIED'];
-const SPEC_VERSIONS = ['2026-04-08', '2026-08-25'];
-const ROUNDING_MODES = ['half_up', 'half_even', 'down', 'up'];
+const SPEC_VERSIONS = new Set(['2026-04-08', '2026-08-25']);
+const ROUNDING_MODES = new Set(['half_up', 'half_even', 'down', 'up']);
+const CONTEXT_KEYS = ['amount_format', 'qwed_ucp_version', 'rounding_mode', 'spec_version'];
 const HASH = /^sha256:[0-9a-f]{64}$/;
 
 function formalStatement(context) {
@@ -57,15 +58,14 @@ const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key) ?
 /** The context a result records, if it is exactly what this release records. */
 function readingContext(recorded) {
     if (recorded === null || typeof recorded !== 'object' || Array.isArray(recorded)) return null;
-    const keys = Object.keys(recorded).sort();
-    const expected = ['amount_format', 'qwed_ucp_version', 'rounding_mode', 'spec_version'];
-    if (keys.length !== expected.length || keys.some((key, i) => key !== expected[i])) return null;
+    const keys = Object.keys(recorded);
+    if (keys.length !== CONTEXT_KEYS.length || !CONTEXT_KEYS.every(key => keys.includes(key))) return null;
     const format = own(recorded, 'amount_format');
     const spec = own(recorded, 'spec_version');
     const rounding = own(recorded, 'rounding_mode');
     if (own(recorded, 'qwed_ucp_version') !== PACKAGE_VERSION) return null;
-    if (!ROUNDING_MODES.includes(rounding)) return null;
-    if (format === 'minor' ? !SPEC_VERSIONS.includes(spec) : !(format === 'decimal' && spec === null)) {
+    if (!ROUNDING_MODES.has(rounding)) return null;
+    if (format === 'minor' ? !SPEC_VERSIONS.has(spec) : !(format === 'decimal' && spec === null)) {
         return null;
     }
     return { amount_format: format, spec_version: spec, rounding_mode: rounding };
@@ -151,7 +151,9 @@ function toVerificationContext(result) {
             verdict: VERDICTS[status],
             admission: status === 'VERIFIED' ? 'ADMIT' : 'DENY',
         });
-    } catch (error) {
+    } catch {
+        // Fail closed: whatever the result holds (a getter that throws, a
+        // proxy), what cannot be stated is BLOCKED, never an error.
         return blocked();
     }
 }

@@ -23,6 +23,7 @@ import math
 from typing import Any
 
 SHA256_PREFIX = "sha256:"
+_INEXACT_INTEGER = "an integer no IEEE-754 double holds exactly"
 _MAX_DEPTH = 64
 
 
@@ -76,9 +77,9 @@ def _integer(value: int) -> str:
     try:
         as_double = float(value)
     except OverflowError:
-        raise CanonicalJsonError("an integer no IEEE-754 double holds exactly") from None
+        raise CanonicalJsonError(_INEXACT_INTEGER) from None
     if int(as_double) != value:
-        raise CanonicalJsonError("an integer no IEEE-754 double holds exactly")
+        raise CanonicalJsonError(_INEXACT_INTEGER)
     return _number(as_double)
 
 
@@ -130,7 +131,7 @@ def _exact_integer(digits: str) -> int:
     try:
         value = int(digits)
     except ValueError:  # more digits than int_max_str_digits
-        raise CanonicalJsonError("an integer no IEEE-754 double holds exactly") from None
+        raise CanonicalJsonError(_INEXACT_INTEGER) from None
     _integer(value)
     return value
 

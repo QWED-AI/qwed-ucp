@@ -26,7 +26,20 @@ class CanonicalJsonError extends Error {
     }
 }
 
+// Object keys sort by UTF-16 code units, as RFC 8785 requires: the order
+// JavaScript's < and > give strings. Not localeCompare, which sorts by
+// locale and would give another encoding.
+function byCodeUnits(a, b) {
+    if (a < b) return -1;
+    return a > b ? 1 : 0;
+}
+
 function string(value) {
+    if (typeof value !== 'string') {
+        throw new CanonicalJsonError('only strings are written as JSON strings');
+    }
+    // charCodeAt, not codePointAt: a lone surrogate is found by its UTF-16
+    // code unit.
     for (let i = 0; i < value.length; i++) {
         const unit = value.charCodeAt(i);
         if (unit >= 0xd800 && unit <= 0xdbff) {
@@ -86,7 +99,7 @@ function encode(value, depth) {
     if (Object.getOwnPropertySymbols(value).length) {
         throw new CanonicalJsonError('an object with symbol keys');
     }
-    const keys = Object.keys(value).sort();
+    const keys = Object.keys(value).sort(byCodeUnits);
     const members = keys.map(key => {
         const desc = Object.getOwnPropertyDescriptor(value, key);
         if (!('value' in desc)) throw new CanonicalJsonError('an object with an accessor property');
