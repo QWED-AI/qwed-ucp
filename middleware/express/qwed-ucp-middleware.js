@@ -349,7 +349,7 @@ function choice(name, value, allowed, fallback) {
  * verifyCheckoutLocally, which check nothing else before they use it.
  */
 function makeContext(options) {
-    if (options !== undefined && options !== null && options[CONTEXT]) return options;
+    if (options?.[CONTEXT]) return options;
     const context = readContext(options);
     warnIfDecimal(context);
     return context;
