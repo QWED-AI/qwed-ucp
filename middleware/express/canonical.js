@@ -132,6 +132,12 @@ function checkCheckoutNumbers(value, depth) {
         if (Math.abs(value) > LARGEST_EXACT_INTEGER) {
             throw new CanonicalJsonError('a number beyond +-2**53, which the guards may read otherwise');
         }
+    } else if (Array.isArray(value) && depth < MAX_DEPTH) {
+        // Every index slot the encoder writes, enumerable or not.
+        for (let i = 0; i < value.length; i++) {
+            const desc = Object.getOwnPropertyDescriptor(value, i);
+            if (desc && 'value' in desc) checkCheckoutNumbers(desc.value, depth + 1);
+        }
     } else if (value !== null && typeof value === 'object' && depth < MAX_DEPTH) {
         for (const key of Object.keys(value)) checkCheckoutNumbers(value[key], depth + 1);
     }

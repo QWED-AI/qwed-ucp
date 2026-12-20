@@ -259,6 +259,11 @@ test('a number beyond 2**53 is not hashed, the bound itself is', () => {
         checkout.note = note;
         assert.equal(m.verifyCheckoutLocally(checkout).checkoutHash, null, String(note));
     }
+    const hidden = [1, 2];
+    Object.defineProperty(hidden, 1, { value: 2 ** 60, enumerable: false });
+    const checkout = structuredClone(VERIFIED_CASE.checkout);
+    checkout.note = hidden;
+    assert.equal(m.verifyCheckoutLocally(checkout).checkoutHash, null, 'non-enumerable array slot');
     for (const note of [2 ** 53, -(2 ** 53), 2 ** 53 - 1]) {
         const checkout = structuredClone(VERIFIED_CASE.checkout);
         checkout.note = note;

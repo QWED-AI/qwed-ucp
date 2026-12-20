@@ -8,6 +8,7 @@ SDKs read the same files.
 import hashlib
 import json
 import math
+import sys
 from pathlib import Path
 
 import pytest
@@ -126,8 +127,14 @@ def test_refuses_deep_nesting_without_recursion_error():
         canonical_json(value)
 
 
+@pytest.mark.skipif(not hasattr(sys, "set_int_max_str_digits"), reason="no int_max_str_digits")
 def test_an_integer_longer_than_python_reads_is_refused():
     """More digits than int_max_str_digits: json's int() raises ValueError,
     refused as an inexact integer rather than leaking that error."""
-    with pytest.raises(CanonicalJsonError):
-        read_json_text("1" * 5000)
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(1000)
+    try:
+        with pytest.raises(CanonicalJsonError):
+            read_json_text("1" * 1500)
+    finally:
+        sys.set_int_max_str_digits(before)
