@@ -51,9 +51,19 @@ Two more outcomes fail a run:
 - **disagreement**: the Python verifier and the Express middleware admit
   differently. Both ship from the same release and must give one verdict.
 - **error**: no verdict. A verifier raised (`ERROR`) or ended in
-  `ENGINE_ERROR`, a runner left out a case, or a result is not what a runner
-  writes (an `accepted` that is not `true` or `false`, say). An error is
-  never counted as caught.
+  `ENGINE_ERROR`, or a runner left out a case. A result that is not what a
+  runner writes is an error too:
+  - a status the verifier never gives (`STATUSES` in `evals/outcomes.py`:
+    for a checkout, the `TrustStatus` names and `ERROR`), such as
+    `"undefined"`;
+  - an accepted result whose status does not accept (only `VERIFIED` for a
+    checkout and `ACCEPTED` for an attestation do);
+  - an `accepted` that is not `true` or `false`, or an `error` that is not
+    text or null;
+  - a missing or extra key (a result has exactly `status`, `accepted` and
+    `error`).
+
+  An error is never counted as caught.
 
 Every outcome is derived from the case's answer and results by
 `evals/outcomes.py`, and `evals/release_check.py` derives it again rather than
@@ -61,8 +71,10 @@ reading the report's label. `false_accept`, `disagreement` and `error` must be
 zero. `tests/test_evals.py` runs every case in CI and fails the build
 otherwise. On GitHub Actions it runs the Express half (ci.yml installs Node,
 and the test fails rather than skip without it); where Node is not installed
-(CircleCI, the Docker image) it judges the Python half only. "Not proved" is allowed: qwed-ucp fails closed, so a correct
-checkout it cannot admit is held, not passed. The report shows how many.
+(CircleCI, the Docker image) it judges the Python half only.
+
+"Not proved" is allowed: qwed-ucp fails closed, so a correct checkout it
+cannot admit is held, not passed. The report shows how many.
 
 ## The cases
 
