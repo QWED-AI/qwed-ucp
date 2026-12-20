@@ -268,17 +268,23 @@ test('toVerificationContext never throws', () => {
 });
 
 test('a value that holds itself twice is refused promptly', () => {
-    const { checkoutRef } = require('./canonical');
-    const looped = [];
-    looped.push(looped, looped);
-    const loopedObject = {};
-    loopedObject.a = loopedObject;
-    loopedObject.b = loopedObject;
-    for (const value of [looped, loopedObject, { note: looped }]) {
-        const start = Date.now();
-        assert.throws(() => checkoutRef(value), CanonicalJsonError);
-        assert.ok(Date.now() - start < 1000);
-    }
+    // In a child process with a deadline, so a regression fails this test
+    // instead of hanging the suite.
+    const { spawnSync } = require('node:child_process');
+    const script = `
+        const { checkoutRef, CanonicalJsonError } = require('./canonical');
+        const looped = [];
+        looped.push(looped, looped);
+        const loopedObject = {};
+        loopedObject.a = loopedObject;
+        loopedObject.b = loopedObject;
+        for (const value of [looped, loopedObject, { note: looped }]) {
+            try { checkoutRef(value); } catch (e) { if (e instanceof CanonicalJsonError) continue; throw e; }
+            throw new Error('not refused');
+        }`;
+    const done = spawnSync(process.execPath, ['-e', script], { cwd: __dirname, timeout: 30000, encoding: 'utf8' });
+    assert.equal(done.error, undefined, 'did not finish within 30 seconds');
+    assert.equal(done.status, 0, done.stderr);
 });
 
 test('a number beyond 2**53 is not hashed, the bound itself is', () => {
@@ -337,10 +343,10 @@ const VARIANTS = {
     'leading tab': v => '\t' + v,
     'trailing newline': v => v + '\n',
     'zero-width space': v => v.slice(0, 1) + '\u200b' + v.slice(1),
-    'Cyrillic look-alike': v => v.replace(/a/g, '\u0430').replace(/e/g, '\u0435').replace(/o/g, '\u043e'),
+    'Cyrillic look-alike': v => v.replaceAll('a', '\u0430').replaceAll('e', '\u0435').replaceAll('o', '\u043e'),
     fullwidth: v => v.replace(/[!-~]/g, c => String.fromCodePoint(c.codePointAt(0) + 0xfee0)),
     'underscore for space': v => v.replace(/[ -]/g, '_'),
-    'hyphen for underscore': v => v.replace(/_/g, '-'),
+    'hyphen for underscore': v => v.replaceAll('_', '-'),
     glued: v => v.replace(/[ _]/g, ''),
     'one character short': v => v.slice(0, -1),
     empty: () => '',

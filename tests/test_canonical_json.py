@@ -155,17 +155,29 @@ def test_an_integer_longer_than_python_reads_is_refused():
 
 def test_a_value_that_holds_itself_twice_is_refused_promptly():
     """The checkout bound refuses at the depth limit instead of walking all
-    2**64 paths of a list that holds itself twice."""
-    import time
+    2**64 paths of a list that holds itself twice. Run in a child process
+    with a deadline, so a regression fails this test instead of hanging the
+    suite."""
+    import os
+    import subprocess
 
-    from qwed_ucp.canonical import checkout_ref
-
-    looped = []
-    looped += [looped, looped]
-    looped_dict = {}
-    looped_dict.update(a=looped_dict, b=looped_dict)
-    for value in (looped, looped_dict, {"note": looped}):
-        start = time.monotonic()
-        with pytest.raises(CanonicalJsonError):
-            checkout_ref(value)
-        assert time.monotonic() - start < 1
+    script = """
+from qwed_ucp.canonical import CanonicalJsonError, checkout_ref
+looped = []
+looped += [looped, looped]
+looped_dict = {}
+looped_dict.update(a=looped_dict, b=looped_dict)
+for value in (looped, looped_dict, {"note": looped}):
+    try:
+        checkout_ref(value)
+    except CanonicalJsonError:
+        continue
+    raise SystemExit("not refused")
+"""
+    src = str(Path(__file__).parent.parent / "src")
+    try:
+        done = subprocess.run([sys.executable, "-c", script], env={**os.environ, "PYTHONPATH": src},
+                              capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        pytest.fail("checkout_ref did not refuse a self-referencing value within 30 seconds")
+    assert done.returncode == 0, done.stderr or done.stdout

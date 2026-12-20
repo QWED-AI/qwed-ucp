@@ -129,16 +129,20 @@ function checkCheckoutNumbers(value, depth) {
         // that refers to itself twice (a = []; a.push(a, a)) would otherwise
         // be walked down every branch, 2**64 paths.
         if (depth >= MAX_DEPTH) throw new CanonicalJsonError('a value nested too deeply');
-        if (Array.isArray(value)) {
-            // Every index slot the encoder writes, enumerable or not.
-            for (let i = 0; i < value.length; i++) {
-                const desc = Object.getOwnPropertyDescriptor(value, i);
-                if (desc && 'value' in desc) checkCheckoutNumbers(desc.value, depth + 1);
-            }
-        } else {
-            for (const key of Object.keys(value)) checkCheckoutNumbers(value[key], depth + 1);
-        }
+        for (const member of membersOf(value)) checkCheckoutNumbers(member, depth + 1);
     }
+}
+
+/** The values the encoder writes for a container: every index slot of an
+ * array, enumerable or not, or an object's enumerable members. */
+function membersOf(value) {
+    if (!Array.isArray(value)) return Object.keys(value).map(key => value[key]);
+    const members = [];
+    for (let i = 0; i < value.length; i++) {
+        const desc = Object.getOwnPropertyDescriptor(value, i);
+        if (desc && 'value' in desc) members.push(desc.value);
+    }
+    return members;
 }
 
 /** A checkout's hash: sha256Ref, refusing any number beyond +-2**53. */
