@@ -59,14 +59,36 @@ def test_the_fastapi_middleware_warns_when_told_to_read_decimals():
     assert any(str(w.message) == DECIMAL_DEPRECATION for w in caught)
 
 
+def test_add_middleware_warns_when_starlette_builds_it():
+    # Starlette builds the middleware on the first request, after
+    # add_middleware has returned: the warning comes then, and names
+    # FastAPI's or Starlette's line, never one inside qwed_ucp.
+    import os
+
+    fastapi = pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    import qwed_ucp
+
+    app = fastapi.FastAPI()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        app.add_middleware(QWEDUCPMiddleware, amount_format="decimal")
+        TestClient(app).get("/")
+    ours = [w for w in caught if str(w.message) == DECIMAL_DEPRECATION]
+    assert len(ours) == 1
+    assert not os.path.abspath(ours[0].filename).startswith(os.path.dirname(qwed_ucp.__file__) + os.sep)
+
+
 @pytest.mark.parametrize("make", [
     lambda: UCPVerifier(), lambda: UCPVerifier(amount_format="minor"), lambda: ReadingContext(),
     lambda: MoneyGuard(), lambda: AttestationGuard(secret_key="k" * 32),
 ])
 def test_the_minor_format_does_not_warn(make):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
         make()
+    assert [str(w.message) for w in caught] == []
 
 
 def test_the_warning_changes_no_verdict():

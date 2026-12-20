@@ -168,7 +168,13 @@ test('the middleware reads minor units by default, decimals only when told', asy
 
 test('the decimal format is deprecated: one warning per process, none for minor units', () => {
     const { spawnSync } = require('node:child_process');
-    const run = code => spawnSync(process.execPath, ['-e', code], { cwd: __dirname, encoding: 'utf8' }).stderr;
+    // Each run must exit cleanly: a crash must not pass for "no warning".
+    const run = code => {
+        const result = spawnSync(process.execPath, ['-e', code], { cwd: __dirname, encoding: 'utf8' });
+        assert.equal(result.error, undefined);
+        assert.equal(result.status, 0, result.stderr);
+        return result.stderr;
+    };
     const decimal = run(`
         const m = require('./qwed-ucp-middleware');
         m.verifyCheckoutLocally({}, { amountFormat: 'decimal' });
@@ -182,4 +188,20 @@ test('the decimal format is deprecated: one warning per process, none for minor 
         m.verifyCheckoutLocally({}, { amountFormat: 'minor' });
         m.createQWEDUCPMiddleware({});`);
     assert.doesNotMatch(minor, /QWED_UCP_DECIMAL_FORMAT/, minor);
+    // A second copy of the package (loaded afresh) shares the one warning.
+    const twoCopies = run(`
+        const path = require.resolve('./qwed-ucp-middleware');
+        require(path).verifyCheckoutLocally({}, { amountFormat: 'decimal' });
+        for (const key of Object.keys(require.cache)) delete require.cache[key];
+        const again = require(path);
+        again.verifyCheckoutLocally({}, { amountFormat: 'decimal' });`);
+    assert.equal(twoCopies.split('QWED_UCP_DECIMAL_FORMAT').length - 1, 1, twoCopies);
+    // A call that throws on another option uses up no warning.
+    const invalidFirst = run(`
+        const m = require('./qwed-ucp-middleware');
+        for (const bad of [{ specVersion: 'invalid' }, { roundingMode: 'invalid' }]) {
+            try { m.verifyCheckoutLocally({}, { amountFormat: 'decimal', ...bad }); } catch (e) { /* refused */ }
+        }
+        m.verifyCheckoutLocally({}, { amountFormat: 'decimal' });`);
+    assert.equal(invalidFirst.split('QWED_UCP_DECIMAL_FORMAT').length - 1, 1, invalidFirst);
 });

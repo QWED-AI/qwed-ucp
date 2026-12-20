@@ -321,11 +321,12 @@ function addGuardResult(result, name, guardResult) {
 // the checkout; an option with a value not listed here throws.
 const AMOUNT_FORMATS = ['minor', 'decimal'];
 // The decimal format is deprecated since 0.8.0 and is to be removed in 1.0.0,
-// as in the Python ReadingContext. Warned once per process; the verdicts do
-// not change.
+// as in the Python ReadingContext. Warned once per process, however many
+// copies of this package are loaded (the flag is a registered symbol on
+// globalThis, shared by every copy); the verdicts do not change.
 const DECIMAL_DEPRECATION = "amountFormat: 'decimal' is deprecated since qwed-ucp 0.8.0 and is to be "
     + "removed in 1.0.0: send amounts in minor units, as UCP defines them (amountFormat: 'minor', the default)";
-let decimalWarned = false;
+const DECIMAL_WARNED = Symbol.for('qwed-ucp.decimal-format-deprecation-warned');
 const SPEC_VERSIONS = ['2026-04-08', '2026-08-25'];
 const DEFAULT_SPEC_VERSION = '2026-08-25';
 const ROUNDING_MODES = ['half_up', 'half_even', 'down', 'up'];
@@ -345,15 +346,19 @@ function makeContext(options) {
     if (options[CONTEXT]) return options;
     if (typeof options !== 'object') throw new TypeError('options must be an object');
     const amountFormat = choice('amountFormat', options.amountFormat, AMOUNT_FORMATS, 'minor');
-    if (amountFormat === 'decimal' && !decimalWarned) {
-        decimalWarned = true;
+    const specVersion = choice('specVersion', options.specVersion, SPEC_VERSIONS, DEFAULT_SPEC_VERSION);
+    const roundingMode = choice('roundingMode', options.roundingMode, ROUNDING_MODES, 'half_up');
+    // Only once every option is valid, as in Python: a call that throws makes
+    // no context and must not use up the one warning.
+    if (amountFormat === 'decimal' && !globalThis[DECIMAL_WARNED]) {
+        globalThis[DECIMAL_WARNED] = true;
         process.emitWarning(DECIMAL_DEPRECATION, { type: 'DeprecationWarning', code: 'QWED_UCP_DECIMAL_FORMAT' });
     }
     return Object.freeze({
         [CONTEXT]: true,
         amountFormat,
-        specVersion: choice('specVersion', options.specVersion, SPEC_VERSIONS, DEFAULT_SPEC_VERSION),
-        roundingMode: choice('roundingMode', options.roundingMode, ROUNDING_MODES, 'half_up'),
+        specVersion,
+        roundingMode,
         minor: amountFormat === 'minor',
     });
 }

@@ -191,7 +191,9 @@ UCPVerifier(amount_format="decimal")     # the format before 0.7.0 (deprecated)
   It is deprecated since 0.8.0 and is to be removed in 1.0.0: asking for it
   issues a `DeprecationWarning` at your own line in Python, and a one-time
   `DeprecationWarning` (`QWED_UCP_DECIMAL_FORMAT`) in Express. The verdicts
-  do not change.
+  do not change. `QWEDUCPMiddleware` is the exception to "your own line":
+  Starlette builds it on the first request, after `add_middleware` has
+  returned, so its warning names FastAPI's or Starlette's line.
 - **Version.** A checkout's `ucp.version` must be the configured
   `spec_version`; another supported or an unknown version is `UNVERIFIABLE`,
   a malformed one `FAILED`. A checkout with no `ucp` or no `ucp.version`
@@ -815,8 +817,10 @@ containing PII, PCI-DSS compliant environments.
 - [x] The decimal amount format is deprecated, as 0.7.0 announced. Python
       issues a `DeprecationWarning` wherever it is asked for (a verifier, a
       guard, a `ReadingContext`, the FastAPI middleware), pointing at the
-      integrator's line; Express emits one `DeprecationWarning` per process
-      (`QWED_UCP_DECIMAL_FORMAT`). Verdicts are unchanged. It is to be
+      integrator's line (for `QWEDUCPMiddleware`, which Starlette builds on
+      the first request, at Starlette's); Express emits one
+      `DeprecationWarning` per process, however many copies of the package
+      are loaded (`QWED_UCP_DECIMAL_FORMAT`). Verdicts are unchanged. It is to be
       removed in 1.0.0.
 
 - [x] A soundness eval gates every release (`evals/`, see
