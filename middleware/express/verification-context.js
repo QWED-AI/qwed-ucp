@@ -58,7 +58,8 @@ const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key) ?
 function readingContext(recorded) {
     if (recorded === null || typeof recorded !== 'object' || Array.isArray(recorded)) return null;
     const keys = Object.keys(recorded).sort();
-    if (keys.join() !== 'amount_format,qwed_ucp_version,rounding_mode,spec_version') return null;
+    const expected = ['amount_format', 'qwed_ucp_version', 'rounding_mode', 'spec_version'];
+    if (keys.length !== expected.length || keys.some((key, i) => key !== expected[i])) return null;
     const format = own(recorded, 'amount_format');
     const spec = own(recorded, 'spec_version');
     const rounding = own(recorded, 'rounding_mode');

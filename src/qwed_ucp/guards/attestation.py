@@ -603,6 +603,16 @@ class AttestationGuard:
                 errors.append(f"verification_result could not be read: {e}")
         if not verified and not errors:
             errors.append("verification_result is not marked verified")
+        # The receipt carries the document only where it says what the
+        # receipt says: never an ADMIT document in a receipt that is not
+        # verified (the caller marked the result failed, the verifier read
+        # another context, or its document names another checkout).
+        try:
+            admitted = document["context"]["decision"]["admission"] == "ADMIT"
+        except (TypeError, KeyError):
+            admitted = None
+        if admitted is not verified:
+            document = None
         receipt_id = f"QWED-{attestation_id.upper()}"
 
         return {
@@ -612,9 +622,8 @@ class AttestationGuard:
             "transaction_attempt_id": transaction_attempt_id,
             "previous_receipt_id": previous_receipt_id,
             "verified": verified,
-            # The verifier's own document; None when the checkout could not
-            # be verified at all. Its admission is the verifier's, before the
-            # caller's verification_result is taken into account.
+            # The verifier's document: ADMIT exactly when verified is true;
+            # None when it would say otherwise or there is none.
             "verification_context": document,
             "context": self.context.as_dict(),
             "errors": errors,

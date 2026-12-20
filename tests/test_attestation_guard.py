@@ -1176,3 +1176,45 @@ class TestCheckoutBindingVariants:
     @pytest.mark.parametrize("value", [2**53 + 1, "\ud800", float("nan")], ids=["inexact", "surrogate", "nan"])
     def test_a_checkout_the_encoding_cannot_hold_is_refused(self, value):
         assert not self.accepts(self.changed(lambda c: c.__setitem__("note", value)))
+
+
+class TestReceiptDocumentAgreesWithTheReceipt:
+    """A receipt never carries an ADMIT document when it is not verified."""
+
+    def receipt(self, guard, checkout, result=None):
+        return guard.create_receipt(checkout, result, attestation_id="a-1", transaction_attempt_id="attempt-1")
+
+    def test_caller_marked_failed(self):
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+        receipt = self.receipt(guard, verified_checkout(), {"verified": False, "errors": ["caller refused"]})
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None
+
+    def test_verifier_reading_another_context(self):
+        class Wrapper:
+            def verify_checkout(self, checkout):
+                return UCPVerifier().verify_checkout(checkout)
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=Wrapper())
+        receipt = self.receipt(guard, verified_checkout())
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None or (
+            receipt["verification_context"]["context"]["decision"]["admission"] == "DENY")
+
+    def test_document_naming_another_checkout(self):
+        class OtherCheckout:
+            def verify_checkout(self, checkout):
+                result = UCPVerifier(amount_format="decimal").verify_checkout(checkout)
+                result.checkout_hash = sha256_ref(failing_checkout())
+                return result
+
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET, verifier=OtherCheckout())
+        receipt = self.receipt(guard, verified_checkout())
+        assert receipt["verified"] is False
+        assert receipt["verification_context"] is None
+
+    def test_verified_receipt_carries_its_admit_document(self):
+        guard = AttestationGuard(amount_format="decimal", secret_key=SECRET)
+        receipt = self.receipt(guard, verified_checkout(), {"verified": True})
+        assert receipt["verified"] is True
+        assert receipt["verification_context"]["context"]["decision"]["admission"] == "ADMIT"

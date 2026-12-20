@@ -214,6 +214,12 @@ test('a result verifyCheckoutLocally did not record is never admitted', () => {
         'status inherited': r => { delete r.status; Object.setPrototypeOf(r, { status: 'VERIFIED' }); },
         'other version': r => { r.context = { ...r.context, qwed_ucp_version: '0.6.0' }; },
         'extra context key': r => { r.context = { ...r.context, extra: 1 }; },
+        'keys glued with commas': r => {
+            r.context = {
+                'amount_format,qwed_ucp_version': r.context.amount_format,
+                'rounding_mode,spec_version': r.context.rounding_mode,
+            };
+        },
         'unknown format': r => { r.context = { ...r.context, amount_format: 'MINOR' }; },
         'decimal with a spec version': r => { r.context = { ...r.context, amount_format: 'decimal' }; },
         'no hash': r => { r.checkoutHash = null; },
